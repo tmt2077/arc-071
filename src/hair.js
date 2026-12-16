@@ -119,6 +119,9 @@ export function strands(bank,groups,head,rig){
     c+=vec3(.0044,.0061,.009)*(.56+.67*edge);
     c*=mix(.66,1.,smoothstep(0.,.15,t))*(1.-.14*strand.w*t);
     gl_FragColor=vec4(c,1.);
+    #ifndef TONE_MAPPING
+     gl_FragColor.a=.58;
+    #endif
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }`

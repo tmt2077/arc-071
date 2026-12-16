@@ -59,7 +59,14 @@ function face(shader,weights,wrinkles){
    `+normal.replace(/texture2D\(\s*normalMap,\s*vNormalMapUv\s*\)\.xyz/g,'fineNormal'))
 }
 function iris(shader){
- shader.fragmentShader=shader.fragmentShader
+ // The third globe shares the material but its original iris pole faces into the skull.
+ // Select only that rigid island in the unposed mesh and project the source iris forward.
+ shader.vertexShader='varying float middleEye;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
+  #include <uv_vertex>
+  middleEye=step(353.24,position.z);
+  vMapUv=mix(vMapUv,vec2(.5)+vec2(position.y+.12,357.21-position.z)*(.115*.5/.22),middleEye);
+ `)
+ shader.fragmentShader='varying float middleEye;\n'+shader.fragmentShader
  .replace('#include <map_fragment>',`
   vec2 delta=vMapUv-vec2(.5);
   float irisR=length(delta);
@@ -71,21 +78,23 @@ function iris(shader){
   vec3 irisColor=irisSample*(1.-.58*rim);
   vec3 sclera=mix(irisSample,vec3(.289,.277,.267),.235);
   float exposure=mix(.58,1.,smoothstep(.24,.66,vMapUv.y));
+  diffuseColor.rgb*=mix(vec3(1.),vec3(.145,.1075,.085),middleEye);
   diffuseColor.rgb*=mix(irisColor,sclera,smoothstep(.412,.456,irisR))*exposure;
   `)
  .replace('#include <emissivemap_fragment>',`
-  vec2 glintAt=vec2(.5)-vec2(.046,.072)*(.5/.22);
+  vec2 glintAt=vec2(.5)-vec2(mix(.046,.013,middleEye),.072)*(.5/.22);
   float dist=length(vMapUv-glintAt);
   float radius=mix(.1,.05,smoothstep(440.,1540.,length(vViewPosition)));
+  radius=mix(radius,.066,middleEye);
   float footprint=.46*length(fwidth(vMapUv));
   float glint=max(0.,1.-dist/(radius+footprint))*(radius/(radius+footprint));
-  totalEmissiveRadiance+=vec3(.786268,.846737,1.)*4.*glint;
+  totalEmissiveRadiance+=vec3(.786268,.846737,1.)*mix(4.,.58,middleEye)*glint;
   totalEmissiveRadiance+=vec3(.33,.41,.50)*.125*exp(-42.*abs(irisR-.317))*smoothstep(.525,.80,vMapUv.y);
  `)
  .replace('#include <lights_fragment_end>',`
   #include <lights_fragment_end>
-  reflectedLight.directSpecular*=.24;
-  reflectedLight.indirectSpecular*=.16;
+  reflectedLight.directSpecular*=mix(.24,.108,middleEye);
+  reflectedLight.indirectSpecular*=mix(.16,.072,middleEye);
  `)
 }
 export function materials(rig,mats,wrinkles){
@@ -152,6 +161,9 @@ export function materials(rig,mats,wrinkles){
       float fresnel=pow(grazing,4.)*.1;
       outgoingLight+=vec3(.085,.10,.122)*fresnel*recessed*packedSurface.g;
       #include <opaque_fragment>
+      #ifndef TONE_MAPPING
+       gl_FragColor.a=.082+.09*thickness;
+      #endif
      `)
    }
   }
