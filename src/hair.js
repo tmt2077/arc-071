@@ -41,7 +41,9 @@ export function strands(bank,groups,head,rig){
  geom.setAttribute('guideLink',new T.BufferAttribute(skin,3))
  geom.setIndex(new T.BufferAttribute(tri,1))
  const mat=new T.ShaderMaterial({
-  side:T.DoubleSide,alphaToCoverage:true,
+  // Thin strand ribbons use the coverage of the multisampled geometry itself.
+  // A second alpha-to-coverage test drops entire subpixel ribbons on some drivers.
+  side:T.DoubleSide,alphaToCoverage:false,
   uniforms:{clock:{value:0},path:{value:simulation.field},pixels:{value:810},sun:{value:view(v(-.51,.75,.44)).normalize()}},
   vertexShader:`
    uniform highp sampler2D path;
@@ -49,9 +51,9 @@ export function strands(bank,groups,head,rig){
    attribute vec3 guideLink;
    attribute vec3 direction;
    attribute vec4 fiber;
-   varying vec4 strand;
-   varying vec3 Tn,V;
-   varying float coverage;
+   centroid varying vec4 strand;
+   centroid varying vec3 Tn,V;
+   
    vec3 guidePoint(int x,ivec3 j,vec3 w){
     return texelFetch(path,ivec2(x,j.x),0).xyz*w.x+
            texelFetch(path,ivec2(x,j.y),0).xyz*w.y+
@@ -78,25 +80,25 @@ export function strands(bank,groups,head,rig){
     float diameter=kind<.5?.047:kind<1.5?.040:kind<2.5?.054:kind<3.5?.025:.029;
     float px=max(.0001,-at.z*2./(projectionMatrix[1][1]*pixels));
     float r=.5*diameter*mix(.6,1.28,relativeWidth)*(1.-.78*pow(t,3.5));
-    float width=max(r,.345*px);
-    coverage=clamp(.55+.84*r/width,.54,1.);
+    float minimum=mix(.272,.244,step(1.5,kind))*px;
+    float width=max(r,minimum*(1.-.72*smoothstep(.7,1.,t)))*mix(.83,1.12,seed);
     at.xyz+=edge*width*fiber.x;
     strand=vec4(fiber.x,t,seed,step(1.5,kind));
     gl_Position=projectionMatrix*at;
    }`,
   fragmentShader:`
-   varying vec4 strand;
-   varying vec3 Tn;
-   varying vec3 V;
+   centroid varying vec4 strand;
+   centroid varying vec3 Tn;
+   centroid varying vec3 V;
    uniform vec3 sun;
-   varying float coverage;
+   
    void main(){
     vec3 L=normalize(mat3(viewMatrix)*sun),T0=normalize(Tn),eye=normalize(V);
     float t=strand.y,w=strand.z;
     float l=dot(T0,L),v=dot(T0,eye);
     float h=dot(normalize(eye+L),T0);
-    float rough=mix(.35,.38,strand.w);
-    float spec=mix(.30,.50,strand.w);
+    float rough=mix(.355,.392,strand.w);
+    float spec=mix(.58,.515,strand.w);
     vec3 tint=mix(vec3(.07,.05,.04),vec3(.026042,.018808,.014468),strand.w);
     float cuticle=.12+(w-.5)*.086;
     float s1=exp(-3.8*(h+cuticle)*(h+cuticle)/(rough*rough));
@@ -105,13 +107,12 @@ export function strands(bank,groups,head,rig){
     float opposition=max(dot(-L,eye),0.);
     float edge=pow(1.-clamp(abs(dot(normalize(cross(T0,cross(eye,T0))+vec3(.00001)),L)),0.,1.),2.);
     vec3 c=tint*mix(.085,.264,w*w)*(.43+.57*scatter);
-    c+=vec3(.086,.092,.103)*s1*spec*(.52+.71*w)*scatter;
+    c+=vec3(.128,.135,.151)*s1*spec*(.52+.71*w)*scatter;
     c+=sqrt(tint)*vec3(.136,.107,.089)*s2*spec;
     c+=vec3(.033,.027,.023)*opposition*opposition*opposition*scatter;
     c+=vec3(.0041,.0057,.0083)*(.56+.67*edge);
     c*=mix(.66,1.,smoothstep(0.,.15,t))*(1.-.14*strand.w*t);
-    float fade=(1.-smoothstep(.54,1.,abs(strand.x)))*(1.-smoothstep(.89,1.04,t)*.65);
-    gl_FragColor=vec4(c,fade*coverage);
+    gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
    }`

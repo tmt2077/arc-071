@@ -10,9 +10,10 @@ export function optics(s){
   generateMipmaps:false,stencilBuffer:false
  })
  const size=new T.Vector2()
+ const graded=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGBAFormat,depthBuffer:false,stencilBuffer:false})
  const mat=new T.ShaderMaterial({
   depthTest:false,depthWrite:false,
-  uniforms:{radiance:{value:target.texture},zAtlas:{value:target.depthTexture},
+  uniforms:{passId:{value:0},radiance:{value:target.texture},zAtlas:{value:target.depthTexture},
    viewBasis:{value:new T.Matrix3()},eyeLevel:{value:0},sunAxis:{value:s.dome.material.uniforms.dir.value},
    invSize:{value:new T.Vector2()},portrait:{value:0},subject:{value:420},planes:{value:new T.Vector2()}},
   vertexShader:`
@@ -20,6 +21,7 @@ export function optics(s){
    void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}
   `,
   fragmentShader:`
+   uniform int passId;
    uniform sampler2D radiance;
    uniform highp sampler2D zAtlas;
    uniform vec2 invSize;
@@ -66,7 +68,10 @@ export function optics(s){
    }
    void main(){
     float distanceZ=distanceAt(at);
-    vec3 c=focusColor(screenSample(at),distanceZ);
+    vec3 c=screenSample(at);
+    if(passId==2){
+     c=focusColor(c,distanceZ);
+    }else{
     float sky=smoothstep(292000.,415000.,distanceZ);
     if(distanceZ>3600.&&distanceZ<447000.){
      vec3 look=viewBasis*vec3(2.*at-1.,1.);
@@ -100,6 +105,7 @@ export function optics(s){
     c+=vec3(.006,.005,.004)*ray*mist;
     c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,mix(.91,.89,sky));
     c*=1.-.135*dot(at-.5,at-.5);
+    }
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -123,6 +129,17 @@ export function optics(s){
   mat.uniforms.portrait.value=s.eye||0;mat.uniforms.subject.value=s.distance||415
   r.setRenderTarget(target);r.render(s.scene,s.camera)
   s.info={...r.info.render}
+  // Scatter and grade the background before sampling the circle of confusion.
+  // This keeps the raw mountain edge from bleeding into adjacent sky texels.
+  const layers=s.eye>.01
+  mat.uniforms.passId.value=layers?1:0
+  mat.uniforms.radiance.value=target.texture
+  if(layers){
+   if(size.x!==graded.width||size.y!==graded.height)graded.setSize(size.x,size.y)
+   r.setRenderTarget(graded);r.render(scene,camera)
+   mat.uniforms.passId.value=2
+   mat.uniforms.radiance.value=graded.texture
+  }
   r.setRenderTarget(null);r.render(scene,camera)
  }
  return {draw}

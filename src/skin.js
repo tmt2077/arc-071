@@ -66,16 +66,16 @@ function iris(shader){
   vec3 irisSample=texture2D(map,clamp(vMapUv,vec2(.001),vec2(.999))).rgb;
   float rim=1.-smoothstep(.011,.045,abs(irisR-.409));
   vec3 irisColor=irisSample*(1.-.61*rim);
-  vec3 sclera=mix(irisSample,vec3(.385,.303,.276),.48);
+  vec3 sclera=mix(irisSample,vec3(.31,.302,.293),.41);
   diffuseColor.rgb*=mix(irisColor,sclera,smoothstep(.405,.467,irisR));
   `)
  .replace('#include <emissivemap_fragment>',`
   vec2 glintAt=vec2(.5)-vec2(.046,.072)*(.5/.22);
   float dist=length(vMapUv-glintAt);
-  float radius=mix(.1,.05,smoothstep(440.,1540.,length(vViewPosition)));
+  float radius=mix(.092,.044,smoothstep(440.,1540.,length(vViewPosition)));
   float glint=max(0.,1.-dist/max(radius,.35*length(fwidth(vMapUv))));
-  totalEmissiveRadiance+=vec3(.786268,.846737,1.)*4.*glint;
-  totalEmissiveRadiance+=vec3(.33,.41,.50)*.18*exp(-42.*abs(irisR-.317))*smoothstep(.525,.80,vMapUv.y);
+  totalEmissiveRadiance+=vec3(.786268,.846737,1.)*2.35*glint;
+  totalEmissiveRadiance+=vec3(.33,.41,.50)*.125*exp(-42.*abs(irisR-.317))*smoothstep(.525,.80,vMapUv.y);
  `)
 }
 export function materials(rig,mats,wrinkles){
