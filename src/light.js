@@ -161,7 +161,17 @@ export function lighting(s){
     shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n'+afterVertex+
     'actorCoord.z-=.00014; int indexField='+(inst?'int(sampleIndex+.25)':'fieldBase')+'+'+(fine?'int(referencePoint+.25)':'gl_VertexID')+
     '; radianceField=texelFetch(visibilityField,ivec2(indexField & 2047,indexField >> 11),0);')
-   shader.fragmentShader=header+shader.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+response)
+   shader.fragmentShader=header+shader.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+response+(inst?`
+    vec3 nSurface=normalize(mat3(viewMatrix)*vec3(0.,1.,0.));
+    float upNormal=clamp(dot(normal,nSurface),0.,1.);
+    float cover=smoothstep(.04,.69,fSky);
+    vec3 natural=mix(vec3(.58,.47,.412),vec3(.724,.71,.70),cover);
+    vec3 lit=mix(natural,vec3(.94,.92,.89),upNormal*upNormal*cover);
+    reflectedLight.indirectDiffuse*=lit;
+    reflectedLight.directDiffuse*=lit;
+    reflectedLight.directSpecular*=mix(.37,.89,cover);
+    reflectedLight.indirectSpecular*=.53;
+    ` : ''))
     .replace('#include <lights_physical_fragment>',`
       if(any(equal(floatBitsToUint(normal)&uvec3(0x7f800000u),uvec3(0x7f800000u)))||length(normal)<.05)normal=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
       if(any(equal(floatBitsToUint(normal)&uvec3(0x7f800000u),uvec3(0x7f800000u))))normal=vec3(0.,0.,1.);

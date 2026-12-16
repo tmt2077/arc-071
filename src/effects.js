@@ -22,7 +22,7 @@ export class Effects{
   this.steel=new T.MeshStandardMaterial({color:0x86a7bc,emissive:0x243745,metalness:.8,roughness:.23,side:T.DoubleSide})
   this.sparkMat=new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})
   this.spark=new T.InstancedMesh(this.unit,this.sparkMat,820);this.spark.frustumCulled=false;this.spark.count=0
-  this.root.add(this.spark);this.tmp=new T.Object3D()
+  this.spark.setColorAt(0,new T.Color(1,1,1));this.root.add(this.spark);this.tmp=new T.Object3D()
   this.ribbon=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:0xffdaa8,transparent:true,opacity:.34,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}))
   this.ribbon.geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(16*6),3))
   const tris=[];for(let i=0;i<30;i+=2)tris.push(i,i+1,i+2,i+1,i+3,i+2)
@@ -76,6 +76,24 @@ export class Effects{
    fragmentShader:'varying float op;uniform sampler2D tex;void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float a=texture2D(tex,gl_PointCoord).r;gl_FragColor=vec4(.95,.975,1.,op*max(a,.5)*(1.-smoothstep(.13,.5,d)));}'
   }))
   snow.frustumCulled=false;this.root.add(snow);this.snow=snow
+ }
+ prime(c){
+  // Seed the actual effect materials and vertex layouts before accepting a first input.
+  this.fire(80000001,1,.6,c);this.fire(80009904,1,.5,c)
+  this.burst(c.p.rig.pin('pelvis'),gold,1,7)
+  for(let s of this.shots)s.age=.17
+  this.render(c,.001)
+  const marker=new T.Object3D()
+  marker.position.copy(c.p.rig.pin('pelvis'));marker.scale.setScalar(2);marker.updateMatrix()
+  for(let o of this.root.children){
+   if(o.isInstancedMesh){
+    o.setMatrixAt(0,marker.matrix)
+    o.instanceMatrix.needsUpdate=true;o.visible=true;o.count=1
+   }
+  }
+  this.ribbon.visible=this.flare.visible=true
+  this.flare.position.copy(c.p.rig.pin('head'))
+  for(let shot of this.shots)for(let o of shot.objs)o.frustumCulled=false
  }
  reset(){
   for(let shot of this.shots)this.drop(shot)

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {visibility} from './visibility.js'
 import levels from './levels.json'
 import {clamp,v,view} from './loader.js'
 
@@ -10,16 +11,20 @@ export function stream(s,key){
  const worker=new Worker(blob)
  URL.revokeObjectURL(blob)
  worker.postMessage({key})
+ const pool=(navigator.deviceMemory||4)>=8?850e6:550e6
  const map=new Map(),sets=[],visible=[],requests=[],inbox=[],wait=new Map()
  let serial=0,clock=0,frame=0,lastPose=v(1e7),lastQ=new T.Quaternion(),update=true,lastLens=0
  const frustum=new T.Frustum(),projection=new T.Matrix4(),model=new T.Matrix4(),eye=v()
  const source=new T.Matrix4(),box=new T.Box3()
+ const bvh=visibility()
  const tempMesh=new T.Mesh(),cast=new T.Raycaster(),hits=[],sight=[]
  function group(base){
   let {part,base:offset,stride}=base.userData,entry=levels[part],g=base.geometry
   const set={base,entry,part,tiers:[null,null,base],list:[],batch:[[],[],[]],count:base.count}
   const mat=base.material
   const copy=mat.clone()
+  // StandardMaterial.copy only retains the engine's built-in defines.
+  copy.defines={...mat.defines}
   copy.onBeforeCompile=mat.userData.hook||T.Material.prototype.onBeforeCompile
   set.mat=s.illumination.surface(copy,'fine')
   if(!g.boundingBox)g.computeBoundingBox()
@@ -38,7 +43,7 @@ export function stream(s,key){
    box.copy(bound).applyMatrix4(model)
    let sphere=box.getBoundingSphere(new T.Sphere())
    let row={set,slot:i,matrix:source.clone(),matrixWorld:model.clone(),sample:offset+stride*i,box:box.clone(),sphere,r:sphere.radius,category:entry?.[3]||0,d:1e6,area:0,prev:2,active:2,gpu:base.geometry.index.count/3}
-   if(row.r>76&&row.r<15000&&box.distanceToPoint(v(0,200,0))<12000&&row.category!==4&&mat.alphaTest<.001)sight.push(row)
+   if(row.r>76&&row.r<15000&&box.distanceToPoint(v(0,200,0))<12000&&row.category!==4&&mat.alphaTest<.001){sight.push(row);bvh.setup(row)}
    set.list.push(row)
   }
   base.frustumCulled=false
@@ -56,25 +61,19 @@ export function stream(s,key){
   let closest=len
   for(let q of sight){
    if(!cast.ray.intersectsBox(q.box)||q.box.distanceToPoint(a)>closest+18)continue
-   tempMesh.geometry=q.set.base.geometry;tempMesh.material=q.set.base.material
-   tempMesh.matrixWorld.copy(q.matrixWorld)
-   hits.length=0;tempMesh.raycast(cast,hits)
-   for(let hit of hits)if(hit.distance<closest+18)closest=Math.max(58,hit.distance-18)
+   closest=bvh.closest(q,cast.ray,a,dir,closest,cast.near,cast.far,18)
   }
   // Check the area around the lens too. A thin rail or statue can clip a corner even on a clear focus ray.
   const side=dir.clone().cross(v(0,1,0)).normalize(),up=side.clone().cross(dir)
   const start=v(),axis=v(),lens=a.clone().addScaledVector(dir,closest)
   for(const q of sight){
    if(q.box.distanceToPoint(lens)>146)continue
-   tempMesh.geometry=q.set.base.geometry;tempMesh.material=q.set.base.material
-   tempMesh.matrixWorld.copy(q.matrixWorld)
    for(const [x,y] of [[-92,0],[92,0],[0,-69],[0,69],[-72,-49],[72,-49],[-72,49],[72,49]]){
     start.copy(lens).addScaledVector(dir,-206)
     axis.copy(dir).multiplyScalar(236).addScaledVector(side,x).addScaledVector(up,y).normalize()
     cast.set(start,axis);cast.near=1;cast.far=260
     if(!cast.ray.intersectsBox(q.box))continue
-    hits.length=0;tempMesh.raycast(cast,hits)
-    for(let h of hits)closest=Math.min(closest,Math.max(125,h.point.sub(a).dot(dir)-39))
+    closest=bvh.closest(q,cast.ray,a,dir,closest,1,260,39)
    }
   }
   return closest
@@ -139,10 +138,10 @@ export function stream(s,key){
   if(tier<2)map.get(set.entry[tier+1][0]).used=clock
  }
  function reclaim(){
-  if(stats.active<550e6||frame%61!==0)return
+  if(stats.active<pool||frame%61!==0)return
   const candidates=Array.from(map.values()).filter(q=>q.loaded&&clock-q.used>7).sort((a,b)=>a.used-b.used)
   for(let job of candidates){
-   if(stats.active<410e6)break
+   if(stats.active<pool*.79)break
    job.loaded=false;job.pending=false;job.attempts=0;stats.active-=job.size
    for(let set of job.targets){
     const o=set.tiers[job.tier]
@@ -151,7 +150,7 @@ export function stream(s,key){
    }
   }
  }
- function refresh(c,dt){
+ function refresh(c,dt,seed=false){
   clock+=dt;frame++
   if(inbox.length){
    const [job,p]=inbox.shift()
@@ -159,7 +158,7 @@ export function stream(s,key){
   }
   const cam=s.camera
   eye.copy(cam.position)
-  if(!update&&cam.fov===lastLens&&lastPose.distanceToSquared(eye)<1&&Math.abs(cam.quaternion.dot(lastQ))>.9999998&&frame%12!==0&&(!requests.length||wait.size===3))return
+  if(!seed&&!update&&Math.abs(cam.fov-lastLens)<.028&&lastPose.distanceToSquared(eye)<4&&Math.abs(cam.quaternion.dot(lastQ))>.999999&&frame%12!==0&&(!requests.length||wait.size===3))return
   update=false;lastLens=cam.fov;lastPose.copy(eye);lastQ.copy(cam.quaternion)
   projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
   frustum.setFromProjectionMatrix(projection)
@@ -174,7 +173,7 @@ export function stream(s,key){
     if(!frustum.intersectsBox(q.box))continue
     const d=q.box.distanceToPoint(eye),hero=q.box.distanceToPoint(player),centerDist=eye.distanceTo(q.sphere.center)
     const pixels=q.r*factor/Math.max(40,centerDist)
-    if(pixels<.52||centerDist-q.r>138000)continue
+    if(pixels<.52||centerDist-q.r>418000)continue
     if(!set.entry){set.batch[2].push(q);continue}
     const cat=q.category,main=Math.min(d,hero*.92+120)
     const bias=cat===3?1.34:cat===2?1.05:cat===0?.83:1
@@ -186,7 +185,11 @@ export function stream(s,key){
     if(!beyond&&((weight<1160*remain&&measure>58)||(weight<1700*remain&&measure>355)||main<430*remain))tier=0
     else if((measure>28&&weight<4850*scale)||(measure>74&&weight<10400*scale)||measure>288||main<1350*scale)tier=set.entry[2]?1:(!beyond&&weight<4640*scale&&measure>19&&set.entry[1][4]<95000?0:2)
     if(beyond&&set.entry[2]&&pixels>87)tier=1
+    if(beyond&&set.part>=203&&set.part<=205&&pixels>133&&centerDist-q.r<95000)tier=1
     const score=(weight+156)/(measure+100)+(!beyond&&q.r>1400?1:0)+(beyond?12:0)
+    const mountain=beyond&&pixels>87&&tier===1
+    q.ridge=mountain
+    q.steep=mountain&&centerDist<131000&&((set.part>=203&&set.part<=205)||set.part===225)
     if(set.part>=236&&set.part<=253&&pixels>5&&set.entry[1][4]<51000)tier=0
     if(tier<2){
      if(set.entry[2]&&set.entry[1][4]>320000&&!set.tiers[0])want(q,1,.12+score*.74)
@@ -197,11 +200,11 @@ export function stream(s,key){
    }
   }
   requests.sort((a,b)=>a.priority-b.priority)
-  for(let job of requests){if(wait.size>=3||inbox.length>=3)break;request(job)}
+  if(!seed)for(let job of requests){if(wait.size>=3||inbox.length>=3)break;request(job)}
   stats.pending=wait.size+inbox.length
   visible.sort((a,b)=>a.order-b.order)
   let budget=[2900000,5950000,8200000][quality]
-  let wanted=0,covered=0
+  let wanted=0,covered=0,ridgeBudget=[85000,330000,760000][quality]
   for(let q of visible){
    const set=q.set
    let level=q.want
@@ -209,6 +212,8 @@ export function stream(s,key){
    for(;level<2;level++){
     if(!set.tiers[level])continue
     const cost=set.entry[1+level][4]
+    if(level===1&&q.steep)break
+    if(level===1&&q.ridge&&cost<=ridgeBudget){ridgeBudget-=cost;break}
     if(cost>budget&&q.d>665&&!(q.set.part>=236&&q.set.part<=253))continue
     budget-=cost;break
    }

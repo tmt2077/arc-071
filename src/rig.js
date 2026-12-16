@@ -1,11 +1,12 @@
 import * as T from 'three'
 import {all,clamp,mix,v,smooth,angle,damp,local,geometry} from './loader.js'
 
+import {clothAttributes,wardrobe} from './drape.js'
 import {strands} from './hair.js'
 import {materials,expression} from './skin.js'
 const pos=v(),scale=v(),qa=new T.Quaternion(),qb=new T.Quaternion()
 function model(b,o,mats){
- const g=geometry(b,o,true)
+ const g=geometry(b,o,true);clothAttributes(g)
  const body=new T.SkinnedMesh(g,mats),bones=o.bones.map(()=>new T.Bone())
  for(let i=0;i<bones.length;i++){
   const a=o.bones[i],bone=bones[i]
@@ -95,7 +96,8 @@ export class Rig {
    }
    this.moving=speed>1
   }
-  this.blend=clamp(this.blend+dt/(act?act.name.startsWith('Slip')?.075:.12:.19))
+  const fade=!act ? .19 : act.name.startsWith('Flinch')?.074:act.name==='Fall'?.17:act.name.startsWith('Slip')?.076:.124
+  this.blend=clamp(this.blend+dt/fade)
   if(this.blend<1){
    const w=1-smooth(this.blend,0,1)
    for(let i=0;i<this.bones.length;i++){
@@ -104,9 +106,10 @@ export class Rig {
    }
   }
   if(this.gear)for(let i=0;i<2;i++)this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
-  for(let m of this.mat)m.emissive.setRGB(.82*u.flash,.21*u.flash,.055*u.flash)
+  for(let m of this.mat)m.emissive.setRGB(.28*u.flash,.083*u.flash,.021*u.flash)
   if(this.hair){expression(this);this.hair.userData.animate(u,time,dt,reset)}
   this.body.updateMatrixWorld(true)
+  this.fabric(u,time,dt,reset)
  }
 }
 export async function actors(world){
@@ -128,6 +131,7 @@ export async function actors(world){
  mats.push(detail(0x21130e,.48),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x32191a,.72,{transparent:true,opacity:.06,depthWrite:false}),detail(0x331e13,.44,{map:mask,alphaTest:.20}),invisible)
  const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
  world.add(a.body,e.body);world.updateMatrixWorld(true)
+ await Promise.all([wardrobe(a),wardrobe(e)])
  const blade=geometry(b,b.data.e)
  blade.clearGroups()
  return [a,e,blade]

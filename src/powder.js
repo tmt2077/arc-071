@@ -25,7 +25,7 @@ const tint=`
  vec3 grains=mix(texture2D(grainB,vMapUv*1.5).rgb,texture2D(grainA,vMapUv).rgb,weight);
  vec3 tinge=mix(vec3(1.),vec3(.069173,.175563,.265625),compact*.76);
  diffuseColor.rgb*=baseSnow*mix(tinge,vec3(1.085,1.091,1.095),lip);
- diffuseColor.rgb*=.89+.11*grains.b;
+ diffuseColor.rgb*=(.89+.11*grains.b)*vec3(1.26,1.234,1.184);
 `
 export async function powder(bank){
  const [d,n,b,bn,grainA,grainB,fine,large]=await Promise.all([...bank.data.s,...bank.data.winter].map((k,i)=>bank.tex(k,i===0||i===2)))
@@ -82,13 +82,14 @@ export function heightField(f,bank,hi){
  const p=new Float32Array(attr.count),uv=half(bank.get(hi[7],Uint16Array))
  for(let i=0;i<p.length;i++){
   const col=i%(nx+1),row=(i-col)/(nx+1)
-  p[i]=Math.round(row/2)*(nx/2+1)+Math.round(col/2)
+  p[i]=i
  }
  for(let i=0;i<uv.length;i++)uv[i]*=.02
  g.setAttribute('uv',new T.BufferAttribute(uv,2))
  g.setAttribute('referencePoint',new T.BufferAttribute(p,1))
  g.setAttribute('cover',cover)
- f.dirty=new Set()
+ f.rest=g.attributes.normal.array.slice()
+ f.lo=f.z.length;f.hi=0
 }
 export function stampField(f,heel,toe,foe,power){
  const {nx,ny,x0,y0,g,a,step,z}=f
@@ -124,6 +125,8 @@ export function stampField(f,heel,toe,foe,power){
  const U=Math.max(1,Math.floor(left/step)),V=Math.max(1,Math.floor(bottom/step))
  const U2=Math.min(nx-1,Math.ceil(right/step)),V2=Math.min(ny-1,Math.ceil(top/step))
  const attr=g.attributes.position,norm=g.attributes.normal
+ f.lo=Math.min(f.lo,(V-1)*(nx+1)+U-1)
+ f.hi=Math.max(f.hi,(V2+1)*(nx+1)+U2+1)
  for(let j=V;j<=V2;j++){
   for(let i=U;i<=U2;i++){
    const k=i+j*(nx+1),idx=(Math.round(j*step/pitch)*cols+Math.round(i*step/pitch))*4

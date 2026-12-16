@@ -4,8 +4,8 @@ html,body{margin:0;background:#111b23;color:var(--ivory);font:16px var(--serif);
 button,input{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer;letter-spacing:.1em;padding:10px 12px;transition:color .18s,background .18s}button:hover,button:focus-visible{color:var(--gold)}button:focus-visible{outline:1px solid var(--gold)}
 #stage,#lens,#cover,#hud,#hurt,#menu{position:fixed;inset:0;width:100%;height:100%}
 #stage{display:block;touch-action:none;outline:0}
-#lens,#hud,#hurt{pointer-events:none}#lens{background:radial-gradient(ellipse,#07112300 43%,#050a153e 99%);mix-blend-mode:multiply}
-#hurt{opacity:0;background:radial-gradient(ellipse,#7b000000 40%,#a41100af 100%)}
+#lens,#hud,#hurt{pointer-events:none}#lens{background:radial-gradient(ellipse,#07112300 43%,#050a153e 99%);will-change:opacity}
+#hurt{will-change:opacity;opacity:0;background:radial-gradient(ellipse,#7b000000 40%,#a41100af 100%)}
 #cover{background:linear-gradient(95deg,#09131cf5,#101d29ab 38%,#111b2333 75%),linear-gradient(0deg,#07111da6,transparent 25%);font-size:clamp(15px,1.28vw,23px)}
 #cover:before,#menu:before{content:"";position:absolute;inset:2.6vh 1.6vw;border:1px solid #f7dcab26;pointer-events:none}
 .folio,.tag,footer,.track,#loading>div,#access>div,.actions,#choose,#tools,#stats,#arts{display:flex;align-items:center}
@@ -70,7 +70,10 @@ input{background:#121c2373;border:0;outline:0;padding:.7em;user-select:text;widt
 #result{top:31%;width:100%;background:linear-gradient(90deg,transparent 19%,#11151bab,transparent 81%);padding:1.3em;animation:reveal .8s both}
 #result h2{font:normal 3.5em var(--serif);margin:0;letter-spacing:.42em;text-indent:.42em;color:var(--gold)}
 #result p{letter-spacing:.25em;margin:.68em 0}
-@keyframes reveal{from{opacity:0;filter:blur(6px)}to{opacity:1;filter:blur(0)}}
+@keyframes reveal{from{opacity:0}to{opacity:1}}
+#result,#area{will-change:opacity}
+#enemy,#reticle,#damage span{will-change:transform,opacity}
+#arts,#stats{contain:layout style}
 #menu{display:grid;place-items:center;background:#08111cec;backdrop-filter:blur(9px);font-size:clamp(13px,min(1.45vw,2.32vh),24px)}
 .panel{width:min(84vw,47em);max-height:90vh;overflow:auto;padding:1em}
 .panel h2{font-size:2em;font-weight:400;letter-spacing:.2em;margin:.64em 0}

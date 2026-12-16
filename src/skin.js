@@ -5,7 +5,17 @@ import {clamp} from './loader.js'
 // The same vertex program runs for silhouettes and the visible material.
 export function influences(shader){
  const code=T.ShaderChunk
- shader.vertexShader='\n#ifdef USE_SKINNING\nattribute vec4 extraSkin;\n#endif\n'+shader.vertexShader
+ shader.vertexShader='\n#ifdef USE_SKINNING\nattribute vec4 extraSkin;attribute vec3 weave;attribute vec3 fold;\n#endif\n'+shader.vertexShader
+  .replace('#include <defaultnormal_vertex>',`
+   #ifdef USE_SKINNING
+    objectNormal=normalize(objectNormal+fold);
+   #endif
+   #include <defaultnormal_vertex>`)
+  .replace('#include <project_vertex>',`
+   #ifdef USE_SKINNING
+    transformed+=weave;
+   #endif
+   #include <project_vertex>`)
   .replace('#include <skinbase_vertex>',code.skinbase_vertex+`
    #ifdef USE_SKINNING
     vec2 pairWeight=extraSkin.zw/65535.;
@@ -82,6 +92,8 @@ export function materials(rig,mats,wrinkles){
      .replace('#include <lights_fragment_end>',`
        #include <lights_fragment_end>
        float occluded=mix(.18,1.,packedSurface.b);
+       float incidence=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+       totalEmissiveRadiance*=mix(.16,1.42,pow(1.-incidence,1.6));
        reflectedLight.indirectDiffuse*=occluded;
        reflectedLight.indirectSpecular*=occluded;
       `)

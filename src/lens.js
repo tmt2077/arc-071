@@ -45,7 +45,7 @@ export function optics(s){
     float c=clamp(abs(subject-depth)/max(depth,1.),0.,1.);
     float blur=portrait*smoothstep(.12,.94,c);
     if(blur<.045)return source;
-    vec2 radius=mix(2.12,4.85,clamp((425.-subject)/142.,0.,1.))*invSize*blur;
+    vec2 radius=mix(1.18,3.82,clamp((425.-subject)/142.,0.,1.))*invSize*blur;
     vec2 d=vec2(.25,.177);
     vec3 sum=source;
     float total=1.;

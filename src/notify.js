@@ -23,7 +23,9 @@ export async function ornaments(fx){
  const batches=[]
  function batch(g,m,capacity){
   const o=new T.InstancedMesh(g,m,capacity)
-  o.frustumCulled=false;o.count=0;o.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  o.frustumCulled=false;o.count=0
+  if(m!==metal)o.setColorAt(0,new T.Color(1,1,1))
+  o.instanceMatrix.setUsage(T.DynamicDrawUsage)
   fx.root.add(o);batches.push(o)
   return (color,alpha=1)=>{
    if(o.count>=capacity||alpha<=.001)return

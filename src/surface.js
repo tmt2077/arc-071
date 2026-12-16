@@ -1,0 +1,69 @@
+import * as T from 'three'
+import {all,v} from './loader.js'
+
+// Preserve all sample positions. One vertex stream is shared by bounded index ranges.
+export function carpet(s,nx,ny,points,tiles,m,uv,weight){
+ const size=(nx+1)*(ny+1)
+ const g=new T.BufferGeometry(),colors=new Uint8Array(points.length).fill(255)
+ const index=new Uint32Array(tiles*nx*ny*6)
+ const position=new T.BufferAttribute(points,3)
+ g.setAttribute('position',position)
+ g.setAttribute('color',new T.BufferAttribute(colors,3,true))
+ if(uv)g.setAttribute('uv',new T.BufferAttribute(uv,2))
+ else position.setUsage(T.DynamicDrawUsage)
+ const unit=tiles===1?128:nx,segments=[]
+ let cursor=0
+ const temp=v()
+ for(let t=0;t<tiles;t++){
+  let o=t*size
+  const neg=(points[3*o+3]-points[3*o])*(points[3*(o+nx+1)+1]-points[3*o+1])<(points[3*o+4]-points[3*o+1])*(points[3*(o+nx+1)]-points[3*o])
+  for(let top=0;top<ny;top+=unit)for(let left=0;left<nx;left+=unit){
+   const endX=Math.min(nx,left+unit),endY=Math.min(ny,top+unit)
+   const box=new T.Box3(),start=cursor
+   for(let y=top;y<=endY;y++){
+    let i=o+y*(nx+1)+left
+    for(let x=left;x<=endX;x++,i++){
+     box.expandByPoint(temp.fromArray(points,3*i))
+     if(weight){
+      const val=Math.round(166+weight[i]*.349)
+      colors[i*3]=colors[i*3+1]=colors[i*3+2]=val
+     }
+     if(x===endX||y===endY)continue
+     const r=i+1,d=i+nx+1
+     index[cursor++]=i;index[cursor++]=neg?d:r;index[cursor++]=neg?r:d
+     index[cursor++]=d;index[cursor++]=neg?d+1:r;index[cursor++]=neg?r:d+1
+    }
+   }
+   segments.push([box.expandByScalar(14),start,cursor-start])
+  }
+ }
+ if(cursor!==index.length)throw Error('雪层数据不完整')
+ g.setIndex(new T.BufferAttribute(index,1));g.computeVertexNormals()
+ if(!weight)g.attributes.normal.setUsage(T.DynamicDrawUsage)
+ for(let [box,start,length] of segments){
+  const part=new T.BufferGeometry()
+  part.attributes=g.attributes;part.index=g.index
+  part.setDrawRange(start,length)
+  part.boundingBox=box;part.boundingSphere=box.getBoundingSphere(new T.Sphere())
+  const o=new T.Mesh(part,m)
+  o.renderOrder=weight?3:2
+  o.matrixAutoUpdate=false;o.receiveShadow=true
+  s.world.add(o)
+ }
+ return g
+}
+
+export function landscape(s,m){
+ const data=all.get('x'),n=data.data.count
+ const a=data.get(data.data.mat,Float32Array),z=data.get(data.data.z,Float32Array)
+ const w=data.get(data.data.weight),p=new Float32Array(z.length*3),uv=new Float32Array(z.length*2)
+ for(let t=0;t<n;t++)for(let j=0;j<64;j++)for(let i=0;i<64;i++){
+  const k=t*4096+j*64+i,b=12*t,x=i/63,y=j/63
+  p[3*k]=a[b]+x*a[b+4]+y*a[b+8]
+  p[3*k+1]=a[b+1]+x*a[b+5]+y*a[b+9]
+  p[3*k+2]=z[k]
+  uv[k*2]=.02*(a[b+2]+x*a[b+6]+y*a[b+10])
+  uv[k*2+1]=.02*(a[b+3]+x*a[b+7]+y*a[b+11])
+ }
+ return carpet(s,63,63,p,n,m,uv,w)
+}

@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {v,view,forward,all,queue,clamp,mix,smooth,geometry} from './loader.js'
 
+import {carpet,landscape} from './surface.js'
+import {weather,skyShader} from './weather.js'
 import {powder,heightField,stampField} from './powder.js'
 export function stage(canvas){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
@@ -8,7 +10,7 @@ export function stage(canvas){
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
  const scene=new T.Scene(),world=new T.Group(),camera=new T.PerspectiveCamera(51,1,5,640000)
  scene.background=new T.Color(0xadbfcb)
- scene.fog=new T.FogExp2(0xbacbd7,.0000103)
+ scene.fog=new T.FogExp2(0xa9bbd3,.00000465)
  world.matrixAutoUpdate=false
  world.matrix.set(0,1,0,0, 0,0,1,0, -1,0,0,0, 0,0,0,1)
  scene.add(world)
@@ -52,43 +54,11 @@ export function stage(canvas){
   portrait.intensity=8700+46900*close
   dome.position.copy(camera.position);dome.material.uniforms.t.value=t
  }
- return {renderer,scene,camera,world,light,sun,tune,get quality(){return quality}}
+ return {renderer,scene,camera,world,light,sun,tune,dome,get quality(){return quality}}
 }
-
-const skyShader=/* glsl */`
-varying vec3 d;
-uniform vec3 dir;
-uniform float t;
-float hash(vec2 p){
- vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
- p3+=dot(p3,p3.yzx+33.33);
- return fract((p3.x+p3.y)*p3.z);
-}
-float noise(vec2 v){
- vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);
- return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);
-}
-float field(vec2 p){
- float sum=0.,f=.52;
- for(int i=0;i<7;i++){sum+=noise(p)*f;p=mat2(1.6,1.28,-1.28,1.6)*p+5.;f*=.49;}
- return sum;
-}
-void main(){
- vec3 ray=normalize(d);
- float h=max(0.,ray.y), mu=max(0.,dot(ray,dir));
- vec3 c=mix(vec3(.75,.836,.994),vec3(.083,.140,.225),smoothstep(-.03,.63,h));
- vec2 u=ray.xz/(h+.075)*3.7+t*.0015;
- float f=field(u)*.75+.25*field(u*3.73+5.2);
- vec3 cloud=mix(vec3(.46,.51,.59),vec3(1.8,1.75,1.65),smoothstep(.46,.58,f)*smoothstep(-.23,.19,f-field(u-vec2(.09,.13))));
- c=mix(c,cloud,smoothstep(.51,.69,f)*smoothstep(.009,.235,h)*.86);
- c+=vec3(1.,.89,.72)*(pow(mu,8.)*.42+pow(mu,130.)*1.42+10.*pow(mu,3500.));
- gl_FragColor=vec4(c,1.);
- #include <tonemapping_fragment>
- #include <colorspace_fragment>
-}
-`
 
 export async function architecture(s,status){
+ await weather(s)
  const g=all.get('g'),m=all.get('m')
  if(!g||!m)return
  const tex=[],srgb=new Set(m.data.r.map(r=>r[0]))
@@ -98,15 +68,47 @@ export async function architecture(s,status){
  s.scene.environment=panorama;s.scene.environmentIntensity=.38;s.scene.environmentRotation.y=4.09
  const details=[]
  await queue(m.data.p,8,async (r,i)=>{details[i]=await m.tex(r)})
+ const fine=all.get('w'),extra=[]
+ if(fine)await queue(fine.data.images,6,async([id,color],i)=>{extra[i]=await fine.tex(id,!!color)})
+ const addition=all.get('y')
+ if(addition){
+  for(let [d,n,p,snow] of addition.data.materials){
+   const id=tex.length
+   tex.push(...await Promise.all([addition.tex(d,true),addition.tex(n)]))
+   m.data.r.push([id,id+1,-1,snow,false])
+   m.data.lookup.push(details.length)
+   details.push(await addition.tex(p))
+  }
+ }
+ const glacier=addition?await addition.tex(addition.data.ice):null
  const mats=m.data.r.map(([a,n,mask,snow,white],i)=>{
-  const rough=details[m.data.lookup[i]]||null
-  const mat=new T.MeshStandardMaterial({map:tex[a],normalMap:tex[n]||null,normalScale:new T.Vector2(.67,-.67),
+  const [baseId,normalId,rmaId]=fine?.data.rows[i]||[]
+  const rough=extra[rmaId]||details[m.data.lookup[i]]||null
+  const relief=(i>=137&&i<=158||i>=187&&i<=190||i===200)
+  const steps=i===63||i===62||i===210
+  const strength=relief?.92:steps?.79:.67
+  const mat=new T.MeshStandardMaterial({map:extra[baseId]||tex[a],normalMap:extra[normalId]||tex[n]||null,normalScale:new T.Vector2(strength,-strength),
    roughnessMap:rough,roughness:.90,metalness:.016,side:T.DoubleSide})
   if(mask>=0){mat.alphaMap=tex[mask];mat.alphaTest=.30;mat.alphaToCoverage=true}
   if(white)mat.color.setScalar(1.06)
+  if(relief)mat.color.setScalar(.73)
+  if(i===155&&glacier){
+   mat.roughness=.37;mat.color.setRGB(.68,.822,.92)
+   mat.defines={...mat.defines,ICE_TINT:1}
+  }
+  if(steps)mat.color.setRGB(.61,.64,.68)
+  if(i===12)mat.defines={...mat.defines,DEEP_LEDGE:1}
+  if(relief)mat.defines={...mat.defines,HIGH_SLOPE:1}
   const flurry=snow&&!white&&mask<0
   if(flurry)mat.defines={...mat.defines,WINTER:1}
   mat.onBeforeCompile=shader=>{
+   if(i===155&&glacier){
+    shader.uniforms.glossMask={value:glacier}
+    shader.fragmentShader='uniform highp sampler2D glossMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      #include <map_fragment>
+      diffuseColor.rgb*=mix(vec3(.815,.887,.938),vec3(1.),texture2D(glossMask,vMapUv).r);
+    `)
+   }
    if(rough){
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
      vec3 surface=texture2D(roughnessMap,vRoughnessMapUv).rgb;
@@ -122,7 +124,17 @@ export async function architecture(s,status){
      float frost=smoothstep(.57,.91,slope*.63+dot(normal,vertical)*.37);
      float age=dot(diffuseColor.rgb,vec3(.24,.67,.09));
      vec3 winter=mix(vec3(.21,.229,.256),vec3(.75,.77,.84),smoothstep(.003,.26,age));
-     diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.71);
+     #ifdef HIGH_SLOPE
+      frost=smoothstep(.19,.81,.19*slope+.81*dot(normal,vertical));
+      winter=mix(vec3(.286,.314,.361),vec3(.88,.885,.907),smoothstep(.025,.30,age));
+     #endif
+     #ifdef DEEP_LEDGE
+      frost=smoothstep(.30,.62,slope*.94+dot(normal,vertical)*.06);
+      winter=vec3(.703,.738,.791);
+      diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.98);
+     #else
+      diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.72);
+     #endif
      roughnessFactor=mix(roughnessFactor,.92,frost);
     `)
    }
@@ -133,10 +145,10 @@ export async function architecture(s,status){
  const M=new T.Matrix4(),R=new T.Matrix4().makeScale(-1,1,1),q=new T.Quaternion(),p=v(),z=v()
  s.materials=mats
  let groups=[],part=0,ref=0
- for(let entry of g.data.g){
-  const geo=geometry(g,entry);geo.clearGroups()
+ for(let group of [g,addition])if(group)for(let entry of group.data.g){
+  const geo=geometry(group,entry);geo.clearGroups()
   for(let [mat,mir,pack] of entry.inst){
-   let data=g.get(pack,Float32Array),len=data.length/10
+   let data=group.get(pack,Float32Array),len=data.length/10
    const [base,stride]=s.illumination.data.layout[ref++]
    const geom=new T.BufferGeometry()
    geom.index=geo.index;geom.attributes={...geo.attributes}
@@ -168,25 +180,9 @@ export function terrain(s){
   for(let i=0;i<2;i++)build(fields[i],materials[i])
   return Promise.all([bank.tex(data.s[0],true),bank.tex(data.s[1])])
  }).then(([d,n])=>{materials[2].map=d;materials[2].normalMap=n;materials[2].normalScale.set(.74,-.74);materials[2].needsUpdate=true})
- function grid(nx,ny,positions,ground){
-  const g=new T.BufferGeometry(),tri=[],uv=[],colors=new Float32Array(positions.length).fill(1)
-  for(let j=0;j<positions.length;j+=3){
-   const x=positions[j],y=positions[j+1]
-   uv.push((x*.582+y*.813)/292,(y*.582-x*.813)/292)
-  }
-  for(let o=0;o<positions.length/3;o+=(nx+1)*(ny+1)){
-   for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
-    let i=o+y*(nx+1)+x,h=i+nx+1
-    tri.push(i,i+1,h,h,i+1,h+1)
-   }
-  }
-  g.setAttribute('position',new T.BufferAttribute(positions,3))
-  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-  g.setAttribute('color',new T.BufferAttribute(colors,3))
-  g.setIndex(tri);g.computeVertexNormals()
-  const m=s.illumination.surface(snow.clone(),ground?'field':'snow',s.illumination.data.snow[materials.length][0]);materials.push(m)
-  const obj=new T.Mesh(g,m);obj.receiveShadow=true;s.world.add(obj)
-  return g
+ function layer(kind){
+  const m=s.illumination.surface(snow.clone(),kind,s.illumination.data.snow[materials.length][0]);materials.push(m)
+  return m
  }
  for(let id of [0,1]){
   const [nx,ny,x0,y0,step,block]=data.full[id],z=Float32Array.from(bank.get(block,Int16Array),q=>q/32)
@@ -194,7 +190,7 @@ export function terrain(s){
   for(let k=0;k<z.length;k++){
    a[k*3]=x0+step*(k%(nx+1));a[k*3+1]=y0+step*Math.floor(k/(nx+1));a[k*3+2]=z[k]
   }
-  const g=grid(nx,ny,a)
+  const g=carpet(s,nx,ny,a,1,layer('snow'))
   function height(x,y){
    const u=(x-x0)/step,v=(y-y0)/step
    if(u<0||u>=nx||v<0||v>=ny)return 0
@@ -204,14 +200,7 @@ export function terrain(s){
   fields.push({x0,y0,nx,ny,z,step,height,g,a})
   heightField(fields[id],bank,data.full[id])
  }
- const [cnt,stride,raw]=data.g,outer=Float32Array.from(bank.get(raw,Int16Array))
- const land=grid(stride-1,stride-1,outer,true)
- // Correct winding for landscape components whose sampled rows run south.
- if(land.attributes.normal.getZ(5)<0){
-  let idx=land.index.array
-  for(let i=0;i<idx.length;i+=3){let t=idx[i];idx[i]=idx[i+1];idx[i+1]=t}
-  land.computeVertexNormals()
- }
+ landscape(s,layer('field'))
  function floor(x,y){
   const low=fields[0].height(x,y)
   if(x<600)return low
@@ -231,11 +220,20 @@ export function terrain(s){
  }
  function reset(){
   for(let f of touched){
-   f.pressure.values.fill(0);f.pressure.texture.clearUpdateRanges();f.pressure.texture.needsUpdate=true
-   for(let k=0;k<f.z.length;k++)f.a[k*3+2]=f.z[k]
-   const {color,position,normal}=f.g.attributes
-   for(let b of [color,position,normal]){b.clearUpdateRanges();b.needsUpdate=true}
-   color.array.fill(1);f.g.computeVertexNormals()
+   const {texture,values}=f.pressure
+   values.fill(0);texture.clearUpdateRanges();texture.needsUpdate=true
+   const {position,normal}=f.g.attributes
+   const start=f.lo,end=f.hi+1
+   if(end>start){
+    for(let k=start;k<end;k++)f.a[k*3+2]=f.z[k]
+    normal.array.set(f.rest.subarray(3*start,3*end),3*start)
+    for(let b of [position,normal]){
+     b.clearUpdateRanges()
+     b.addUpdateRange(start*3,(end-start)*3)
+     b.needsUpdate=true
+    }
+   }
+   f.lo=f.z.length;f.hi=0
   }
   touched.clear()
  }

@@ -34,10 +34,11 @@ export class Encounter{
   this.rigs=rigs;this.ground=ground;this.fx=fx;this.input=input;this.round=0;this.reset()
  }
  reset(){
-  this.round++;this.time=0;this.alert=false;this.lock=false;this.outcome='';this.endTime=0;this.intro=true
+  this.round++;this.rested=false;this.time=0;this.alert=false;this.lock=false;this.outcome='';this.endTime=0;this.intro=true
   this.hpTonic=2;this.mana=100;this.stam=100;this.rest=0;this.stun=0;this.shake=0
   this.cd=[0,0,0,0];this.buffer=null;this.notice='';this.noticeTime=0;this.sinceAttack=20
-  this.p=unit(this.rigs[0],-544,-824,0,this.ground.floor);this.e=unit(this.rigs[1],403,-148,Math.PI,this.ground.floor)
+  this.p=unit(this.rigs[0],-544,-824,0,this.ground.floor);this.e=unit(this.rigs[1],403,-148,0,this.ground.floor)
+  this.e.yaw=bearing(this.e,this.p)
   this.score={hits:0,received:0,parry:0,dodge:0,skills:[0,0,0,0],tracks:0,upper:0,light:0,heavy:0,heal:0}
   this.ground.reset();this.fx.reset();this.input.reset()
   for(let u of [this.p,this.e]){u.rig.phase=0;u.rig.update(u,0,0,true)}

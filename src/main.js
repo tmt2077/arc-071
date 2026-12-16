@@ -24,7 +24,7 @@ const audio=new AudioBed()
 const keys=new Set(),input={
  down:k=>keys.has(k),get sprint(){return keys.has('ShiftLeft')||keys.has('ShiftRight')},
  reset(){
-  keys.clear();this.yaw=.0803;this.pitch=.217;this.zoom=1;this.portrait=false;this.mouse=false
+  keys.clear();this.yaw=.0803;this.pitch=.20333;this.zoom=1;this.portrait=false;this.mouse=false
   this.hasMoved=false;orbit=0;arm=1120;eye=0;flareView=0;boomLimit=Infinity;focus.copy(v(-544,-693,422))
  },
  direction(){
@@ -68,19 +68,26 @@ addEventListener('keydown',e=>{
  if(['Backspace','Tab','Space','Home','F1'].includes(k))e.preventDefault()
  if(e.repeat)return
  if(k==='KeyG'){fullscreen();return}
+ if(k==='KeyM'){$('sound').click();if(!paused)c.note(audio.mute?'声音已关':'声音已开');return}
  if(k==='KeyH'||k==='F1'||k==='KeyP'||k==='Escape'){pause(!paused,k==='KeyH'||k==='F1'?'招式与操作':'暂停');return}
  if(paused)return
  keys.add(k)
  if(k==='KeyR'||k==='Enter'&&c.outcome==='lost'){retry();return}
  if(k==='KeyU')clean=!clean
  if(k==='KeyI')info=!info
+ if(k==='KeyE'&&c.outcome==='won'){
+  if(c.p.p.x>=6500&&Math.abs(c.p.p.y)<670){
+   c.p.hp=c.p.lag=c.p.max;c.stam=c.mana=100;c.hpTonic=2;c.cd.fill(0);c.rested=true
+   c.note('气血、气力和法力已恢复',2.1)
+  }else c.note('沿中阶登殿，在殿门前按 E 调息')
+ }
  if(k==='KeyV'&&c.p.hp){
   input.portrait=!input.portrait;c.intro=false;c.lock=false;c.auto=0;input.mouse=false;input.zoom=1
   if(!input.portrait){input.pitch=-.09;input.yaw=c.p.yaw}
  }
  if(k==='Tab')c.toggleLock()
  if(k==='Home'||k==='Backspace'){
-  c.intro=k==='Home';input.yaw=c.intro?.0803:0;input.pitch=c.intro?.217:-.088
+  c.intro=k==='Home';input.yaw=c.intro?.0803:0;input.pitch=c.intro?.20333:-.088
   input.portrait=false;input.mouse=false;c.lock=false;input.zoom=1
  }
  if(actions[k])c.bufferAction(actions[k])
@@ -149,7 +156,7 @@ function camera(dt){
  const cam=s.camera
  cam.position.copy(view(end));cam.lookAt(view(focus))
  flareView=mix(flareView,p.action?.name==='Storm'?1:0,damp(3.2,dt))
- const fov=mix((c.intro?96.5:c.lock?82:input.sprint?84:81)+10.2*flareView,56,eye)
+ const fov=mix((c.intro?100.43:c.lock?88.45:input.sprint?91.42:88.8)+4.2*flareView,62.4,eye)
  cam.fov=2*Math.atan(Math.tan(rad*fov*.5)/Math.min(1.86,cam.aspect))/rad
  cam.updateProjectionMatrix();cam.updateMatrixWorld()
  s.eye=eye;s.distance=cam.position.distanceTo(view(p.rig.pin('head')))
@@ -164,19 +171,22 @@ function point(el,pt){
  el.hidden=Math.abs(x.z)>1||Math.abs(x.x)>1||Math.abs(x.y)>1
  el.style.left=((x.x+1)*50)+'%';el.style.top=((1-x.y)*50)+'%'
 }
+function caption(el,value){
+ if(el.textContent!==value)el.textContent=value
+}
 function hud(dt){
  $('hud').hidden=!running||clean||paused
  $('hurt').style.opacity=clean?0:fx.red||0
  if($('hud').hidden)return
  const {e,p,score,time}=c
- $('area').style.opacity=c.intro&&!input.portrait&&time<10&&!c.alert?1:0
- $('fps').textContent=info?fps+' FPS  ·  '+s.renderer.domElement.width+'×'+s.renderer.domElement.height+'  ':''
+ $('area').style.opacity=c.intro&&!input.portrait&&time<6&&!c.alert?1:0
+ caption($('fps'),info?fps+' FPS  ·  '+s.renderer.domElement.width+'×'+s.renderer.domElement.height+'  ':'')
  enemyBar(c,s,dt,input.portrait)
  bar($('enemy').querySelector('.bar'),e.hp/e.max,e.lag/e.max)
  $('stats').hidden=$('arts').hidden=input.portrait
  $('inspect').hidden=!input.portrait
- $('lifeText').textContent=Math.ceil(p.hp)+' / '+p.max
- $('flask').textContent='◆'.repeat(c.hpTonic)+'◇'.repeat(2-c.hpTonic)
+ caption($('lifeText'),Math.ceil(p.hp)+' / '+p.max)
+ caption($('flask'),'◆'.repeat(c.hpTonic)+'◇'.repeat(2-c.hpTonic))
  bar(document.querySelector('.hp'),p.hp/p.max,p.lag/p.max)
  bar(document.querySelector('.mp'),c.mana/100)
  bar(document.querySelector('.sp'),c.stam/100)
@@ -184,37 +194,44 @@ function hud(dt){
  else $('reticle').hidden=true
  for(let i=0;i<4;i++){
   const slot=slots[i],delay=c.cd[i]
-  slot.className='sig'+(delay?' busy':'')+(c.mana<[19,23,42,32][i]?' dim':'')+(p.action?.skill===i?' lit':'')
-  slot.style.setProperty('--cd',(delay/[4.8,7.5,18,14][i]*100)+'%')
-  slot.querySelector('label').textContent=delay?Math.ceil(delay):''
+  const cls='sig'+(delay?' busy':'')+(c.mana<[19,23,42,32][i]?' dim':'')+(p.action?.skill===i?' lit':'')
+  if(slot.className!==cls)slot.className=cls
+  if(delay)slot.style.setProperty('--cd',(delay/[4.8,7.5,18,14][i]*100).toFixed(1)+'%')
+  caption(slot.querySelector('label'),delay?String(Math.ceil(delay)):'')
  }
- $('notice').textContent=c.noticeTime?c.notice:''
+ caption($('notice'),c.noticeTime?c.notice:c.outcome==='won'&&!c.rested&&p.p.x>=6500&&Math.abs(p.p.y)<670?'E　殿前调息':'')
  const res=$('result'),win=c.outcome==='won'
  res.hidden=!c.outcome||c.endTime<1.28||(win&&c.endTime>6)
  if(!res.hidden){
-  res.querySelector('h2').textContent=win?'得胜':'再战'
-  res.querySelector('p').textContent=win?'可沿中阶登殿　·　R 再战':'按 R 或回车重试'
+  caption(res.querySelector('h2'),win?'伏　诛':'身　陨')
+  caption(res.querySelector('p'),win?'登殿按 E 调息　·　R 再战':'按 R 或回车重试')
  }
  const dmg=$('damage')
  while(dmg.children.length>fx.labels.length)dmg.lastElementChild.remove()
  fx.labels.forEach((q,i)=>{
   const el=dmg.children[i]||dmg.appendChild(document.createElement('span'))
-  el.textContent=q.count;el.style.opacity=clamp((.8-q.age)*4);el.style.color=q.foe?'#ffedb8':'#ff8664';point(el,q.p)
+  caption(el,String(q.count));el.style.opacity=clamp((.8-q.age)*4);el.style.color=q.foe?'#ffedb8':'#ff8664';point(el,q.p)
  })
 }
 function frame(now){
  const elapsed=(now-last)/1000;last=now
  if(paused){requestAnimationFrame(frame);return}
  const dt=clamp(elapsed,.0001,.1)
- if(__TEST__&&running&&window.review?.collect)window.review.collect(elapsed,c,s)
+ const probe=__TEST__&&running&&window.review?.collect,marks=probe?[performance.now()]:null
  if(running){
   const n=Math.ceil(dt*60)
   for(let i=0;i<n;i++)c.step(dt/n)
   if(c.score.received>0&&input.portrait&&c.p.hurt>0)input.portrait=false
  }else{c.time+=dt}
- c.pose(dt);camera(dt);fx.render(c,dt);hud(dt)
+ if(probe)marks.push(performance.now())
+ c.pose(dt)
+ if(probe)marks.push(performance.now())
+ camera(dt);fx.render(c,dt);hud(dt)
+ if(probe)marks.push(performance.now())
  s.levels.refresh(c,dt)
+ if(probe)marks.push(performance.now())
  s.illumination.draw(c)
+ if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
  if(__TEST__&&running)window.review?.inspectFrame?.()
  frames++;timer+=elapsed
  if(timer>=1){
@@ -250,10 +267,26 @@ async function boot(token){
   s.world.updateMatrixWorld(true)
   // Keep the sun's cached depth pass free of actors and transient effects.
   a.body.visible=b.body.visible=fx.root.visible=false
-  s.renderer.render(s.scene,s.camera)
+  if(s.lens)s.lens.draw()
+  else s.renderer.render(s.scene,s.camera)
   a.body.visible=b.body.visible=fx.root.visible=true
   for(let o of s.staticGroups||[])o.castShadow=false
   s.levels=stream(s,key)
+  // Render each material family into the same offscreen HDR target used during gameplay.
+  const cam=s.camera,pos=cam.position.clone(),rot=cam.quaternion.clone()
+  fx.prime(c)
+  for(const [i,coords] of [[-1400,-750,355],[180,-1050,410],[3120,480,840],[0,3400,500],[-980,1230,402]].entries()){
+   cam.position.copy(view(v(...coords)))
+   cam.lookAt(view(i===2?v(6550,280,1010):c.p.rig.pin('pelvis')))
+   cam.updateMatrixWorld()
+   s.levels.refresh(c,.001,true)
+   s.illumination.draw(c)
+   progress(.938+.002*i,'预热光影和招式')
+   await new Promise(requestAnimationFrame)
+  }
+  cam.position.copy(pos);cam.quaternion.copy(rot);cam.updateMatrixWorld()
+  fx.reset();fx.render(c,.001)
+  s.levels.clear()
   s.levels.refresh(c,.016)
   s.illumination.draw(c)
   // Finish the first view's uploads and shader variants before gameplay begins.
@@ -268,7 +301,7 @@ async function boot(token){
    else tail=0
    if(lastCount!==stats.received||!tail||tail===4)s.illumination.draw(c)
    ramp=Math.max(ramp,Math.min(1,(performance.now()-start)/25000),Math.min(.975,stats.received/83))
-   progress(.94+.055*ramp,'铺设高精度场景')
+   progress(.95+.045*ramp,'铺设高精度场景')
   }
   qualityLabel();all.clear()
   retry();timer=0;frames=0;progress(1,'准备就绪')
