@@ -1,11 +1,12 @@
 import {angle,clamp,v,forward,mix,damp} from './loader.js'
-import {rootAt} from './rig.js'
+import {capsule} from './contact.js'
+import {rootAt,rootYaw} from './rig.js'
 
 const skills=['Eye','Fly','Storm','Ray'], mp=[19,23,42,32], delays=[4.8,7.5,18,14]
 const moveKeys=['KeyW','KeyS','KeyA','KeyD']
 const cancel={Light:3.1,Heavy:2.5,Chain:4.1,Eye:1.58,Fly:6.44,Storm:9.56,Ray:7.63,
  Flinch:.59,FlinchR:.59,Stagger:.79,SlipL:1.27,SlipR:.97,SlipB:1.27,Block:.72,Riposte:.82}
-const axes=v(0,0,1)
+const axes=v(0,0,1),rad=Math.PI/180
 const turn=(a,b,max)=>angle(a+clamp(angle(b-a),-max,max))
 const bearing=(a,b)=>Math.atan2(b.p.y-a.p.y,b.p.x-a.p.x)
 const active=(a,type,id)=>a&&a.clip.ev.some(([p,t,d,k])=>p===type&&a.t>=t&&a.t<t+d&&(id===undefined||k===id))
@@ -35,11 +36,11 @@ export class Encounter{
  }
  reset(){
   this.round++;this.rested=false;this.time=0;this.alert=false;this.lock=false;this.outcome='';this.endTime=0;this.intro=true
-  this.hpTonic=2;this.mana=100;this.stam=100;this.rest=0;this.stun=0;this.shake=0
+  this.hpTonic=2;this.mana=100;this.stam=100;this.rest=0;this.winded=false;this.auto=0;this.lastSwing=null;this.stun=0;this.shake=0
   this.cd=[0,0,0,0];this.buffer=null;this.notice='';this.noticeTime=0;this.sinceAttack=20
   this.p=unit(this.rigs[0],-544,-824,0,this.ground.floor);this.e=unit(this.rigs[1],403,-148,0,this.ground.floor)
   this.e.yaw=bearing(this.e,this.p)
-  this.score={hits:0,received:0,parry:0,dodge:0,skills:[0,0,0,0],tracks:0,upper:0,light:0,heavy:0,heal:0}
+  this.score={hits:0,received:0,parry:0,dodge:0,skills:[0,0,0,0],tracks:0,upper:0,light:0,heavy:0,heal:0,turns:0,sweeps:0}
   this.ground.reset();this.fx.reset();this.input.reset()
   for(let u of [this.p,this.e]){u.rig.phase=0;u.rig.update(u,0,0,true)}
  }
@@ -76,17 +77,16 @@ export class Encounter{
   let scale=1
   if(name==='Heavy')scale=clamp((gap-180)/2210,.15,1)
   if(name==='Light'||name==='Chain')scale=clamp((gap-175)/780,.3,1)
-  if(name==='Fly')scale=.32
-  if(name==='Storm')scale=.29
-  if(name==='Block')scale=.24
-  if(name==='Fall')scale=.52
-  if(name.startsWith('Flinch')||name==='Stagger')scale=.25
+  if(name.startsWith('Slip'))scale=.91
+  if(name==='Fall')scale=.62
+  if(name.startsWith('Flinch')||name==='Stagger')scale=foe?.21:.40
   const aim=(melee||skill>=0)&&other.hp>0&&gap<3500
   u.vel.set(0,0,0)
   const dir=aim?bearing(u,other):u.yaw
-  u.action={name,skill,melee,t:0,age:0,scale,dir,aim,spent:new Set(),clip:u.rig.clips[name]}
+  u.action={name,skill,melee,t:0,age:0,scale,dir,aim,spent:new Set(),clip:u.rig.clips[name],past:new Map()}
+  if(aim&&(foe||this.lock||skill>=0))u.yaw=turn(u.yaw,dir,13*rad)
   if(!foe&&aim){
-   this.awaken();this.sinceAttack=0;this.auto=skill>=0?.45:.72
+   this.awaken();this.sinceAttack=0;this.auto=this.input.mouse&&!this.lock?0:1.7
   }
  }
  move(u,d){
@@ -102,10 +102,27 @@ export class Encounter{
   let hw=p.x<=536?2300:p.x<=3960?1335:1580
   p.y=clamp(p.y,-hw,hw);p.z=this.ground.floor(p.x,p.y)
  }
- walk(u,dir,speed,dt,face){
-  const before=u.p.clone()
-  if(face!==undefined)u.yaw=turn(u.yaw,face,dt*(u===this.e?4.2:6.9))
-  u.vel.lerp(dir.clone().multiplyScalar(speed),damp(speed?11:16,dt))
+ pivot(u,heading,difference){
+  const foe=u===this.e
+  const large=Math.abs(difference)>(foe?142:136)*rad
+  this.start(u,(difference<0?'Left':'Right')+(large?'Big':''))
+  u.action.to=heading
+  if(!foe)this.score.turns++
+ }
+ finish(u){
+  const a=u.action
+  if(!a||!u.hp)return
+  if(a.to!==undefined)u.yaw=a.to
+  else if(a.melee||a.skill>=0||a.name.startsWith('Slip'))u.yaw=angle(u.yaw+rootYaw(a.clip,a.t))
+  if(u===this.e)u.delay=a.to!==undefined?.09:a.melee?.83:.26
+  u.action=null
+ }
+ walk(u,dir,speed,dt,face,aim=false){
+  const before=u.p.clone(),enemy=u===this.e
+  if(face!==undefined)u.yaw=turn(u.yaw,face,dt*(enemy?240:aim?375:480)*rad)
+  const diff=dir.clone().multiplyScalar(speed).sub(u.vel)
+  const maxStep=(speed<=.01?1470:enemy?880:1350)*dt
+  u.vel.add(diff.clampLength(0,maxStep))
   this.move(u,u.vel.clone().multiplyScalar(dt))
   u.vel.subVectors(u.p,before).multiplyScalar(1/dt);u.vel.z=0
  }
@@ -116,12 +133,13 @@ export class Encounter{
   if(moving)this.intro=false
   if(input.down('Mouse0')&&!this.buffer&&e.hp&&(!a||a.t>(cancel[a.name]||9)-.2))this.buffer={name:'Light',ttl:.33}
   const queued=this.buffer?.name
-  const canCancel=a&&(a.t>=cancel[a.name]||(queued==='Dodge'&&a.melee&&a.age>.45))
-  if(a&&canCancel&&(moving||queued))p.action=null
+  const canCancel=a&&(a.t>=cancel[a.name]||a.name.startsWith('Slip')&&a.t>.58&&!active(a,'buff',800013))
+  const evade=queued==='Dodge'&&a&&(a.melee||a.skill>=0)&&a.t>.30&&!(a.name==='Storm'&&a.t>1.1&&a.t<8.6)
+  if(a&&(canCancel&&(moving||queued)||a.to!==undefined&&queued||evade))this.finish(p)
   if(!p.action&&queued){
    this.buffer=null
    let name=queued
-   if(name==='Light'&&this.lastSwing==='Light'&&this.sinceAttack<5.7)name='Chain'
+   if(name==='Light'&&this.lastSwing==='Light'&&this.sinceAttack<5.3)name='Chain'
    const idx=skills.indexOf(name)
    const cost={Dodge:18,Light:19,Chain:24,Heavy:32,Block:8}[name]||0
    if(this.stam<cost){this.note('气力不足',.8);return}
@@ -133,20 +151,28 @@ export class Encounter{
    if(name==='Dodge'){
     const towards=moving?Math.atan2(dir.y,dir.x):p.yaw+Math.PI
     const side=angle(towards-p.yaw)
-    name=side<-.45&&side>-2.4?'SlipL':side>.45&&side<2.4?'SlipR':'SlipB'
+    name=Math.cos(side)<-.55?'SlipB':Math.sin(side)<-.03?'SlipL':'SlipR'
     this.start(p,name)
-    p.action.dir=towards-(name==='SlipB'?Math.PI:name==='SlipL'?-1.65:.98)
-    if(name==='SlipB'&&Math.abs(side)<.45)p.yaw=angle(towards+Math.PI)
+    const clip=p.action.clip,offset=rootAt(clip,clip.duration).sub(rootAt(clip,0))
+    p.action.dir=angle(towards-Math.atan2(offset.y,offset.x))
    }else{
     if(['Light','Chain','Heavy'].includes(name))this.lastSwing=name
     this.start(p,name)
    }
   }
   if(!p.action){
-   const sprint=input.sprint&&this.stam>1&&moving
-   let speed=moving?(sprint?512:input.down('KeyC')?116:225):0
-   if(sprint){this.stam=Math.max(0,this.stam-dt*7);this.rest=.4}
-   this.walk(p,dir,speed,dt,this.lock&&!sprint?bearing(p,e):moving?Math.atan2(dir.y,dir.x):undefined)
+   const sprint=input.sprint&&!this.winded&&moving
+   const aim=this.lock&&e.hp>0&&!sprint
+   const yaw=aim?bearing(p,e):moving?Math.atan2(dir.y,dir.x):undefined
+   const diff=yaw===undefined?0:angle(yaw-p.yaw)
+   if(!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
+   else{
+    const speed=moving?(sprint?512:input.down('KeyC')?116:aim?147:190):0
+    this.walk(p,dir,speed,dt,yaw,aim)
+    if(sprint&&p.vel.length()>255){
+     this.stam=Math.max(0,this.stam-dt*(this.alert&&e.hp?9.2:2.2));this.rest=.76
+    }
+   }
   }
  }
  ai(dt){
@@ -155,14 +181,15 @@ export class Encounter{
   if(gap<950)this.awaken()
   if(!this.alert)return
   const dir=p.p.clone().sub(e.p);dir.z=0;dir.normalize()
-  const enter=[652,438,560][e.cycle%3],yaw=bearing(e,p)
-  if(gap>enter||e.delay>0||Math.abs(angle(yaw-e.yaw))>.65)
+  const enter=e.cycle===0?652:e.cycle%3===1?438:560,yaw=bearing(e,p),diff=angle(yaw-e.yaw)
+  if(Math.abs(diff)>98*rad&&e.vel.length()<65){this.pivot(e,yaw,diff);return}
+  if(gap>enter||e.delay>0||Math.abs(diff)>39*rad)
    this.walk(e,dir,gap>enter?Math.min(248,147+gap*.084):0,dt,yaw)
   else this.start(e,['Rush','Hammer','Sweep'][e.cycle++%3])
  }
  hit(u,power,point,kind){
   const {e,p}=this,foe=u===p,t=foe?e:p
-  if(this.outcome||!u.hp||!t.hp||t.inv>0)return
+  if(this.outcome||!u.hp||!t.hp)return
   let a=t.action
   if(!foe&&a?.name==='Block'&&a.t<.69){
    this.start(p,'Riposte');this.start(e,'FlinchR');p.inv=1.02;e.delay=.75
@@ -170,9 +197,10 @@ export class Encounter{
    return
   }
   if(!foe&&a?.name.startsWith('Slip')&&active(a,'buff',800013)){
-   if(!a.evaded){this.score.dodge++;a.evaded=true;this.note('闪身');this.fx.burst(point,0xc0e3ff,36)}
+   if(!a.evaded){this.score.dodge++;this.mana=Math.min(100,this.mana+7);a.evaded=true;this.note('闪身');this.fx.burst(point,0xc0e3ff,36)}
    return
   }
+  if(t.inv>0)return
   const shield=!foe&&(active(a,'armor')||a?.skill>=0&&active(a,'buff',800013))
   power=shield?Math.round(power*.24):power
   t.hp=Math.max(0,t.hp-power);t.hurt=.43;t.flash=1
@@ -190,47 +218,65 @@ export class Encounter{
    this.start(t,'Fall');t.push.set(0,0,0);this.fx.burst(point,0xffd39b,62)
    return
   }
-  const armor=shield||active(a,'armor')||(foe&&a?.melee)
-  if(!armor&&power>=26&&!a?.name.startsWith('Flinch')){
-   this.start(t,!foe&&power>=44?'Stagger':this.score.hits%2?'Flinch':'FlinchR')
-   t.delay=.34
+  const big=kind==='Heavy'||kind==='Hammer'||kind===2
+  const armor=a?.skill>=0||active(a,'armor')||a?.melee&&active(a,'buff',800013)
+  if(foe?(!a||big&&!armor&&a.t<.45)&&!active(a,'armor'):!armor){
+   this.start(t,!foe&&big?'Stagger':(this.score.received+this.score.hits)%2?'Flinch':'FlinchR')
+   t.delay=.30
   }
   t.push.addScaledVector(forward(bearing(u,t)),kind==='Heavy'||kind==='Hammer'||kind===2?168:66)
  }
  stepAction(u,dt){
   const a=u.action,foe=u===this.e,t=foe?this.p:this.e
   if(!a)return
-  const prev=a.t
-  a.age+=dt;a.t=nextTime(a,dt)
-  const gap=this.gap,to=bearing(u,t)
-  if(a.aim&&t.hp){
-   const rate=a.t<.38?7:a.skill>=0?3:foe?1.8:1.4
-   u.yaw=turn(u.yaw,to,dt*rate);a.dir=turn(a.dir,to,dt*rate)
+  const prev=a.previous=a.t>0?a.t:-.0001
+  a.age+=dt;a.t=nextTime(a,a.to!==undefined?dt*1.84:dt)
+  const gap=this.gap,to=bearing(u,t),aim=a.aim&&t.hp&&gap<3650
+  let rate=a.t<.31?430:0,scale=a.scale
+  for(const [type,start,len,,x,y,z] of a.clip.ev){
+   if(a.t<start||a.t>=start+len)continue
+   if(type==='rotate')rate=Math.max(rate,x)
+   if(type==='reach'){
+    const reach=rootAt(a.clip,start+len).x-rootAt(a.clip,start).x
+    if(reach>5)scale=clamp((gap+z)/reach,x,Math.min(1.5,y))
+   }
   }
-  let delta=rootAt(a.clip,a.t).sub(rootAt(a.clip,prev)).multiplyScalar(a.scale).applyAxisAngle(axes,a.dir)
-  if(a.aim&&t.hp){
-   let dir=forward(to);delta.addScaledVector(dir,-Math.max(0,delta.dot(dir)-Math.max(0,gap-211)))
+  if(aim&&rate>0){
+   u.yaw=turn(u.yaw,to,dt*rate*rad);a.dir=turn(a.dir,to,dt*rate*rad)
+  }
+  const delta=rootAt(a.clip,a.t).sub(rootAt(a.clip,prev)).multiplyScalar(scale).applyAxisAngle(axes,a.dir)
+  if(aim){
+   const dir=forward(to)
+   delta.addScaledVector(dir,-Math.max(0,delta.dot(dir)-Math.max(0,gap-(foe?218:210))))
   }
   this.move(u,delta)
+ }
+ resolve(u){
+  const a=u.action,foe=u===this.e,t=foe?this.p:this.e
+  if(!a||!u.hp||(!a.melee&&a.skill<0))return
+  let shape=null,now=null
   for(let i=0;i<a.clip.ev.length;i++){
-   const [type,start,len,id,x,y,n]=a.clip.ev[i]
-   if(a.spent.has(i)||start>a.t||start+Math.max(.02,len)<prev)continue
-   if(type==='sweep'&&t.hp&&(a.melee||a.skill>=0)){
-    const reach=foe?({Rush:560,Hammer:484,Sweep:565}[a.name]):a.name==='Heavy'?645:558
-    if(this.gap<=reach&&Math.abs(angle(to-u.yaw))<1.62&&Math.abs(t.p.z-u.p.z)<288){
-     a.spent.add(i)
-     const pt=t.p.clone().add(v(0,0,foe?185:175)).addScaledVector(forward(to),-56)
-     this.hit(u,foe?({Rush:32,Hammer:47,Sweep:34}[a.name]):a.name==='Heavy'?98:a.name==='Chain'?36:44,pt,a.name)
-     if(u.action!==a)break
-    }
+   const event=a.clip.ev[i],[type,start,len,id,x,y,n,points]=event
+   if(a.spent.has(i)||start>a.t+.06)continue
+   if(type==='shot'&&!foe&&a.t>=start&&a.previous<start){
+    a.spent.add(i);this.fx.fire(id,n,len,this,event)
    }
-   if(type==='shot'&&!foe){
-    a.spent.add(i);this.fx.fire(id,n,len,this)
+   if(type!=='sweep'||!t.hp||a.previous>=start+Math.max(.012,len))continue
+   shape??=capsule(t);now??=new Map()
+   let pt=null
+   for(const [k,r] of points){
+    let b=now.get(k)
+    if(!b){b=u.rig.pin(k);now.set(k,b)}
+    if(!pt&&a.t>=start)pt=shape(a.past.get(k)||b,b,r)
    }
+   if(!pt)continue
+   this.score.sweeps++
+   a.spent.add(i)
+   this.hit(u,foe?({Rush:32,Hammer:47,Sweep:34}[a.name]):a.name==='Heavy'?98:a.name==='Chain'?36:44,pt,a.name)
+   if(u.action!==a||!t.hp)return
   }
-  if(a.t>=a.clip.duration-1e-5&&u.action===a&&u.hp){
-   u.action=null;if(foe)u.delay=a.melee?.83:.28
-  }
+  if(now)a.past=now
+  else a.past.clear()
  }
  step(dt){
   if(this.stun>0){this.stun=dec(this.stun,dt);return}
@@ -241,17 +287,25 @@ export class Encounter{
   if(this.buffer&&(this.buffer.ttl-=dt)<0)this.buffer=null
   if(!(this.p.action?.skill>=0))this.mana=Math.min(100,this.mana+dt*2.5)
   if(!this.rest&&!this.p.action)this.stam=Math.min(100,this.stam+dt*22)
+  if(this.stam<=1)this.winded=true
+  if(this.stam>24)this.winded=false
   for(const u of [this.p,this.e]){
+   if(u.action&&u.action.t>=u.action.clip.duration-1.e-5)this.finish(u)
    u.delay=dec(u.delay,dt);u.hurt=dec(u.hurt,dt);u.flash=dec(u.flash,dt*6.8);u.inv=dec(u.inv,dt)
    u.lag=u.hurt?Math.max(u.lag,u.hp):mix(u.lag,u.hp,damp(6,dt))
    this.move(u,u.push.clone().multiplyScalar(dt));u.push.multiplyScalar(Math.exp(-8*dt))
   }
   this.player(dt);this.ai(dt)
   for(let u of [this.p,this.e])this.stepAction(u,dt)
-  if(!this.outcome&&this.gap<205){
-   let d=forward(bearing(this.p,this.e)).multiplyScalar((205-this.gap)*.5)
-   this.move(this.e,d);this.move(this.p,d.negate())
+  if(!this.outcome&&this.gap<182&&!this.p.action?.name.startsWith('Slip')){
+   const shift=forward(bearing(this.p,this.e)).multiplyScalar(182-this.gap)
+   this.move(this.e,shift.clone().multiplyScalar(.56));this.move(this.p,shift.multiplyScalar(-.44))
   }
+  // Both poses must be evaluated for this simulation step before testing
+  // the original contact sockets. Secondary motion runs once per display frame.
+  this.p.rig.solve(this.p,this.time,dt)
+  this.e.rig.solve(this.e,this.time,dt)
+  this.resolve(this.p);this.resolve(this.e)
   this.fx.step(dt,this)
  }
  pose(dt){

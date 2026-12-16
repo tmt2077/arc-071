@@ -9,6 +9,7 @@ export function carpet(s,nx,ny,points,tiles,m,uv,weight){
  const position=new T.BufferAttribute(points,3)
  g.setAttribute('position',position)
  g.setAttribute('color',new T.BufferAttribute(colors,3,true))
+ if(weight)g.setAttribute('cover',new T.BufferAttribute(weight,1,true))
  if(uv)g.setAttribute('uv',new T.BufferAttribute(uv,2))
  else position.setUsage(T.DynamicDrawUsage)
  const unit=tiles===1?128:nx,segments=[]
@@ -25,7 +26,7 @@ export function carpet(s,nx,ny,points,tiles,m,uv,weight){
     for(let x=left;x<=endX;x++,i++){
      box.expandByPoint(temp.fromArray(points,3*i))
      if(weight){
-      const val=Math.round(166+weight[i]*.349)
+      const val=Math.round(229+weight[i]*.1019)
       colors[i*3]=colors[i*3+1]=colors[i*3+2]=val
      }
      if(x===endX||y===endY)continue

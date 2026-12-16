@@ -17,6 +17,29 @@ export async function weather(s){
   windA:v(...d.wind[0]),windB:v(...d.wind[1]),albedo:v(...d.color),extinct:v(...d.extinction)}
  for(const [k,value] of Object.entries(params))s.dome.material.uniforms[k]={value}
 }
+// The original winter environment is kept byte-for-byte. Convert its long-lat
+// projection to a roughness-prefiltered cubemap once, outside the game loop.
+export async function ambience(s,actors){
+ const bank=all.get('v')
+ const file=new Blob([bank.get(bank.data.env)],{type:'image/png'})
+ const bitmap=await createImageBitmap(file,{colorSpaceConversion:'none',premultiplyAlpha:'none',imageOrientation:'flipY'})
+ const source=new T.Texture(bitmap)
+ source.mapping=T.EquirectangularReflectionMapping
+ source.colorSpace=T.SRGBColorSpace
+ source.needsUpdate=true
+ const integrator=new T.PMREMGenerator(s.renderer)
+ s.winter=integrator.fromEquirectangular(source)
+ s.scene.environment=s.winter.texture
+ s.scene.environmentIntensity=.38
+ s.scene.environmentRotation.y=234.404137*Math.PI/180
+ integrator.dispose();source.dispose();bitmap.close()
+ for(const rig of actors)for(const [i,m] of rig.mat.entries()){
+  if(i>13||m.visible===false)continue
+  m.envMap=s.winter.texture
+  m.envMapRotation.y=234.404137*Math.PI/180
+  m.envMapIntensity=(i===1||i===5)?.108:.54
+ }
+}
 export const skyShader=/* glsl */`
 varying vec3 d;
 uniform vec3 dir,shift,windA,windB,albedo,extinct;
@@ -40,7 +63,7 @@ float density(vec3 q,float h){
 void main(){
  vec3 ray=normalize(d);
  float h=max(0.,ray.y),mu=max(0.,dot(ray,dir));
- vec3 air=mix(vec3(.76,.891,1.168),vec3(.095,.134,.21),smoothstep(-.084,.56,h));
+ vec3 air=mix(vec3(.55,.699,.984),vec3(.097,.132,.205),smoothstep(-.04,.39,h));
  vec3 c=air;
  if(h>.022){
   vec3 q=vec3(-cameraPosition.z,cameraPosition.x,cameraPosition.y)*.00001-shift;
@@ -69,9 +92,9 @@ void main(){
     occlusion+=density(center+travel*lightward,alt*.1)*travel;
    }
   }
-  float scatter=.24+.45*smoothstep(.6,4.2,meanHeight);
-  vec3 illumination=mix(albedo,vec3(1.),.49)*(.43+1.18*pow(mu,6.))*exp(-23.*occlusion);
-  vec3 illuminated=mix(air,vec3(.69,.79,1.02)*scatter+illumination,.93);
+  float scatter=.169+.431*smoothstep(.6,4.2,meanHeight);
+  vec3 illumination=mix(albedo,vec3(1.),.49)*(.41+.86*pow(mu,6.))*exp(-23.*occlusion);
+  vec3 illuminated=mix(air,vec3(.69,.79,1.02)*scatter+illumination,.81);
   c=mix(air,mix(illuminated,air,transmission),smoothstep(.022,.219,h));
  }
  c+=vec3(1.,.91,.76)*(pow(mu,10.)*.32+pow(mu,155.)*1.36+7.*pow(mu,3200.));

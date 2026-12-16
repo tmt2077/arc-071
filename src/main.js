@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {$,all,load,clamp,v,view,forward,mix,damp,smooth,angle,rad} from './loader.js'
+import {ambience} from './weather.js'
 import {stage,architecture,terrain} from './world.js'
 import {optics} from './lens.js'
 import {stream} from './levels.js'
@@ -21,13 +22,13 @@ const slots=arts.map((name,i)=>{
  $('arts').append(a);return a
 })
 let s,c,fx,ground,running=false,paused=false,clean=false,info=false,fps=0,last=0,frames=0,timer=0,ready=false
-let orbit=0,arm=1120,focus=v(),eye=0,flareView=0,boomLimit=Infinity
+let orbit=0,arm=1120,focus=v(),eye=0,boomLimit=Infinity
 const audio=new AudioBed()
 const keys=new Set(),input={
  down:k=>keys.has(k),get sprint(){return keys.has('ShiftLeft')||keys.has('ShiftRight')},
  reset(){
   keys.clear();this.yaw=.0803;this.pitch=.20333;this.zoom=1;this.portrait=false;this.mouse=false
-  this.hasMoved=false;orbit=0;arm=1120;eye=0;flareView=0;boomLimit=Infinity;focus.copy(v(-544,-693,422))
+  this.hasMoved=false;orbit=0;arm=1120;eye=0;boomLimit=Infinity;focus.copy(v(-544,-693,422))
  },
  direction(){
   const x=+keys.has('KeyW')-keys.has('KeyS'),y=+keys.has('KeyD')-keys.has('KeyA')
@@ -52,7 +53,12 @@ function pause(open,title='暂停'){
 function fullscreen(){
  try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{})}catch{}
 }
-function retry(){
+// Keyboard events and menu actions can arrive while the animation workers own
+// their output buffers. Start the next round at a frame boundary after all jobs return.
+let restartQueued=false
+function retry(){restartQueued=true}
+function resetAtBoundary(){
+ restartQueued=false
  c.reset();c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,131,424))
 }
 $('begin').onclick=()=>enter();$('study').onclick=()=>enter(true)
@@ -114,7 +120,7 @@ addEventListener('mousemove',e=>{
  if(input.portrait){orbit+=e.movementX*.004;input.pitch=clamp(input.pitch-.0025*e.movementY,-.49,.45)}
  else {input.yaw=angle(input.yaw+.0025*e.movementX);input.pitch=clamp(input.pitch-.0024*e.movementY,-.95,.72)}
 })
-canvas.onwheel=e=>{if(running&&!paused)input.zoom=clamp(input.zoom*Math.exp(clamp(e.deltaY,-200,200)*.001),input.portrait?.272:.63,1.55)}
+canvas.onwheel=e=>{if(running&&!paused)input.zoom=clamp(input.zoom*Math.exp(clamp(e.deltaY,-200,200)*.001),input.portrait?.272:.66,1.55)}
 addEventListener('blur',()=>{if(running&&!paused)pause(true)})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused)pause(true)})
 document.addEventListener('pointerlockchange',()=>{if(!cursor()&&running&&!paused)pause(true)})
@@ -123,44 +129,50 @@ function camera(dt){
  const move=p.vel.length()>12
  if(move){input.hasMoved=true;input.portrait=false;c.intro=false}
  const close=input.portrait
- if(!close&&input.zoom<.63)input.zoom=1
+ if(!close&&input.zoom<.66)input.zoom=1
  eye=mix(eye,close?1:0,damp(6,dt))
- const airborne=clamp((p.rig.pin('pelvis').z-p.p.z-195)/540)
- let d=c.intro?1120:930+airborne*350+(input.sprint&&move?108:0)
+ const high=clamp(p.rig.pin('pelvis').z-p.p.z-195,0,620)
+ const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&!p.action)
+ let d=c.intro?1120:930+airborne*350+(runningFast?102:0)
  if(aim){
   let cast=p.action?.name
   const ray=cast==='Eye'||cast==='Ray',rain=cast==='Storm'
-  const offset=ray?40:rain?24:cast==='Fly'?25:17
+  const offset=ray?40:rain?23:cast==='Fly'?24:12.5
   const target=Math.atan2(e.p.y-p.p.y,e.p.x-p.p.x)-offset*rad
-  input.yaw=angle(input.yaw+clamp(angle(target-input.yaw),-dt*3.7,dt*3.7))
-  input.pitch=mix(input.pitch,(ray?-.125:-.205)-airborne*.148,damp(5,dt))
-  d+=clamp(265-.18*gap,55,240)+(rain?158:ray?-109:0)+Math.max(0,gap-1280)*.25
-  if(gap>3500)c.lock=false
- }else if(!input.mouse&&!c.intro)input.pitch=mix(input.pitch,close?-.05:-.104,damp(5.1,dt))
+  const turnLimit=dt*(c.lock?194:152)*rad
+  input.yaw=angle(input.yaw+clamp(angle(target-input.yaw),-turnLimit,turnLimit))
+  input.pitch=mix(input.pitch,(ray?-8:rain?-9.3-airborne*7.6:-12.5-airborne*7.5)*rad,clamp(5*dt))
+  d+=clamp(260-.18*gap,55,240)+(rain?90:ray?-139:0)
+  if(gap>3450)c.lock=false
+ }else if(!input.mouse&&!c.intro)input.pitch=mix(input.pitch,(close?-2:-6)*rad,clamp(5.1*dt))
  if(!input.mouse||!close)orbit+=angle((close?p.yaw+169*rad-input.yaw:0)-orbit)*damp(7,dt)
  if(!close&&Math.abs(orbit)<.001)orbit=0
  let yaw=input.yaw+orbit+Math.sin(c.time*75)*c.shake*.005,pitch=input.pitch+Math.sin(c.time*93)*c.shake*.0035
  arm=mix(arm,mix(d,415,eye)*input.zoom,damp(6,dt))
- let target=p.p.clone().add(v(0,0,(p.hp?move?195:221:113)+airborne*362+(p.action?.name==='Storm'?85:0)+Math.max(0,Math.sin(pitch))*arm*.89))
- target.addScaledVector(forward(yaw+Math.PI/2),aim?116:c.intro?131:103)
- if(aim)target.addScaledVector(e.p.clone().sub(p.p).normalize(),Math.min(gap*.129,225))
+ const rise=p.vel.length()>240&&!p.action?193:221
+ let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
+ target.addScaledVector(forward(input.yaw+Math.PI/2),(aim?121:c.intro?131:103)*(1-eye))
+ if(aim)target.addScaledVector(e.p.clone().sub(p.p).setZ(0).normalize(),Math.min(gap*.105,170))
+ if(!p.hp)target.copy(p.p).add(v(0,0,115))
  if(eye>0)target.lerp(p.rig.pin('head').add(v(0,0,-10+17*smooth(.63-input.zoom,.0,.33))),eye)
- focus.lerp(target,damp(11,dt))
+ focus.lerp(target,clamp(dt*(close?9:p.action?.name==='Dodge'?7:10.5)))
  const end=focus.clone().addScaledVector(forward(yaw),-arm*Math.cos(pitch));end.z-=arm*Math.sin(pitch)
  if(s.levels){
   const desired=focus.distanceTo(end)
-  let visible=s.levels.collision(focus,end)
+  let visible=s.levels.collision(focus,end,aim&&!close)
   if(visible<125)visible=desired
   boomLimit=Math.min(visible,boomLimit+(desired-boomLimit)*damp(4.3,dt))
   if(!Number.isFinite(boomLimit))boomLimit=visible
   if(boomLimit<desired)end.lerp(focus,1-boomLimit/desired)
  }
- end.z=Math.max(end.z,ground.floor(end.x,end.y)+36)
+ end.z=Math.max(end.z,ground.floor(end.x,end.y)+28)
  const cam=s.camera
  cam.position.copy(view(end));cam.lookAt(view(focus))
- flareView=mix(flareView,p.action?.name==='Storm'?1:0,damp(3.2,dt))
- const fov=mix((c.intro?100.43:c.lock?88.45:input.sprint?91.42:88.8)+4.2*flareView,62.4,eye)
- cam.fov=2*Math.atan(Math.tan(rad*fov*.5)/Math.min(1.86,cam.aspect))/rad
+ // The recorded lens angles use a 4:3 horizontal gate with a fixed vertical field.
+ // Resolve the vertical angle only once, including the continuous portrait transition.
+ const vista=74+10*smooth(pitch/rad,-4,10.5)
+ const fov=mix(c.lock?74:runningFast?79:vista,51,eye)
+ cam.fov=2*Math.atan(Math.tan(rad*fov*.5)/Math.min(4/3,cam.aspect))/rad
  cam.updateProjectionMatrix();cam.updateMatrixWorld()
  s.eye=eye;s.distance=cam.position.distanceTo(view(p.rig.pin('head')))
  s.light(p,c.time,eye)
@@ -222,6 +234,7 @@ function hud(dt){
 async function frame(now){
  const elapsed=(now-last)/1000;last=now
  if(paused){requestAnimationFrame(frame);return}
+ if(restartQueued)resetAtBoundary()
  const dt=clamp(elapsed,.0001,.1)
  const probe=__TEST__&&running&&window.review?.collect,marks=probe?[performance.now()]:null
  if(running){
@@ -308,6 +321,7 @@ async function boot(token){
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
   await Promise.all([fx.init(),ground.loading,architecture(s,progress)])
+  await ambience(s,[a,b])
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)
   c.pose(.016);camera(.016);fx.render(c,.016)
@@ -357,8 +371,8 @@ async function boot(token){
   }
   await uiReady
   qualityLabel();all.clear()
-  retry();timer=0;frames=0;progress(1,'准备就绪')
-  if(__TEST__)window.review={c,s,fx,input,ground,begin:enter,frameRate:()=>fps,readyMs:performance.now()}
+  resetAtBoundary();timer=0;frames=0;progress(1,'准备就绪')
+  if(__TEST__)window.review={T,c,s,fx,input,ground,begin:enter,frameRate:()=>fps,readyMs:performance.now()}
   ready=true;last=performance.now()
   $('loading').hidden=true;$('choose').hidden=false
   requestAnimationFrame(frame)

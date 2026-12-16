@@ -75,21 +75,21 @@ function iris(shader){
   vec2 sampleAt=.5+delta*mix(1.,1.25,pupil);
   vec3 irisSample=texture2D(map,clamp(sampleAt,vec2(.001),vec2(.999))).rgb;
   float rim=1.-smoothstep(.012,.075,abs(irisR-.419));
-  vec3 irisColor=irisSample*(1.-.58*rim);
-  vec3 sclera=mix(irisSample,vec3(.289,.277,.267),.235);
+  vec3 irisColor=irisSample*(1.-.53*rim)*vec3(1.18,1.158,1.093);
+  vec3 sclera=mix(irisSample,vec3(.163,.150,.152),.177)*.55;
   float exposure=mix(.58,1.,smoothstep(.24,.66,vMapUv.y));
-  diffuseColor.rgb*=mix(vec3(1.),vec3(.145,.1075,.085),middleEye);
+  diffuseColor.rgb*=mix(vec3(1.),vec3(.187,.16,.134),middleEye);
   diffuseColor.rgb*=mix(irisColor,sclera,smoothstep(.412,.456,irisR))*exposure;
   `)
  .replace('#include <emissivemap_fragment>',`
   vec2 glintAt=vec2(.5)-vec2(mix(.046,.013,middleEye),.072)*(.5/.22);
   float dist=length(vMapUv-glintAt);
-  float radius=mix(.1,.05,smoothstep(440.,1540.,length(vViewPosition)));
+  float radius=mix(.072,.045,smoothstep(440.,1540.,length(vViewPosition)));
   radius=mix(radius,.066,middleEye);
   float footprint=.46*length(fwidth(vMapUv));
   float glint=max(0.,1.-dist/(radius+footprint))*(radius/(radius+footprint));
-  totalEmissiveRadiance+=vec3(.786268,.846737,1.)*mix(4.,.58,middleEye)*glint;
-  totalEmissiveRadiance+=vec3(.33,.41,.50)*.125*exp(-42.*abs(irisR-.317))*smoothstep(.525,.80,vMapUv.y);
+  totalEmissiveRadiance+=vec3(.786268,.846737,1.)*mix(1.59,.61,middleEye)*glint;
+  totalEmissiveRadiance+=vec3(.31,.32,.35)*.065*exp(-42.*abs(irisR-.317))*smoothstep(.525,.80,vMapUv.y);
  `)
  .replace('#include <lights_fragment_end>',`
   #include <lights_fragment_end>
@@ -101,7 +101,9 @@ export function materials(rig,mats,wrinkles){
  rig.weights=new T.Vector3()
  return mats.map((original,index)=>{
   const m=original.clone(),skin=index===1||index===5
-  m.customProgramCacheKey=()=> 'channel-'+(index>=14||skin?index:m.roughnessMap?'metal':'plain')
+  const trim=index===2||index===3||index===4||index===6
+  if(index===7||index===8||index===9)m.color.multiplyScalar(.715)
+  m.customProgramCacheKey=()=> 'channel-'+(index>=14||skin?index:trim?'trim':m.roughnessMap?'metal':'plain')
   m.onBeforeCompile=shader=>{
    influences(shader)
    if(index===5)face(shader,rig.weights,wrinkles)
@@ -139,6 +141,14 @@ export function materials(rig,mats,wrinkles){
        reflectedLight.indirectSpecular*=occluded;
       `)
    }
+   if(trim){
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+     float ceiling=clamp(.58+.42*dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.)),0.,1.);
+     float shadowFill=1.-smoothstep(.019,.15,dot(outgoingLight,vec3(.21,.72,.07)));
+     outgoingLight+=vec3(.013,.018,.025)*shadowFill*ceiling*mix(.28,1.,packedSurface.b);
+     #include <opaque_fragment>
+    `)
+   }
    if(skin){
     shader.fragmentShader=shader.fragmentShader
      .replace('#include <opaque_fragment>',`
@@ -152,11 +162,11 @@ export function materials(rig,mats,wrinkles){
       float thickness=smoothstep(.20,1.,packedSurface.a);
       float recessed=mix(.15,1.,smoothstep(.12,.95,packedSurface.b));
       float detailView=1.-smoothstep(182.,578.,length(vViewPosition));
-      float bounce=(.19+.46*detailView)*recessed*mix(.57,1.,thickness);
+      float bounce=(.117+.33*detailView)*recessed*mix(.57,1.,thickness);
       vec3 diffuseOnly=outgoingLight-reflectedLight.indirectSpecular-reflectedLight.directSpecular;
       vec3 warmth=vec3(.205,.115,.080)*(diffuseWrap-facing)+vec3(.043,.035,.031);
       outgoingLight+=max(diffuseOnly,vec3(0.))*vec3(.71,1.02,1.18)*bounce;
-      outgoingLight+=diffuseColor.rgb*warmth*recessed;
+      outgoingLight+=diffuseColor.rgb*(warmth+vec3(.051,.061,.083)*detailView)*recessed;
       outgoingLight+=diffuseColor.rgb*vec3(.138,.040,.021)*grazing*grazing*mix(.47,1.,1.-thickness);
       float fresnel=pow(grazing,4.)*.1;
       outgoingLight+=vec3(.085,.10,.122)*fresnel*recessed*packedSurface.g;

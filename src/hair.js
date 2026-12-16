@@ -10,9 +10,11 @@ export function strands(bank,groups,head,rig){
  const point=new Float32Array(count*6),tan=new Int8Array(count*6),strand=new Float32Array(count*8)
  const skin=new Uint16Array(count*6)
  const tri=new Uint32Array(6*paths.reduce((k,[n,a])=>k+(n-1)*a.length/(3*n),0))
- let first=0,j=0
+ let first=0,j=0,fringeFirst=0,fringeEnd=0
  const dir=v()
  for(let [id,[n,a]] of paths.entries()){
+  if(id===3)fringeFirst=j
+  if(id===4)fringeEnd=j
   const curves=a.length/(3*n)
   const bind=id>1?motion.get(motion.data.b[id-2],Uint16Array):null,coefficient=motion.get(motion.data.c[id])
   for(let c=0;c<curves;c++){
@@ -53,6 +55,7 @@ export function strands(bank,groups,head,rig){
    attribute vec4 fiber;
    centroid varying vec4 strand;
    centroid varying vec3 Tn,V;
+   centroid varying vec3 clump;
    
    vec3 guidePoint(int x,ivec3 j,vec3 w){
     return texelFetch(path,ivec2(x,j.x),0).xyz*w.x+
@@ -75,12 +78,20 @@ export function strands(bank,groups,head,rig){
     }
     vec4 at=modelViewMatrix*vec4(p,1.);
     V=normalize(-at.xyz);
+    // The scalp and knot each have their own centre in the original head space.
+    // Interpolate a growth envelope normal in addition to the fibre tangent.
+    vec3 radial=kind<.5?(p-vec3(22.,-1.65,0.))*vec3(.80,.94,1.07):
+     kind<1.5?p-vec3(50.,3.,0.):vec3(0.,(position.y-24.)*.66,position.z);
+    clump=normalize(mat3(modelViewMatrix)*radial);
     Tn=normalize(mat3(modelViewMatrix)*tangent);
     vec3 edge=normalize(cross(Tn,V)+vec3(.00001));
     float diameter=kind<.5?.047:kind<1.5?.040:kind<2.5?.054:kind<3.5?.025:.029;
     float px=max(.0001,-at.z*2./(projectionMatrix[1][1]*pixels));
     float r=.5*diameter*mix(.6,1.28,relativeWidth)*(1.-.78*pow(t,3.5));
-    float minimum=mix(.272,.244,step(1.5,kind))*px;
+    float minimum=mix(.255,.246,step(1.5,kind))*px;
+    #ifdef TEMPLE_LOCK
+     minimum=.176*px;
+    #endif
     float width=max(r,minimum*(1.-.72*smoothstep(.7,1.,t)))*mix(.83,1.12,seed);
     at.xyz+=edge*width*fiber.x;
     strand=vec4(fiber.x,t,seed,step(1.5,kind));
@@ -88,7 +99,7 @@ export function strands(bank,groups,head,rig){
    }`,
   fragmentShader:`
    centroid varying vec4 strand;
-   centroid varying vec3 Tn;
+   centroid varying vec3 Tn,clump;
    centroid varying vec3 V;
    uniform vec3 sun;
    
@@ -101,7 +112,7 @@ export function strands(bank,groups,head,rig){
     float spec=mix(.58,.515,strand.w);
     vec3 tint=mix(vec3(.07,.05,.04),vec3(.026042,.018808,.014468),strand.w);
     float cuticle=.12+(w-.5)*.086;
-    float s1=exp(-3.8*(h+cuticle)*(h+cuticle)/(rough*rough));
+    float s1=exp(-4.05*(h+cuticle)*(h+cuticle)/(rough*rough));
     float s2=exp(-1.25*(h-2.*cuticle)*(h-2.*cuticle)/(rough*rough));
     float scatter=sqrt(max(0.,1.-l*l));
     float opposition=max(dot(-L,eye),0.);
@@ -117,6 +128,22 @@ export function strands(bank,groups,head,rig){
     float contrast=(.42+.74*w)*(.55+.45*scatter);
     c+=mix(vec3(.037,.029,.024),vec3(.015,.014,.014),strand.w)*lobe*contrast;
     c+=vec3(.0044,.0061,.009)*(.56+.67*edge);
+    vec3 N=normalize(clump);
+    float alignment=dot(L,N),silhouette=1.-clamp(dot(eye,N),0.,1.);
+    float visible=mix(smoothstep(-.28,.57,alignment),.48,strand.w);
+    vec3 specDir=normalize(eye+L);
+    float band=pow(max(0.,dot(N,specDir)),5.);
+    c*=mix(.65,1.,visible);
+    float glare=band*mix(.33,1.,silhouette)*pow(s2,.72);
+    vec3 key=vec3(1.,.795,.605)*(.016+.493*w*w*w);
+    c+=key*mix(1.,.28,strand.w)*visible*(glare+.24*s1+.29*silhouette*silhouette*scatter);
+    vec3 fibreNormal=normalize(N-dot(N,T0)*T0+vec3(.0001));
+    float secondary=pow(max(0.,dot(fibreNormal,specDir)),17.)*s2;
+    c+=vec3(1.,.855,.69)*secondary*(.09+1.45*w*w*w)*visible*mix(1.,.21,strand.w);
+    // The tips and back fibres transmit a warm, broader secondary lobe.
+    float transmission=pow(1.-max(dot(eye,N),0.),3.)*(.25+.75*scatter);
+    c+=vec3(.099,.076,.055)*strand.w*(.34+.74*w*w)*(transmission+.18*s2);
+    c*=mix(.76,1.16,w);
     c*=mix(.66,1.,smoothstep(0.,.15,t))*(1.-.14*strand.w*t);
     gl_FragColor=vec4(c,1.);
     #ifndef TONE_MAPPING
@@ -124,9 +151,20 @@ export function strands(bank,groups,head,rig){
     #endif
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #ifdef TEMPLE_LOCK
+     gl_FragColor.a=(.148+.124*w)*(1.-.59*t*t);
+    #endif
    }`
  })
- const obj=new T.Mesh(geom,mat);obj.frustumCulled=false;head.add(obj)
+ // Forty-nine isolated strands fall across the face. Allow skin to contribute
+ // through them, while the dense masses continue to write their full depth.
+ const fringe=mat.clone();fringe.uniforms=mat.uniforms
+ fringe.defines={TEMPLE_LOCK:1};fringe.transparent=true
+ fringe.forceSinglePass=true;fringe.depthWrite=false
+ geom.addGroup(0,fringeFirst,0)
+ geom.addGroup(fringeFirst,fringeEnd-fringeFirst,1)
+ geom.addGroup(fringeEnd,tri.length-fringeEnd,0)
+ const obj=new T.Mesh(geom,[mat,fringe]);obj.frustumCulled=false;head.add(obj)
  obj.userData.ready=simulation.ready
  obj.userData.animate=(unit,t,dt,reset)=>{
   mat.uniforms.clock.value=t

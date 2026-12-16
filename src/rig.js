@@ -44,6 +44,11 @@ export function rootAt(c,t){
  const p=clamp(t/c.duration)*(c.n-1),j=Math.min(c.n-2,Math.floor(p)),k=2*j,u=p-j,a=c.root
  return v(mix(a[k],a[k+2],u),mix(a[k+1],a[k+3],u))
 }
+export function rootYaw(c,t){
+ const f=clamp(t/c.duration)*(c.n-1),n=Math.min(c.n-2,Math.floor(f)),d=n*c.sz+3
+ const {x,y,z,w}=qa.fromArray(c.frames,d).slerp(qb.fromArray(c.frames,d+c.sz),f-n).normalize()
+ return Math.atan2(2*(x*y+w*z),1-2*(y*y+z*z))
+}
 export class Rig {
  constructor(bank,role,mats,wrinkles){
   const o=bank.data[role];this.foe=role==='b'
@@ -69,7 +74,8 @@ export class Rig {
   const pt=Array.isArray(p)?v(...p.slice(1,4)).applyMatrix4(this.bones[p[0]].matrixWorld):v().setFromMatrixPosition(this.bones[p].matrixWorld)
   return local(pt)
  }
- update(u,time,dt,reset=false){
+ solve(u,time,dt,reset=false){
+  this.solved=time
   const act=u.action,c=act?.clip
   if(this.last!==act||reset){
    this.blend=reset?1:0;this.last=act
@@ -85,14 +91,16 @@ export class Rig {
    if(speed>1){
     const dir=this.foe?0:angle(Math.atan2(u.vel.y,u.vel.x)-u.yaw)
     if(!this.moving)this.dir=dir
-    this.dir=angle(this.dir+clamp(angle(dir-this.dir),-8*dt,8*dt))
+    this.dir=angle(this.dir+clamp(angle(dir-this.dir),-8.11578*dt,8.11578*dt))
     const d=(this.dir*4/Math.PI+8)%8,l=Math.floor(d),w=d-l
     const p=a['Step'+l],q=this.foe?p:a['Step'+((l+1)%8)]
-    const fast=this.foe?0:smooth(speed,250,460)*(1-smooth(Math.abs(this.dir),.26,.87))
+    const fast=this.foe?0:smooth(speed,255,468)*(1-smooth(Math.abs(this.dir),.2617994,.8726646))
     this.phase=(this.phase+speed*dt/Math.max(1,mix(mix(p.stride,q.stride,w),a.Sprint?.stride||1,fast)))%1
-    const moving=smooth(speed,0,97)
-    sample(p,this.phase,this.bones,moving);if(w>.0001)sample(q,this.phase,this.bones,w*moving)
-    if(fast)sample(a.Sprint,this.phase,this.bones,fast)
+    const moving=smooth(speed,4,this.foe?115:96)
+    const idle=1-moving,m0=moving*(1-w)*(1-fast),m1=moving*w*(1-fast)
+    sample(p,this.phase,this.bones,m0/Math.max(.00001,idle+m0))
+    if(w>.0001)sample(q,this.phase,this.bones,m1/Math.max(.00001,idle+m0+m1))
+    if(fast)sample(a.Sprint,this.phase,this.bones,fast*moving)
    }
    this.moving=speed>1
   }
@@ -108,6 +116,9 @@ export class Rig {
   if(this.gear)for(let i=0;i<2;i++)this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
   for(let m of this.mat)m.emissive.setRGB(.28*u.flash,.083*u.flash,.021*u.flash)
   this.body.updateMatrixWorld(true)
+ }
+ update(u,time,dt,reset=false){
+  if(reset||time!==this.solved)this.solve(u,time,dt,reset)
   if(this.hair){expression(this);this.hair.userData.animate(u,time,dt,reset)}
   this.fabric(u,time,dt,reset)
  }

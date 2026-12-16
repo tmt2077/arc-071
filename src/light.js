@@ -5,6 +5,9 @@ import {influences} from './skin.js'
 // The reference exposure is measured on the courtyard's horizontal snow.
 const header=`
 uniform highp sampler2DShadow actorsDepth;
+#ifdef STONE_DECK
+uniform highp sampler2D deckLight;
+#endif
 uniform vec4 contactA[6];
 uniform vec4 contactB[6];
 uniform vec2 actorTexel;
@@ -55,6 +58,31 @@ actorCoord=sunMatrix*wPosition;
 `
 const response=`
 vec4 fRadiance=radianceField;
+#ifdef STONE_DECK
+ // The per-vertex probes of the silhouette mesh reach inside deep stone joints.
+ // Use a 2 cm DXR receiver field on the exposed tread and courtyard instead.
+ vec3 stonePoint=vec3(-worldSample.z,worldSample.x,worldSample.y);
+ vec2 deckUV=(stonePoint.xy+vec2(0.,2048.))/vec2(8192.,4096.);
+ vec4 trace=textureLod(deckLight,deckUV,0.);
+ vec4 slopes=clamp((stonePoint.x-vec4(670.,3200.,6080.,6870.))/vec4(1180.,615.,540.,120.),0.,1.);
+ float level=dot(slopes,vec4(481.,231.,193.,29.))+trace.a*255.-128.;
+ float stoneUp=dot(normalize(vNormal),mat3(viewMatrix)*vec3(0.,1.,0.));
+ float useDeck=(1.-smoothstep(.475,.5,max(abs(deckUV.x-.5),abs(deckUV.y-.5))))*step(.013,trace.a)
+              *(1.-smoothstep(5.,25.,abs(level-stonePoint.z)))*smoothstep(.12,.62,stoneUp);
+ fRadiance.rgb=mix(fRadiance.rgb,trace.rgb,useDeck);
+ fRadiance.a*=1.-useDeck;
+ #ifdef STONE_RISER
+   float edge=mix(.32,1.23,smoothstep(.08,.81,stoneUp));
+   reflectedLight.indirectDiffuse*=edge;
+   reflectedLight.indirectSpecular*=edge;
+   reflectedLight.directDiffuse*=edge;
+ #else
+   vec3 plate=mix(vec3(1.),vec3(1.395,1.293,1.154),useDeck);
+   reflectedLight.indirectDiffuse*=plate;
+   reflectedLight.directDiffuse*=plate;
+   reflectedLight.directSpecular*=mix(1.,1.29,useDeck);
+ #endif
+#endif
 float fSky=fRadiance.g;
 float fAo=fRadiance.r;
 float fBounce=fRadiance.a;
@@ -70,6 +98,13 @@ reflectedLight.indirectDiffuse*=fAmbient*fFloor*mix(.67,1.,fVis);
 reflectedLight.indirectSpecular*=mix(.23,1.,fAo)*mix(.44,1.,fSky);
 reflectedLight.directDiffuse*=mix(vec3(.24,.29,.39),vec3(1.),fVis)*fSolar;
 reflectedLight.directSpecular*=fVis*fSolar*fFloor;
+#ifdef WINTER_COVER
+ // The compressed snow is highly scattering. Surrounding snow banks remain
+ // visible to the patch even if an actor blocks the solar disc.
+ float indirectSnow=1.-.54*fVis-.46*fSolar;
+ reflectedLight.indirectDiffuse*=vec3(1.085,1.08,1.076)+indirectSnow*vec3(.30,.33,.38);
+ reflectedLight.directDiffuse*=1.016;
+ #endif
 #ifdef CARVED_BASE
  // Bounce off the snow banks immediately below the carved platform.
  float fromGround=1.-.6*dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
@@ -80,15 +115,22 @@ reflectedLight.directSpecular*=fVis*fSolar*fFloor;
 const actorResponse=`
 float fVis=visibilityNow();
 float fSky=radianceField.g;
-reflectedLight.indirectDiffuse*=mix(vec3(.55,.565,.6),vec3(1.04,1.065,1.10),fSky)*mix(.78,1.,fVis);
+reflectedLight.indirectDiffuse*=mix(vec3(.53,.554,.59),vec3(.964,1.,1.063),fSky)*mix(.702,1.,fVis);
 reflectedLight.indirectSpecular*=.55+.45*fSky;
-reflectedLight.directDiffuse*=mix(.55,1.,fVis)*(.64+.36*radianceField.b);
+reflectedLight.directDiffuse*=mix(.55,1.,fVis)*(.55+.45*radianceField.b);
 reflectedLight.directSpecular*=mix(.25,1.,fVis);
 `
+// Skip the BRDF for inactive local lights. Three already computes the exact
+// cut-off and visibility before invoking the lighting equation.
+const localLights=T.ShaderChunk.lights_fragment_begin.replace(
+ /(getPointLightInfo\( pointLight, geometryPosition, directLight \);[\s\S]*?)(RE_Direct\( directLight,[^;]+;)/,
+ '$1if ( directLight.visible ) { $2 }')
 function connect(mat,key,apply){
  const before=mat.onBeforeCompile,base=mat.customProgramCacheKey()
  mat.customProgramCacheKey=()=>base+'|'+key
- mat.onBeforeCompile=function(shader,renderer){before.call(this,shader,renderer);apply(shader)}
+ mat.onBeforeCompile=function(shader,renderer){before.call(this,shader,renderer);apply(shader)
+  shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',localLights)
+ }
  return mat
 }
 
@@ -98,6 +140,13 @@ export function lighting(s){
  pix.set(bytes)
  const atlas=new T.DataTexture(pix,2048,pix.length/8192,T.RGBAFormat)
  atlas.minFilter=atlas.magFilter=T.NearestFilter;atlas.needsUpdate=true
+ const deckBank=all.get('d')
+ const deck=new T.DataTexture(deckBank.get(deckBank.data.deck),4096,2048,T.RGBAFormat)
+ deck.minFilter=deck.magFilter=T.LinearFilter;deck.needsUpdate=true
+ const air=new T.Data3DTexture(deckBank.get(deckBank.data.air),...deckBank.data.size)
+ air.format=T.RGFormat;air.type=T.UnsignedByteType;air.unpackAlignment=1
+ air.minFilter=air.magFilter=T.LinearFilter;air.needsUpdate=true
+ s.air=air
  const size=2048
  const depth=new T.DepthTexture(size,size,T.UnsignedIntType)
  depth.minFilter=depth.magFilter=T.LinearFilter
@@ -106,7 +155,7 @@ export function lighting(s){
  const ortho=new T.OrthographicCamera(-1700,1700,1700,-1700,1500,9800)
  const transform=new T.Matrix4(),bias=new T.Matrix4().set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1)
  const a=Array.from({length:6},()=>new T.Vector4(0,0,-999,1)),b=a.map(z=>z.clone())
- const common={contactA:{value:a},contactB:{value:b},sunMatrix:{value:transform},actorsDepth:{value:depth},actorTexel:{value:new T.Vector2(1/size,1/size)}}
+ const common={deckLight:{value:deck},contactA:{value:a},contactB:{value:b},sunMatrix:{value:transform},actorsDepth:{value:depth},actorTexel:{value:new T.Vector2(1/size,1/size)}}
  const override=new T.MeshBasicMaterial({colorWrite:false,side:T.DoubleSide})
  override.onBeforeCompile=influences
  s.renderer.initRenderTarget(buffer)
@@ -167,7 +216,7 @@ export function lighting(s){
     shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n'+afterVertex+
     'actorCoord.z-=.00014; int indexField='+(inst?'int(sampleIndex+.25)':'fieldBase')+'+'+(fine?'int(referencePoint+.25)':'gl_VertexID')+
     '; radianceField=texelFetch(visibilityField,ivec2(indexField & 2047,indexField >> 11),0);')
-   shader.fragmentShader=header+shader.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+response+(inst?`
+   shader.fragmentShader=(inst?'':'#define WINTER_COVER\n')+header+shader.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+response+(inst?`
     vec3 nSurface=normalize(mat3(viewMatrix)*vec3(0.,1.,0.));
     float upNormal=clamp(dot(normal,nSurface),0.,1.);
     float cover=smoothstep(.04,.69,fSky);

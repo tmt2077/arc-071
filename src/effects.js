@@ -1,5 +1,6 @@
 import {ornaments} from './notify.js'
 import * as T from 'three'
+import {capsule} from './contact.js'
 import {all,clamp,v,view,forward,mix,smooth} from './loader.js'
 
 const X=v(1),Y=v(0,1),Z=v(0,0,1),tau=2*Math.PI,rand=()=>Math.random()*2-1
@@ -134,13 +135,15 @@ export class Effects{
   this.labels.push({p:point.clone().add(v(0,rand()*48,70)),count,foe,age:0})
   this.sound?.strike(count);if(!foe)this.red=.5
  }
- fire(id,n,len,c){
+ fire(id,n,len,c,event=[]){
   const {p,e}=c,rig=p.rig
   const beam=id===80000001||id===80000002,ring=id===80003101,rain=id===80009900,final=id===80009998
   if(id===80008801){this.burst(p.p.clone().addScaledVector(forward(p.yaw),195),gold,75,520);return}
   if([80009902,80009910,80009999].includes(id)){this.burst(rig.pin('pelvis'),blue,53,483);return}
-  let point=target(e),from=rig.pin(beam?'eye_m_01':id===80009904?'B_Sword_1':rig.pins.cloud?'cloud':'hand_r')
-  let side=forward(p.yaw+Math.PI/2)
+  let point=e.hp?target(e):p.p.clone().addScaledVector(forward(p.yaw),2070).add(v(0,0,120))
+  const origin=beam?(id===80000001?'B_6001':'ray'):id===80009904?'B_Sword_1':'cloud'
+  const from=rig.pin(origin)
+  let side=v(0,0,1).cross(point.clone().sub(from)).normalize()
   const count=ring?6:Math.max(1,n)
   for(let i=0;i<count;i++){
    const src=from.clone(),phi=tau*(i+.5)/count
@@ -157,8 +160,8 @@ export class Effects{
    const spr=new T.Sprite(new T.SpriteMaterial({map:this.halo,color:beam?gold:blue,blending:T.AdditiveBlending,toneMapped:false,opacity:.91,depthWrite:false}))
    objs.push(spr);this.root.add(...objs)
    for(let o of objs)o.visible=false
-   this.shots.push({id,beam,ring,rain,final,phi,objs,body,line,spr,src,p:src.clone(),end:point.clone(),age:0,
-    wait:rain?.55+len*i/count:0,life:beam?len:ring?6.55:rain?1.38:1.15,next:.2,owner:p.action})
+   this.shots.push({id,beam,ring,rain,final,phi,objs,body,line,spr,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
+    wait:rain?event[5]+len*i/count:0,life:beam?len:ring?6.55:rain?1.32:1.15,next:.2,owner:p.action})
   }
  }
  step(dt,c){
@@ -171,6 +174,7 @@ export class Effects{
    f.p.addScaledVector(f.v,dt);f.v.z-=560*dt
   }
   const {e,p}=c
+  let touch
   for(let i=this.shots.length-1;i>=0;i--){
    let s=this.shots[i];s.age+=dt
    if(s.age>=s.life||!p.hp||((s.beam||s.ring)&&s.owner!==p.action)){
@@ -178,9 +182,14 @@ export class Effects{
    }
    if(s.beam){
     s.p.copy(p.rig.pin('eye_m_01'));s.end.copy(target(e))
-    if(s.age>=s.next&&e.hp&&s.end.distanceTo(s.p)<3850){
-     c.hit(p,s.id===80000001?92:17,s.end,s.id===80000001?0:3)
-     s.next+=.292
+    if(s.age>=s.next&&e.hp&&(!s.hit||s.id===80000002)){
+     const from=p.rig.pin(s.origin),to=s.end.clone().sub(from).setLength(3850).add(from)
+     touch??=capsule(e)
+     const impact=touch(from,to,35)
+     if(impact){
+      c.hit(p,s.id===80000001?92:17,impact,s.id===80000001?0:3)
+      s.hit=true;s.next=s.age+.292
+     }
     }
    }else if(s.ring){
     s.p.copy(s.end).addScaledVector(forward(s.phi+s.age*.41),611).add(v(0,0,687+17*Math.sin(s.age*2.4+i)))
@@ -188,12 +197,17 @@ export class Effects{
     const pt=target(e)
     if(s.age<s.wait){s.end.copy(pt);continue}
     if(!s.dir)s.dir=s.end.clone().sub(s.src).normalize()
-    const length=(s.rain?24000:s.final?13800:12000)*Math.min(dt,s.age-s.wait)
-    const near=s.p.clone().addScaledVector(s.dir,clamp(pt.clone().sub(s.p).dot(s.dir),0,length))
-    if(e.hp&&near.distanceTo(pt)<210){
-     s.hit=true;s.p.copy(near);s.life=s.age+.11
+    const length=s.speed*Math.min(dt,s.age-s.wait)
+    const end=s.p.clone().addScaledVector(s.dir,length)
+    touch??=capsule(e)
+    const near=e.hp?touch(s.p,end,39):null
+    if(near){
+     s.hit=true;s.p.copy(near);s.life=Math.min(s.life,s.age+.13)
      c.hit(p,s.rain?11:s.final?82:76,near,s.id===80009904?1:2)
-    }else s.p.addScaledVector(s.dir,length)
+    }else{
+     s.p.copy(end)
+     if(end.z<c.ground.floor(end.x,end.y)||end.distanceToSquared(s.src)>7350**2)s.life=s.age
+    }
    }
   }
  }

@@ -5,23 +5,23 @@ import {carpet,landscape} from './surface.js'
 import {weather,skyShader} from './weather.js'
 import {powder,heightField,stampField} from './powder.js'
 export function stage(canvas){
- const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
+ const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false})
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.96
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
  const scene=new T.Scene(),world=new T.Group(),camera=new T.PerspectiveCamera(51,1,5,640000)
  scene.background=new T.Color(0xadbfcb)
- scene.fog=new T.FogExp2(0xa9bbd3,.00000465)
+ scene.fog=new T.FogExp2(0xa9bbd3,.00000335)
  world.matrixAutoUpdate=false
  world.matrix.set(0,1,0,0, 0,0,1,0, -1,0,0,0, 0,0,0,1)
  scene.add(world)
  const sky=new T.HemisphereLight(0xdce6f4,0xc7b5a3,1.66)
- const sun=new T.DirectionalLight(0xffeed9,5.5)
+ const sun=new T.DirectionalLight(new T.Color(1,.915,.832),5.05)
  const origin=view(v(5200,0,1550)),offset=view(v(-.51,.75,.44)).multiplyScalar(24000)
  sun.target.position.copy(origin);sun.position.copy(origin).add(offset)
  sun.castShadow=true;sun.shadow.mapSize.set(4096,4096)
  Object.assign(sun.shadow.camera,{left:-11600,right:11600,top:10200,bottom:-10200,near:100,far:52000})
  sun.shadow.camera.updateProjectionMatrix()
- sun.shadow.bias=-.000037;sun.shadow.normalBias=3.4;sun.shadow.radius=1.5
+ sun.shadow.bias=-.000037;sun.shadow.normalBias=3.4;sun.shadow.radius=2.45
  sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true
  const fill=new T.DirectionalLight(0xd5dff2,.49)
  const portrait=new T.PointLight(0xfff8f2,0,730,2)
@@ -51,7 +51,7 @@ export function stage(canvas){
   const to=view(h.p)
   fill.target.position.copy(to);fill.position.copy(to).add(v(-3700,5100,-1250))
   portrait.position.copy(view(h.p.clone().addScaledVector(forward(h.yaw+.47),191).add(v(0,0,393))))
-  portrait.intensity=8700+46900*close
+  portrait.intensity=4300+22000*close
   dome.position.copy(camera.position);dome.material.uniforms.t.value=t
  }
  return {renderer,scene,camera,world,light,sun,tune,dome,get quality(){return quality}}
@@ -64,8 +64,6 @@ export async function architecture(s,status){
  const tex=[],srgb=new Set(m.data.r.map(r=>r[0]))
  let done=0
  await queue(m.data.m,10,async(p,i)=>{tex[i]=await m.tex(p,srgb.has(i));if(++done%20===0)status(.85+.07*done/m.data.m.length,'装配材质')})
- const panorama=await m.tex(m.data.sky,true);panorama.mapping=T.EquirectangularReflectionMapping
- s.scene.environment=panorama;s.scene.environmentIntensity=.38;s.scene.environmentRotation.y=4.09
  const details=[]
  await queue(m.data.p,8,async (r,i)=>{details[i]=await m.tex(r)})
  const fine=all.get('w'),extra=[]
@@ -112,7 +110,9 @@ export async function architecture(s,status){
    mat.roughness=.37;mat.color.setRGB(.68,.822,.92)
    mat.defines={...mat.defines,ICE_TINT:1}
   }
-  if(steps)mat.color.setRGB(.61,.64,.68)
+  if(steps)mat.color.setRGB(.716,.733,.763)
+  if(steps||i===52||i===67||i===68)mat.defines={...mat.defines,STONE_DECK:1}
+  if(steps)mat.defines={...mat.defines,STONE_RISER:1}
   if(i===111||i===112||i===113||i===114)mat.defines={...mat.defines,CARVED_BASE:1}
   if(i===12)mat.defines={...mat.defines,DEEP_LEDGE:1}
   if(relief)mat.defines={...mat.defines,HIGH_SLOPE:1}
@@ -199,8 +199,10 @@ export function terrain(s){
  const snow=new T.MeshStandardMaterial({color:0xf7fbff,roughness:.94,vertexColors:true,side:T.DoubleSide})
  const loading=powder(bank).then(build=>{
   for(let i=0;i<2;i++)build(fields[i],materials[i])
-  return Promise.all([bank.tex(data.s[0],true),bank.tex(data.s[1])])
- }).then(([d,n])=>{materials[2].map=d;materials[2].normalMap=n;materials[2].normalScale.set(.74,-.74);materials[2].needsUpdate=true})
+  // Continue the snow across the entire original landscape with the same UV
+  // scale and material, and an untouched pressure field outside the play area.
+  build({x0:0,y0:0,nx:1,ny:1,step:2},materials[2])
+ })
  function layer(kind){
   const m=s.illumination.surface(snow.clone(),kind,s.illumination.data.snow[materials.length][0]);materials.push(m)
   return m

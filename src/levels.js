@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {drawTable,insideRanges} from './blocks.js'
 import {visibility} from './visibility.js'
 import levels from './levels.json'
 import {clamp,v,view} from './loader.js'
@@ -76,7 +77,7 @@ export function stream(s,key){
   s.world.add(shell)
   return ()=>{s.world.remove(shell);for(const o of shell.children)o.dispose();g.dispose()}
  }
- function collision(from,to){
+ function collision(from,to,engaged=false){
   // Camera and focus are in simulation space. Keep the nearest visible obstruction in front of the lens.
   let a=view(from),b=view(to),len=b.distanceTo(a)
   if(len<75)return len
@@ -100,13 +101,32 @@ export function stream(s,key){
     closest=bvh.closest(q,cast.ray,a,dir,closest,1,260,39)
    }
   }
+  // During lock-on, sweep the visible width between both silhouettes, including
+  // screen-space corners behind the head. This protects against thin ornaments
+  // in front of a character without pulling in for geometry beside the duel.
+  if(engaged&&closest>685){
+   const reach=Math.min(425,closest*.51)
+   lens.copy(a).addScaledVector(dir,closest)
+   for(const q of sight){
+    if(q.box.distanceToPoint(lens)>reach*1.2)continue
+    for(let x=-2;x<=2;x++)for(let y=-1;y<=1;y++){
+     if(!x&&!y)continue
+     start.copy(lens).addScaledVector(dir,-reach).addScaledVector(side,x*.205*reach).addScaledVector(up,y*.25*reach)
+     axis.copy(lens).sub(start);const length=axis.length()
+     cast.set(start,axis.normalize())
+     if(!cast.ray.intersectsBox(q.box))continue
+     closest=bvh.closest(q,cast.ray,a,dir,closest,1,length+7,62)
+    }
+   }
+  }
   return closest
  }
  const gl=s.renderer.getContext(),uploadVAO=gl.createVertexArray()
+ const ranges={supported:!!gl.getExtension('WEBGL_multi_draw')?.multiDrawElementsInstancedWEBGL,enabled:true}
  let uploading=null
  function beginTransfer(job,p){
   const slots=[
-   ['position',p.pos,3,gl.FLOAT],['normal',p.norm,3,gl.BYTE],['uv',p.uv,2,gl.FLOAT],['referencePoint',p.ref,1,gl.FLOAT],
+   ['position',p.pos,3,gl.FLOAT],['normal',p.norm,4,gl.BYTE],['uv',p.uv,2,gl.FLOAT],['referencePoint',p.ref,1,gl.FLOAT],
    ['index',p.ix,1,p.ix.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT]]
   const g=new T.BufferGeometry()
   const helper=__TEST__?new T.BufferGeometry():null
@@ -158,6 +178,7 @@ export function stream(s,key){
    geo.setAttribute('sampleIndex',new T.InstancedBufferAttribute(new Float32Array(set.count),1).setUsage(T.DynamicDrawUsage))
    const o=new T.InstancedMesh(geo,set.mat,set.count)
    if(helper)o.userData.pick=helper
+   if(ranges.supported)o.userData.blockDraw=drawTable(p.boxes,p.ix)
    o.boundingSphere=set.base.boundingSphere
    o.matrix.copy(set.base.matrix);o.matrixAutoUpdate=false;o.matrixWorldNeedsUpdate=true
    o.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -165,8 +186,8 @@ export function stream(s,key){
    s.world.add(o);set.tiers[job.tier]=o
   }
   job.loaded=true;job.used=clock;stats.received++;stats.bytes+=job.file[1]
-  stats.active+=job.file[3]*27+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
-  job.size=job.file[3]*27+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
+  stats.active+=job.file[3]*28+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
+  job.size=job.file[3]*28+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
  }
  function request(job){
   const ticket=++serial,asset=job.file,id=asset[0]
@@ -193,6 +214,15 @@ export function stream(s,key){
   let o=set.tiers[tier];if(!o)return
   const rows=set.batch[tier],n=rows.length
   o.visible=n>0;if(!n)return
+  // Submit opaque geometry front-to-back in broad shells. Keep material batching
+  // inside each shell so a large stone screen rejects the hidden courtyard early.
+  let nearest=Infinity
+  for(const row of rows){
+   nearest=Math.min(nearest,row.box.distanceToPoint(eye))
+   if(nearest<400)break
+  }
+  const bucket=nearest<600?0:nearest<2200?1:nearest<4500?2:nearest<10000?3:nearest<31000?4:5
+  o.renderOrder=__TEST__&&window.review?.legacyOrder?0:(o.material.alphaTest>0?15:1)+bucket*2
   const array=o.geometry.attributes.sampleIndex
   let dirty=o.count!==n||!o.userData.filled
   for(let i=0;i<n;i++){
@@ -203,7 +233,16 @@ export function stream(s,key){
   }
   o.userData.filled=true;o.count=n
   if(dirty){o.instanceMatrix.needsUpdate=true;array.needsUpdate=true}
-  stats.visible[tier]+=n;stats.triangles[tier]+=n*o.geometry.index.count/3
+  let triangles=n*o.geometry.index.count/3
+  const table=o.userData.blockDraw
+  if(table){
+   table.active=false
+   if(ranges.enabled){
+    const skipped=insideRanges(table,frustum,rows)
+    if(skipped){stats.rangeCount+=table.size;stats.skipped+=skipped;triangles-=skipped}
+   }
+  }
+  stats.visible[tier]+=n;stats.triangles[tier]+=triangles
   if(tier<2)map.get(set.entry[tier+1][0]).used=clock
  }
  function reclaim(){
@@ -294,7 +333,7 @@ export function stream(s,key){
    if(q.active!==level)stats.changes++
    q.active=level;set.batch[level].push(q)
   }
-  stats.covered=wanted?covered/wanted:1;stats.triangles.fill(0);stats.visible.fill(0)
+  stats.covered=wanted?covered/wanted:1;stats.skipped=stats.rangeCount=0;stats.triangles.fill(0);stats.visible.fill(0)
   for(let set of sets)for(let tier=0;tier<3;tier++)flush(set,tier)
   reclaim()
  }
@@ -313,6 +352,6 @@ export function stream(s,key){
   }
   return res.sort((a,b)=>a[0]-b[0]).slice(0,4)
  }
- return {refresh,stats,sets,prime,collision,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
+ return {refresh,stats,sets,ranges,prime,collision,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
 }
 
