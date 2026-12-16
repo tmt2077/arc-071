@@ -1,0 +1,16 @@
+{
+  "name": "arc-071",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interactive winter courtyard study",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node check.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "meshoptimizer": "^1.3.0",
+    "three": "^0.187.0"
+  }
+}

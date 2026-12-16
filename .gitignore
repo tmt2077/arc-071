@@ -1,0 +1,11 @@
+node_modules/
+*.key
+*.zip
+*.log
+.env*
+.DS_Store
+docs/test.html
+*.pem
+*.url
+cache/
+*.private*

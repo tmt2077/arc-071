@@ -1,0 +1,240 @@
+import * as T from 'three'
+import levels from './levels.json'
+import {clamp,v,view} from './loader.js'
+
+// Each placed surface keeps its original transform. Only visible instances enter a draw list.
+// Tier 0 is the complete supplied triangle set. Tier 1 is optional. Tier 2 is always resident.
+export function stream(s,key){
+ const stats={received:0,bytes:0,pending:0,triangles:[0,0,0],visible:[0,0,0],failed:0,changes:0,active:0,covered:0}
+ const blob=URL.createObjectURL(new Blob([__DECODER__],{type:'application/javascript'}))
+ const worker=new Worker(blob)
+ URL.revokeObjectURL(blob)
+ worker.postMessage({key})
+ const map=new Map(),sets=[],visible=[],requests=[],inbox=[],wait=new Map()
+ let serial=0,clock=0,frame=0,lastPose=v(1e7),lastQ=new T.Quaternion(),update=true,lastLens=0
+ const frustum=new T.Frustum(),projection=new T.Matrix4(),model=new T.Matrix4(),eye=v()
+ const source=new T.Matrix4(),box=new T.Box3()
+ const tempMesh=new T.Mesh(),cast=new T.Raycaster(),hits=[],sight=[]
+ function group(base){
+  let {part,base:offset,stride}=base.userData,entry=levels[part],g=base.geometry
+  const set={base,entry,part,tiers:[null,null,base],list:[],batch:[[],[],[]],count:base.count}
+  const mat=base.material
+  const copy=mat.clone()
+  copy.onBeforeCompile=mat.userData.hook||T.Material.prototype.onBeforeCompile
+  set.mat=s.illumination.surface(copy,'fine')
+  if(!g.boundingBox)g.computeBoundingBox()
+  let bound=g.boundingBox
+  if(entry){
+   let [lo,span]=entry[0];bound=new T.Box3(v(...lo),v(...lo).add(v(...span)))
+   for(let tier=0;tier<2;tier++){
+    const file=entry[1+tier]
+    if(!file)continue
+    if(!map.has(file[0]))map.set(file[0],{file,tier,meta:entry[0],part,targets:[],loaded:false,pending:false,attempts:0,priority:1e9,retryAt:0})
+    map.get(file[0]).targets.push(set)
+   }
+  }
+  for(let i=0;i<set.count;i++){
+   base.getMatrixAt(i,source);model.multiplyMatrices(base.matrixWorld,source)
+   box.copy(bound).applyMatrix4(model)
+   let sphere=box.getBoundingSphere(new T.Sphere())
+   let row={set,slot:i,matrix:source.clone(),matrixWorld:model.clone(),sample:offset+stride*i,box:box.clone(),sphere,r:sphere.radius,category:entry?.[3]||0,d:1e6,area:0,prev:2,active:2,gpu:base.geometry.index.count/3}
+   if(row.r>76&&row.r<15000&&box.distanceToPoint(v(0,200,0))<12000&&row.category!==4&&mat.alphaTest<.001)sight.push(row)
+   set.list.push(row)
+  }
+  base.frustumCulled=false
+  base.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  base.geometry.attributes.sampleIndex.setUsage(T.DynamicDrawUsage)
+  sets.push(set)
+ }
+ for(const o of s.staticGroups)group(o)
+ function collision(from,to){
+  // Camera and focus are in simulation space. Keep the nearest visible obstruction in front of the lens.
+  let a=view(from),b=view(to),len=b.distanceTo(a)
+  if(len<75)return len
+  const dir=b.clone().sub(a).normalize()
+  cast.set(a,dir);cast.near=38;cast.far=len+18
+  let closest=len
+  for(let q of sight){
+   if(!cast.ray.intersectsBox(q.box)||q.box.distanceToPoint(a)>closest+18)continue
+   tempMesh.geometry=q.set.base.geometry;tempMesh.material=q.set.base.material
+   tempMesh.matrixWorld.copy(q.matrixWorld)
+   hits.length=0;tempMesh.raycast(cast,hits)
+   for(let hit of hits)if(hit.distance<closest+18)closest=Math.max(58,hit.distance-18)
+  }
+  // Check the area around the lens too. A thin rail or statue can clip a corner even on a clear focus ray.
+  const side=dir.clone().cross(v(0,1,0)).normalize(),up=side.clone().cross(dir)
+  const start=v(),axis=v(),lens=a.clone().addScaledVector(dir,closest)
+  for(const q of sight){
+   if(q.box.distanceToPoint(lens)>146)continue
+   tempMesh.geometry=q.set.base.geometry;tempMesh.material=q.set.base.material
+   tempMesh.matrixWorld.copy(q.matrixWorld)
+   for(const [x,y] of [[-92,0],[92,0],[0,-69],[0,69],[-72,-49],[72,-49],[-72,49],[72,49]]){
+    start.copy(lens).addScaledVector(dir,-206)
+    axis.copy(dir).multiplyScalar(236).addScaledVector(side,x).addScaledVector(up,y).normalize()
+    cast.set(start,axis);cast.near=1;cast.far=260
+    if(!cast.ray.intersectsBox(q.box))continue
+    hits.length=0;tempMesh.raycast(cast,hits)
+    for(let h of hits)closest=Math.min(closest,Math.max(125,h.point.sub(a).dot(dir)-39))
+   }
+  }
+  return closest
+ }
+ function unpack(job,p){
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.BufferAttribute(p.pos,3))
+  g.setAttribute('normal',new T.BufferAttribute(p.norm,3,true))
+  g.setAttribute('uv',new T.BufferAttribute(p.uv,2))
+  g.setAttribute('referencePoint',new T.BufferAttribute(p.ref,1))
+  g.setIndex(new T.BufferAttribute(p.ix,1))
+  for(let set of job.targets){
+   const geo=new T.BufferGeometry()
+   geo.attributes={...g.attributes};geo.index=g.index
+   geo.setAttribute('sampleIndex',new T.InstancedBufferAttribute(new Float32Array(set.count),1).setUsage(T.DynamicDrawUsage))
+   const o=new T.InstancedMesh(geo,set.mat,set.count)
+   o.matrix.copy(set.base.matrix);o.matrixAutoUpdate=false;o.matrixWorldNeedsUpdate=true
+   o.instanceMatrix.setUsage(T.DynamicDrawUsage)
+   o.receiveShadow=true;o.castShadow=false;o.frustumCulled=false;o.visible=false
+   s.world.add(o);set.tiers[job.tier]=o
+  }
+  job.loaded=true;job.used=clock;stats.received++;stats.bytes+=job.file[1]
+  stats.active+=job.file[3]*23+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
+  job.size=job.file[3]*23+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
+ }
+ function request(job){
+  const ticket=++serial,asset=job.file,id=asset[0]
+  wait.set(ticket,job)
+  job.pending=true;job.attempts++
+  worker.postMessage({ticket,asset,meta:job.meta,source:new URL('data/'+id+'.bin?v='+asset[2],document.baseURI).href,inline:window.__archive?.[id]})
+ }
+ worker.onmessage=({data:p})=>{
+  const job=wait.get(p.ticket);wait.delete(p.ticket)
+  if(!job)return
+  if(p.error){job.pending=false;job.retryAt=clock+job.attempts*4
+   if(job.attempts>=3){stats.failed++;console.warn('Detail unavailable',job.file[0],p.error)}
+  }else inbox.push([job,p])
+ }
+ function want(q,tier,priority){
+  const asset=q.set.entry[1+tier]
+  if(!asset)return
+  const job=map.get(asset[0])
+  if(job.loaded||job.pending||job.retryAt>clock||job.attempts>=3)return
+  if(job.priority===1e9)requests.push(job)
+  job.priority=Math.min(job.priority,priority)
+ }
+ function flush(set,tier){
+  let o=set.tiers[tier];if(!o)return
+  const rows=set.batch[tier],n=rows.length
+  o.visible=n>0;if(!n)return
+  const array=o.geometry.attributes.sampleIndex
+  let dirty=o.count!==n||!o.userData.filled
+  for(let i=0;i<n;i++){
+   const r=rows[i]
+   if(!o.userData.filled||array.array[i]!==r.sample){
+    o.setMatrixAt(i,r.matrix);array.array[i]=r.sample;dirty=true
+   }
+  }
+  o.userData.filled=true;o.count=n
+  if(dirty){o.instanceMatrix.needsUpdate=true;array.needsUpdate=true}
+  stats.visible[tier]+=n;stats.triangles[tier]+=n*o.geometry.index.count/3
+  if(tier<2)map.get(set.entry[tier+1][0]).used=clock
+ }
+ function reclaim(){
+  if(stats.active<550e6||frame%61!==0)return
+  const candidates=Array.from(map.values()).filter(q=>q.loaded&&clock-q.used>7).sort((a,b)=>a.used-b.used)
+  for(let job of candidates){
+   if(stats.active<410e6)break
+   job.loaded=false;job.pending=false;job.attempts=0;stats.active-=job.size
+   for(let set of job.targets){
+    const o=set.tiers[job.tier]
+    if(!o)continue
+    s.world.remove(o);o.dispose();o.geometry.dispose();set.tiers[job.tier]=null
+   }
+  }
+ }
+ function refresh(c,dt){
+  clock+=dt;frame++
+  if(inbox.length){
+   const [job,p]=inbox.shift()
+   unpack(job,p);job.pending=false;update=true
+  }
+  const cam=s.camera
+  eye.copy(cam.position)
+  if(!update&&cam.fov===lastLens&&lastPose.distanceToSquared(eye)<1&&Math.abs(cam.quaternion.dot(lastQ))>.9999998&&frame%12!==0&&(!requests.length||wait.size===3))return
+  update=false;lastLens=cam.fov;lastPose.copy(eye);lastQ.copy(cam.quaternion)
+  projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
+  frustum.setFromProjectionMatrix(projection)
+  const factor=s.renderer.domElement.height*.5*cam.projectionMatrix.elements[5]
+  const player=view(c.p.p);player.y+=136
+  const quality=s.quality,scale=[.51,.78,1][quality]
+  for(let r of requests)r.priority=1e9
+  requests.length=0;visible.length=0
+  for(let set of sets){
+   for(let l of set.batch)l.length=0
+   for(let q of set.list){
+    if(!frustum.intersectsBox(q.box))continue
+    const d=q.box.distanceToPoint(eye),hero=q.box.distanceToPoint(player),centerDist=eye.distanceTo(q.sphere.center)
+    const pixels=q.r*factor/Math.max(40,centerDist)
+    if(pixels<.52||centerDist-q.r>138000)continue
+    if(!set.entry){set.batch[2].push(q);continue}
+    const cat=q.category,main=Math.min(d,hero*.92+120)
+    const bias=cat===3?1.34:cat===2?1.05:cat===0?.83:1
+    const measure=(pixels+Math.max(0,720-main)*.21)*bias*scale
+    const beyond=cat===4||q.r>16000
+    const weight=beyond?Math.max(4500,main):main/bias
+    const remain=scale*(q.active===0?1.17:1)
+    let tier=2
+    if(!beyond&&((weight<1160*remain&&measure>58)||(weight<1700*remain&&measure>355)||main<430*remain))tier=0
+    else if((measure>28&&weight<4850*scale)||(measure>74&&weight<10400*scale)||measure>288||main<1350*scale)tier=set.entry[2]?1:(!beyond&&weight<4640*scale&&measure>19&&set.entry[1][4]<95000?0:2)
+    if(beyond&&set.entry[2]&&pixels>87)tier=1
+    const score=(weight+156)/(measure+100)+(!beyond&&q.r>1400?1:0)+(beyond?12:0)
+    if(set.part>=236&&set.part<=253&&pixels>5&&set.entry[1][4]<51000)tier=0
+    if(tier<2){
+     if(set.entry[2]&&set.entry[1][4]>320000&&!set.tiers[0])want(q,1,.12+score*.74)
+     want(q,tier,score+set.entry[1+tier][1]/(tier===0?1800000:3400000))
+    }
+    q.d=d;q.area=measure;q.want=tier;q.order=score
+    visible.push(q)
+   }
+  }
+  requests.sort((a,b)=>a.priority-b.priority)
+  for(let job of requests){if(wait.size>=3||inbox.length>=3)break;request(job)}
+  stats.pending=wait.size+inbox.length
+  visible.sort((a,b)=>a.order-b.order)
+  let budget=[2900000,5950000,8200000][quality]
+  let wanted=0,covered=0
+  for(let q of visible){
+   const set=q.set
+   let level=q.want
+   if(level<2)wanted++
+   for(;level<2;level++){
+    if(!set.tiers[level])continue
+    const cost=set.entry[1+level][4]
+    if(cost>budget&&q.d>665&&!(q.set.part>=236&&q.set.part<=253))continue
+    budget-=cost;break
+   }
+   if(q.want<2&&level===q.want)covered++
+   if(q.active!==level)stats.changes++
+   q.active=level;set.batch[level].push(q)
+  }
+  stats.covered=wanted?covered/wanted:1;stats.triangles.fill(0);stats.visible.fill(0)
+  for(let set of sets)for(let tier=0;tier<3;tier++)flush(set,tier)
+  reclaim()
+ }
+ function inspect(x,y){
+  cast.setFromCamera({x:x/720-1,y:1-y/405},s.camera);cast.near=1;cast.far=380000
+  const res=[]
+  for(let set of sets)for(let tier=0;tier<3;tier++){
+   const o=set.tiers[tier];if(!o?.visible)continue
+   for(let q of set.batch[tier]){
+    if(!cast.ray.intersectsBox(q.box))continue
+    tempMesh.geometry=o.geometry;tempMesh.material=o.material
+    tempMesh.matrixWorld.copy(q.matrixWorld);hits.length=0
+    tempMesh.raycast(cast,hits)
+    if(hits.length)res.push([Math.round(Math.min(...hits.map(h=>h.distance))),q.set.part,q.set.base.userData.mat,tier,q.slot])
+   }
+  }
+  return res.sort((a,b)=>a[0]-b[0]).slice(0,4)
+ }
+ return {refresh,stats,sets,collision,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
+}
+

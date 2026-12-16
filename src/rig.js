@@ -1,0 +1,134 @@
+import * as T from 'three'
+import {all,clamp,mix,v,smooth,angle,damp,local,geometry} from './loader.js'
+
+import {strands} from './hair.js'
+import {materials,expression} from './skin.js'
+const pos=v(),scale=v(),qa=new T.Quaternion(),qb=new T.Quaternion()
+function model(b,o,mats){
+ const g=geometry(b,o,true)
+ const body=new T.SkinnedMesh(g,mats),bones=o.bones.map(()=>new T.Bone())
+ for(let i=0;i<bones.length;i++){
+  const a=o.bones[i],bone=bones[i]
+  bone.position.fromArray(a,1);bone.quaternion.fromArray(a,4).normalize();bone.scale.fromArray(a,8)
+  ;(a[0]<0?body:bones[a[0]]).add(bone)
+ }
+ body.updateMatrixWorld(true)
+ body.bind(new T.Skeleton(bones))
+ body.frustumCulled=false;body.castShadow=body.receiveShadow=true
+ return body
+}
+function clip(b,[duration,stride,n,ev,a,r,h,q,root]){
+ const lo=b.get(a,Float32Array),range=b.get(r,Float32Array),ch=b.get(h,Uint16Array),x=b.get(q,Uint16Array),sz=lo.length
+ let frames=new Float32Array(n*sz)
+ for(let i=0;i<n;i++)frames.set(lo,i*sz)
+ for(let j=0;j<ch.length;j++){
+  const k=ch[j],factor=range[k]/65535
+  for(let i=0;i<n;i++)frames[k+i*sz]+=factor*x[j*n+i]
+ }
+ return {duration,stride,n,ev,frames,root:b.get(root,Float32Array),sz}
+}
+function sample(c,f,bones,w){
+ if(w<=0)return
+ const t=clamp(f)*(c.n-1),j=Math.min(c.n-2,Math.floor(t)),x=t-j,a=c.frames
+ for(let i=0;i<bones.length;i++){
+  const l=j*c.sz+10*i,h=l+c.sz,bone=bones[i]
+  pos.set(mix(a[l],a[h],x),mix(a[l+1],a[h+1],x),mix(a[l+2],a[h+2],x))
+  qa.fromArray(a,l+3).slerp(qb.fromArray(a,h+3),x).normalize()
+  scale.set(mix(a[l+7],a[h+7],x),mix(a[l+8],a[h+8],x),mix(a[l+9],a[h+9],x))
+  if(w===1){bone.position.copy(pos);bone.quaternion.copy(qa);bone.scale.copy(scale)}
+  else{bone.position.lerp(pos,w);bone.quaternion.slerp(qa,w);bone.scale.lerp(scale,w)}
+ }
+}
+export function rootAt(c,t){
+ const p=clamp(t/c.duration)*(c.n-1),j=Math.min(c.n-2,Math.floor(p)),k=2*j,u=p-j,a=c.root
+ return v(mix(a[k],a[k+2],u),mix(a[k+1],a[k+3],u))
+}
+export class Rig {
+ constructor(bank,role,mats,wrinkles){
+  const o=bank.data[role];this.foe=role==='b'
+  this.mat=materials(this,mats,wrinkles)
+  this.body=model(bank,o,this.mat);this.bones=this.body.skeleton.bones;this.pins=o.pins
+  if(this.foe)this.body.scale.setScalar(1.2)
+  this.clips=Object.fromEntries(Object.entries(o.a).map(([k,a])=>[k,clip(bank,a)]))
+  this.prev=this.bones.map(()=>new T.Object3D())
+  this.phase=0;this.dir=0;this.blend=1
+  if(!this.foe){
+   this.reference=Object.fromEntries(['eye_up_l_01','eye_m_02','jaw_01'].map(k=>[k,this.bones[this.pins[k]].quaternion.clone()]))
+   this.hair=strands(bank,bank.data.h,this.bones[this.pins.head])
+   this.gear=['c','d'].map((r,i)=>{
+    const g=model(bank,bank.data[r],this.mat);g.visible=false
+    this.bones[this.pins[i?'weapon_fu_root':'weapon_l']].add(g)
+    return g
+   })
+  }
+ }
+ pin(k){
+  let p=this.pins[k]
+  if(p===undefined)throw Error('Unbound joint '+k)
+  const pt=Array.isArray(p)?v(...p.slice(1,4)).applyMatrix4(this.bones[p[0]].matrixWorld):v().setFromMatrixPosition(this.bones[p].matrixWorld)
+  return local(pt)
+ }
+ update(u,time,dt,reset=false){
+  const act=u.action,c=act?.clip
+  if(this.last!==act||reset){
+   this.blend=reset?1:0;this.last=act
+   for(let i=0;i<this.bones.length;i++){
+    let src=this.bones[i],dst=this.prev[i];dst.position.copy(src.position);dst.quaternion.copy(src.quaternion);dst.scale.copy(src.scale)
+   }
+  }
+  this.body.position.copy(u.p);this.body.rotation.z=u.yaw
+  if(c)sample(c,act.t/c.duration,this.bones,1)
+  else{
+   const a=this.clips,speed=u.vel.length()
+   sample(a.Idle,(time/a.Idle.duration)%1,this.bones,1)
+   if(speed>1){
+    const dir=this.foe?0:angle(Math.atan2(u.vel.y,u.vel.x)-u.yaw)
+    if(!this.moving)this.dir=dir
+    this.dir=angle(this.dir+clamp(angle(dir-this.dir),-8*dt,8*dt))
+    const d=(this.dir*4/Math.PI+8)%8,l=Math.floor(d),w=d-l
+    const p=a['Step'+l],q=this.foe?p:a['Step'+((l+1)%8)]
+    const fast=this.foe?0:smooth(speed,250,460)*(1-smooth(Math.abs(this.dir),.26,.87))
+    this.phase=(this.phase+speed*dt/Math.max(1,mix(mix(p.stride,q.stride,w),a.Sprint?.stride||1,fast)))%1
+    const moving=smooth(speed,0,97)
+    sample(p,this.phase,this.bones,moving);if(w>.0001)sample(q,this.phase,this.bones,w*moving)
+    if(fast)sample(a.Sprint,this.phase,this.bones,fast)
+   }
+   this.moving=speed>1
+  }
+  this.blend=clamp(this.blend+dt/(act?act.name.startsWith('Slip')?.075:.12:.19))
+  if(this.blend<1){
+   const w=1-smooth(this.blend,0,1)
+   for(let i=0;i<this.bones.length;i++){
+    const b=this.bones[i],a=this.prev[i]
+    b.position.lerp(a.position,w);b.quaternion.slerp(a.quaternion,w);b.scale.lerp(a.scale,w)
+   }
+  }
+  if(this.gear)for(let i=0;i<2;i++)this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
+  for(let m of this.mat)m.emissive.setRGB(.82*u.flash,.21*u.flash,.055*u.flash)
+  if(this.hair){expression(this);this.hair.userData.animate(u,time,dt,reset)}
+  this.body.updateMatrixWorld(true)
+ }
+}
+export async function actors(world){
+ const b=all.get('c'),bank=all.get('t')
+ const mats=await Promise.all(bank.data.t.map(async([d,n,p],i)=>{
+  const [map,normalMap,packed]=await Promise.all([bank.tex(d,true),bank.tex(n),bank.tex(p)])
+  let skin=i===1||i===5
+  const m=new T.MeshStandardMaterial({map,normalMap,normalScale:new T.Vector2(.83,-.83),side:T.DoubleSide,roughness:skin?.65:.94,metalness:0})
+  if(packed){m.roughnessMap=packed;if(!skin){m.metalnessMap=packed;m.metalness=.96}}
+  if(i===5)m.color.setRGB(.88125,.9609372,1.20)
+  if(i===1)m.color.setRGB(1.1,1.0174,1.06377)
+  if(i===14){m.roughness=.12;m.color.setScalar(.8);map.wrapS=map.wrapT=T.ClampToEdgeWrapping;map.center.set(.5,.5);map.repeat.setScalar(.5/.22)}
+  return m
+ }))
+ const wrinkles=await Promise.all(bank.data.wm.map(([d,n])=>Promise.all([bank.tex(d,true),bank.tex(n)])))
+ const mask=await bank.tex(bank.data.lashes,true)
+ const detail=(color,roughness,extra={})=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide,...extra})
+ const invisible=detail(0,.5);invisible.visible=false
+ mats.push(detail(0x21130e,.48),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x32191a,.72,{transparent:true,opacity:.06,depthWrite:false}),detail(0x331e13,.44,{map:mask,alphaTest:.20}),invisible)
+ const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
+ world.add(a.body,e.body);world.updateMatrixWorld(true)
+ const blade=geometry(b,b.data.e)
+ blade.clearGroups()
+ return [a,e,blade]
+}

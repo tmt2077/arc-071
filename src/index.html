@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#131c22">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='5' fill='%238a3426'/%3E%3Cpath d='M10 32Q32 5 54 32Q32 59 10 32M32 13Q18 32 32 51Q46 32 32 13' stroke='%23f7dfb5' stroke-width='3' fill='none'/%3E%3C/svg%3E"><title>雪阙 · ARC 071</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="lens"></div><div id="hurt"></div>
+<section id="cover">
+ <div class="folio"><span>ARC</span> <i></i> 071</div>
+ <div class="titles">
+  <div class="tag"><span></span> 北 境　·　冬</div>
+  <h1>雪阙<em>试<br>境</em></h1>
+  <p class="lede">风雪压檐，殿前问道。</p>
+  <div id="loading"><div><span id="status">载入场景</span><output id="ratio">0%</output></div><div class="track"><b id="progress"></b></div></div>
+  <form id="access" hidden><label id="reason" for="key">请使用完整审阅链接，或输入访问码。</label><div><input id="key" autocomplete="off" type="password" placeholder="访问码" required><button>进入</button></div></form>
+  <div id="choose" hidden>
+   <button id="begin" class="primary">入　殿<span>↵</span></button>
+   <button id="study">近观角色</button>
+  </div>
+  <p id="error" hidden></p><button id="reload" hidden>重新载入</button>
+ </div>
+ <footer>实时渲染　/　键鼠操作<span>建议横屏 · 开启硬件加速</span></footer>
+</section>
+<section id="hud" hidden>
+ <div id="area">小 雷 音 寺<div>正　殿</div></div>
+ <aside id="tools"><span id="fps"></span><b>H</b> 招式　<b>P</b> 暂停　<b>G</b> 全屏</aside>
+ <div id="enemy" hidden><span>泥塑金刚</span><div class="bar"><i></i><b></b></div></div>
+ <div id="reticle"></div>
+ <div id="stats">
+   <div class="orb"><small>元</small><strong id="flask">◆◆</strong><i>F</i></div>
+   <div class="meters">
+    <label>气血 <span id="lifeText"></span></label>
+    <div class="bar hp"><i></i><b></b></div>
+    <div class="bar mp"><b></b></div><div class="bar sp"><b></b></div>
+   </div>
+ </div>
+ <div id="arts"></div>
+ <div id="notice"></div><div id="damage"></div>
+ <div id="result" hidden><h2></h2><p></p></div>
+ <div id="inspect" hidden>角色近观　·　滚轮调整距离　　V 返回　　U 隐藏界面</div>
+</section>
+<section id="menu" hidden>
+ <div class="panel">
+  <div class="tag"><span></span> 雪 阙　/　071</div>
+  <h2 id="menuTitle">招式与操作</h2>
+  <div class="guide">
+   <div><strong>身法</strong>
+    <p>移动 <kbd>W A S D</kbd></p><p>疾行 · 缓步 <kbd>Shift / C</kbd></p>
+    <p>转动 · 远近 <kbd>鼠标 / 滚轮</kbd></p><p>锁定 <kbd>Tab / 中键</kbd></p>
+    <p>轻击连招 · 重击 <kbd>左键 / 右键</kbd></p><p>闪身 · 格挡 <kbd>空格 / Q</kbd></p>
+    <p>灵露回元 <kbd>F</kbd></p>
+   </div>
+   <div><strong>法术</strong>
+    <p>天眼　·　破势 <kbd>1</kbd></p><p>飞剑　·　追击 <kbd>2</kbd></p>
+    <p>万剑　·　剑雨 <kbd>3</kbd></p><p>追光　·　连射 <kbd>4</kbd></p>
+    <p>近观 · 隐藏界面 <kbd>V / U</kbd></p>
+    <p>回正视角 · 全景 <kbd>退格 / Home</kbd></p>
+    <p>重试 · 帧率 <kbd>R / I</kbd></p>
+   </div>
+  </div>
+  <p class="tip">长按左键连击。法力随时间恢复，远离对手可留出施法空间。胜后可沿中央石阶登殿。</p>
+  <div class="actions"><button class="primary" id="resume">继续</button><button id="restart">重新挑战</button><button id="quality">画质 · 标准</button><button id="sound">声音 · 开</button><button id="fullscreen">全屏</button></div>
+ </div>
+</section>
+<noscript>本页需要启用 JavaScript 与 WebGL 2。</noscript>
+<script>/*APP*/</script>
+</body></html>
