@@ -128,7 +128,7 @@ export async function actors(world){
  const mask=await bank.tex(bank.data.lashes,true)
  const detail=(color,roughness,extra={})=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide,...extra})
  const invisible=detail(0,.5);invisible.visible=false
- mats.push(detail(0x21130e,.48),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x32191a,.72,{transparent:true,opacity:.06,depthWrite:false}),detail(0x331e13,.44,{map:mask,alphaTest:.20}),invisible)
+ mats.push(detail(0x21130e,.54,{transparent:true,opacity:.79,depthWrite:false}),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x271611,.92,{transparent:true,opacity:.33,depthWrite:false}),detail(0x331e13,.54,{map:mask,alphaTest:.036,transparent:true,depthWrite:false}),invisible)
  const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
  world.add(a.body,e.body);world.updateMatrixWorld(true)
  await Promise.all([wardrobe(a),wardrobe(e),a.hair.userData.ready])

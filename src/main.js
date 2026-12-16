@@ -1,9 +1,10 @@
 import * as T from 'three'
-import {$,all,load,clamp,v,view,forward,mix,damp,angle,rad} from './loader.js'
+import {$,all,load,clamp,v,view,forward,mix,damp,smooth,angle,rad} from './loader.js'
 import {stage,architecture,terrain} from './world.js'
 import {optics} from './lens.js'
 import {stream} from './levels.js'
 import {lighting} from './light.js'
+import {beginPose,endPose} from './secondary.js'
 import {actors} from './rig.js'
 import {Encounter} from './combat.js'
 import {Effects} from './effects.js'
@@ -113,7 +114,7 @@ addEventListener('mousemove',e=>{
  if(input.portrait){orbit+=e.movementX*.004;input.pitch=clamp(input.pitch-.0025*e.movementY,-.49,.45)}
  else {input.yaw=angle(input.yaw+.0025*e.movementX);input.pitch=clamp(input.pitch-.0024*e.movementY,-.95,.72)}
 })
-canvas.onwheel=e=>{if(running&&!paused)input.zoom=clamp(input.zoom*Math.exp(clamp(e.deltaY,-200,200)*.001),.63,1.55)}
+canvas.onwheel=e=>{if(running&&!paused)input.zoom=clamp(input.zoom*Math.exp(clamp(e.deltaY,-200,200)*.001),input.portrait?.272:.63,1.55)}
 addEventListener('blur',()=>{if(running&&!paused)pause(true)})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused)pause(true)})
 document.addEventListener('pointerlockchange',()=>{if(!cursor()&&running&&!paused)pause(true)})
@@ -122,6 +123,7 @@ function camera(dt){
  const move=p.vel.length()>12
  if(move){input.hasMoved=true;input.portrait=false;c.intro=false}
  const close=input.portrait
+ if(!close&&input.zoom<.63)input.zoom=1
  eye=mix(eye,close?1:0,damp(6,dt))
  const airborne=clamp((p.rig.pin('pelvis').z-p.p.z-195)/540)
  let d=c.intro?1120:930+airborne*350+(input.sprint&&move?108:0)
@@ -142,7 +144,7 @@ function camera(dt){
  let target=p.p.clone().add(v(0,0,(p.hp?move?195:221:113)+airborne*362+(p.action?.name==='Storm'?85:0)+Math.max(0,Math.sin(pitch))*arm*.89))
  target.addScaledVector(forward(yaw+Math.PI/2),aim?116:c.intro?131:103)
  if(aim)target.addScaledVector(e.p.clone().sub(p.p).normalize(),Math.min(gap*.129,225))
- if(eye>0)target.lerp(p.rig.pin('head').add(v(0,0,-10)),eye)
+ if(eye>0)target.lerp(p.rig.pin('head').add(v(0,0,-10+17*smooth(.63-input.zoom,.0,.33))),eye)
  focus.lerp(target,damp(11,dt))
  const end=focus.clone().addScaledVector(forward(yaw),-arm*Math.cos(pitch));end.z-=arm*Math.sin(pitch)
  if(s.levels){
@@ -217,7 +219,7 @@ function hud(dt){
   caption(el,String(q.count));el.style.opacity=clamp((.8-q.age)*4);el.style.color=q.foe?'#ffedb8':'#ff8664';point(el,q.p)
  })
 }
-function frame(now){
+async function frame(now){
  const elapsed=(now-last)/1000;last=now
  if(paused){requestAnimationFrame(frame);return}
  const dt=clamp(elapsed,.0001,.1)
@@ -228,11 +230,14 @@ function frame(now){
   if(c.score.received>0&&input.portrait&&c.p.hurt>0)input.portrait=false
  }else{c.time+=dt}
  if(probe)marks.push(performance.now())
+ beginPose()
  c.pose(dt)
+ const pending=endPose()
  if(probe)marks.push(performance.now())
  camera(dt);fx.render(c,dt);hud(dt)
  if(probe)marks.push(performance.now())
  s.levels.refresh(c,dt)
+ if(pending)await pending
  if(probe)marks.push(performance.now())
  s.illumination.draw(c)
  if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
@@ -323,7 +328,10 @@ async function boot(token){
    cam.lookAt(view(i===2?v(6550,280,1010):c.p.rig.pin('pelvis')))
    cam.updateMatrixWorld()
    s.levels.refresh(c,.001,true)
+   // Compile the portrait exposure pass before the first camera switch.
+   if(i===3)s.eye=1
    s.illumination.draw(c)
+   if(i===3)s.eye=0
    if(i===0)release()
    progress(.938+.002*i,'预热光影和招式')
    await new Promise(requestAnimationFrame)

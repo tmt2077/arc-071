@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {solver} from './secondary.js'
 import code from './fabric.wasm'
 import {all} from './loader.js'
 
@@ -6,11 +7,13 @@ const program=WebAssembly.compile(code)
 const round=x=>(x+15)&~15
 export function clothAttributes(g){
  const n=g.attributes.position.count
- for(const key of ['weave','fold'])g.setAttribute(key,new T.BufferAttribute(new Float32Array(3*n),3).setUsage(T.DynamicDrawUsage))
+ const attributes=new T.InterleavedBuffer(new Float32Array(6*n),6).setUsage(T.DynamicDrawUsage)
+ g.setAttribute('weave',new T.InterleavedBufferAttribute(attributes,3,0))
+ g.setAttribute('fold',new T.InterleavedBufferAttribute(attributes,3,3))
 }
 export async function wardrobe(rig){
  const bank=all.get('u'),table=bank.data.cloth[+rig.foe]
- const {exports:e}=await WebAssembly.instantiate(await program)
+ const module=await program,{exports:e}=await WebAssembly.instantiate(module)
  const buffer=e.memory.buffer
  let addr=round(e.__heap_base.value)
  function alloc(n){
@@ -25,10 +28,25 @@ export async function wardrobe(rig){
   data.set(source)
   return {start,size,n,data,state:alloc(n*24),out:alloc(size*6)}
  })
- const {weave,fold}=rig.body.geometry.attributes
+ const bufferAttr=rig.body.geometry.attributes.weave.data
  const inverse=new T.Matrix4()
  let first=true
  rig.clothStats=records.map(({size,n})=>({vertices:size,n,peak:0,last:0}))
+ const batch=records.map(({data,state,out})=>({state,out,max:155,args:[matrices.byteOffset,transforms.byteOffset,inv.byteOffset,data.byteOffset,state.byteOffset,out.byteOffset]}))
+ const run=solver(module,e,'advance',matrices,inv,batch,(packet,offset)=>{
+  bufferAttr.clearUpdateRanges()
+  for(let i=0;i<records.length;i++){
+   const {start,size}=records[i],amount=packet[offset++]
+   const stats=rig.clothStats[i]
+   if(amount>=0&&amount<=155){
+    stats.last=amount;stats.peak=Math.max(stats.peak,amount)
+   }else stats.faults=(stats.faults||0)+1
+   bufferAttr.array.set(packet.subarray(offset,offset+size*6),start*6)
+   bufferAttr.addUpdateRange(start*6,size*6)
+   offset+=size*6
+  }
+  bufferAttr.needsUpdate=true
+ },rig.fabricTiming={})
  rig.fabric=(u,t,dt,reset)=>{
   if(dt<=0){first=true;return}
   const body=rig.body
@@ -36,23 +54,8 @@ export async function wardrobe(rig){
   matrices.set(body.skeleton.boneMatrices.subarray(0,joints*16))
   for(let i=0;i<joints;i++)transforms.set(rig.bones[i].matrixWorld.elements,i*16)
   inverse.copy(body.matrixWorld).invert().toArray(inv)
-  weave.clearUpdateRanges();fold.clearUpdateRanges()
   const wind=Math.sin(t*.91)+.38*Math.cos(t*2.71)
-  for(let i=0;i<records.length;i++){
-   const {start,size,data,state,out}=records[i]
-   const amount=e.advance(matrices.byteOffset,transforms.byteOffset,inv.byteOffset,data.byteOffset,state.byteOffset,out.byteOffset,dt,wind,u.p.z,body.scale.x,+(first||reset))
-   const stats=rig.clothStats[i]
-   stats.last=amount;stats.peak=Math.max(stats.peak,amount)
-   if(!Number.isFinite(amount)||amount>155){
-    state.fill(0);out.fill(0);stats.faults=(stats.faults||0)+1
-   }
-   const shift=weave.array,norm=fold.array
-   for(let j=0,k=start*3;j<size*6;j+=6,k+=3){
-    shift[k]=out[j];shift[k+1]=out[j+1];shift[k+2]=out[j+2]
-    norm[k]=out[j+3];norm[k+1]=out[j+4];norm[k+2]=out[j+5]
-   }
-   weave.addUpdateRange(start*3,size*3);fold.addUpdateRange(start*3,size*3)
-  }
-  first=false;weave.needsUpdate=fold.needsUpdate=true
+  run(dt,wind,u.p.z,body.scale.x,first||reset)
+  first=false
  }
 }

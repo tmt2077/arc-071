@@ -107,10 +107,16 @@ export function strands(bank,groups,head,rig){
     float opposition=max(dot(-L,eye),0.);
     float edge=pow(1.-clamp(abs(dot(normalize(cross(T0,cross(eye,T0))+vec3(.00001)),L)),0.,1.),2.);
     vec3 c=tint*mix(.085,.264,w*w)*(.43+.57*scatter);
-    c+=vec3(.128,.135,.151)*s1*spec*(.52+.71*w)*scatter;
+    c+=vec3(.138,.149,.164)*s1*spec*(.52+.71*w)*scatter;
     c+=sqrt(tint)*vec3(.136,.107,.089)*s2*spec;
     c+=vec3(.033,.027,.023)*opposition*opposition*opposition*scatter;
-    c+=vec3(.0041,.0057,.0083)*(.56+.67*edge);
+    // A broader anisotropic reflection follows the clump, blended with a warm rim.
+    vec3 fill=normalize(mat3(viewMatrix)*vec3(-.91,.39,-.23));
+    float back=dot(T0,normalize(fill+eye));
+    float lobe=exp(-13.*(back+.125)*(back+.125));
+    float contrast=(.42+.74*w)*(.55+.45*scatter);
+    c+=mix(vec3(.037,.029,.024),vec3(.015,.014,.014),strand.w)*lobe*contrast;
+    c+=vec3(.0044,.0061,.009)*(.56+.67*edge);
     c*=mix(.66,1.,smoothstep(0.,.15,t))*(1.-.14*strand.w*t);
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>

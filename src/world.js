@@ -24,7 +24,7 @@ export function stage(canvas){
  sun.shadow.bias=-.000037;sun.shadow.normalBias=3.4;sun.shadow.radius=1.5
  sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true
  const fill=new T.DirectionalLight(0xd5dff2,.49)
- const portrait=new T.PointLight(0xffeee2,0,730,2)
+ const portrait=new T.PointLight(0xfff8f2,0,730,2)
  scene.add(sky,sun,sun.target,fill,fill.target,portrait)
  const sunvec=offset.clone().normalize()
  // A sky dome follows the camera. Noise is evaluated only on sky pixels.
