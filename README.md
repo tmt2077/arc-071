@@ -4,7 +4,7 @@
 
 ## 试玩
 
-用桌面版 Chrome 或 Edge 打开收到的完整审阅链接。首次需加载约 128 MB 基础数据，初始视野还会加载约 57 MB 的细节，其余区域按需读取。请保持标签页在前台，并开启浏览器硬件加速。点击「入殿」后可按 H 查看操作。选择「近观角色」可以直接检查发丝和面部。
+用桌面版 Chrome 或 Edge 打开收到的完整审阅链接。首次需加载约 146 MB 基础数据，初始视野还会加载约 57 MB 的细节，其余区域按需读取。请保持标签页在前台，并开启浏览器硬件加速。点击「入殿」后可按 H 查看操作。选择「近观角色」可以直接检查发丝和面部。
 
 | 操作 | 按键 |
 | --- | --- |
@@ -28,10 +28,11 @@
 
 安装 Node.js 22 或更高版本。执行 `npm ci`、`npm run build`、`npm test`。将 `docs` 作为静态站点根目录，通过 HTTPS 或 localhost 访问。GitHub Pages 的发布源为 main 分支的 /docs 目录。构建和文件完整性检查不需要访问码。
 
-布料模拟的 WebAssembly 模块已随项目提供。如需重编译，在仓库根目录中用带 wasm-ld 的 Clang 执行以下命令。
+布料和发束模拟的 WebAssembly 模块已随项目提供。如需重编译，在仓库根目录中用带 wasm-ld 的 Clang 执行以下命令。
 
 ```sh
 clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=advance -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/fabric.wasm src/fabric.c
+clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=sweep -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/tresses.wasm src/tresses.c
 ```
 
 ## 访问范围

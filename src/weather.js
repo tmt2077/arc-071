@@ -40,25 +40,39 @@ float density(vec3 q,float h){
 void main(){
  vec3 ray=normalize(d);
  float h=max(0.,ray.y),mu=max(0.,dot(ray,dir));
- vec3 air=mix(vec3(.78,.886,1.09),vec3(.093,.137,.239),smoothstep(-.085,.579,h));
+ vec3 air=mix(vec3(.76,.891,1.168),vec3(.095,.134,.21),smoothstep(-.084,.56,h));
  vec3 c=air;
  if(h>.022){
   vec3 q=vec3(-cameraPosition.z,cameraPosition.x,cameraPosition.y)*.00001-shift;
   vec3 D=vec3(-ray.z,ray.x,h);
   float bound=min(1.,weatherShape.w+.48);
-  float stepLength=10.*bound/20.;
+  const int steps=32;
+  float stepLength=10.*bound/float(steps);
   float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
   float column=0.,weight=0.;
-  for(int i=0;i<20;i++){
-   float z=stepLength*(float(i)+.5+(jitter-.5)*.26);
-   float path=(z+5.-q.z)/h;
+  for(int i=0;i<steps;i++){
+   float z=stepLength*(float(i)+.5+(jitter-.5)*.42);
+   float path=(z+5.-cameraPosition.y*.00001)/h;
    float rho=density(q+D*path,z*.1);
    column+=rho;weight+=rho*z;
   }
-  vec3 transmission=exp(-extinct*column*stepLength*2.5/max(h,.28));
-  float scatter=.48+.43*smoothstep(1.,4.8,weight/max(.001,column));
-  vec3 illuminated=mix(air,albedo*(scatter+.12+.85*pow(mu,6.)),.88);
-  c=mix(air,mix(illuminated,air,transmission),smoothstep(.022,.193,h));
+  vec3 transmission=exp(-extinct*column*stepLength*43./max(h,.14));
+  float meanHeight=weight/max(.001,column);
+  float occlusion=0.;
+  if(column>.00008){
+   vec3 lightward=vec3(-dir.z,dir.x,dir.y);
+   vec3 center=q+D*((meanHeight+5.-cameraPosition.y*.00001)/h);
+   for(int j=0;j<4;j++){
+    float travel=.21*exp2(float(j));
+    float alt=meanHeight+lightward.z*travel;
+    if(alt>7.4)break;
+    occlusion+=density(center+travel*lightward,alt*.1)*travel;
+   }
+  }
+  float scatter=.24+.45*smoothstep(.6,4.2,meanHeight);
+  vec3 illumination=mix(albedo,vec3(1.),.49)*(.43+1.18*pow(mu,6.))*exp(-23.*occlusion);
+  vec3 illuminated=mix(air,vec3(.69,.79,1.02)*scatter+illumination,.93);
+  c=mix(air,mix(illuminated,air,transmission),smoothstep(.022,.219,h));
  }
  c+=vec3(1.,.91,.76)*(pow(mu,10.)*.32+pow(mu,155.)*1.36+7.*pow(mu,3200.));
  gl_FragColor=vec4(c,1.);

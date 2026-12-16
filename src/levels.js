@@ -14,19 +14,23 @@ export function stream(s,key){
  const pool=(navigator.deviceMemory||4)>=8?850e6:550e6
  const map=new Map(),sets=[],visible=[],requests=[],inbox=[],wait=new Map()
  let serial=0,clock=0,frame=0,lastPose=v(1e7),lastQ=new T.Quaternion(),update=true,lastLens=0
- const frustum=new T.Frustum(),projection=new T.Matrix4(),model=new T.Matrix4(),eye=v()
- const source=new T.Matrix4(),box=new T.Box3()
+ const frustum=new T.Frustum(),projection=new T.Matrix4(),expanded=new T.Matrix4(),model=new T.Matrix4(),eye=v()
+ const source=new T.Matrix4(),box=new T.Box3(),copies=new Map()
  const bvh=visibility()
  const tempMesh=new T.Mesh(),cast=new T.Raycaster(),hits=[],sight=[]
  function group(base){
   let {part,base:offset,stride}=base.userData,entry=levels[part],g=base.geometry
   const set={base,entry,part,tiers:[null,null,base],list:[],batch:[[],[],[]],count:base.count}
   const mat=base.material
-  const copy=mat.clone()
-  // StandardMaterial.copy only retains the engine's built-in defines.
-  copy.defines={...mat.defines}
-  copy.onBeforeCompile=mat.userData.hook||T.Material.prototype.onBeforeCompile
-  set.mat=s.illumination.surface(copy,'fine')
+  let copy=copies.get(mat)
+  if(!copy){
+   copy=mat.clone()
+   copy.defines={...mat.defines}
+   copy.onBeforeCompile=mat.userData.hook||T.Material.prototype.onBeforeCompile
+   s.illumination.surface(copy,'fine')
+   copies.set(mat,copy)
+  }
+  set.mat=copy
   if(!g.boundingBox)g.computeBoundingBox()
   let bound=g.boundingBox
   if(entry){
@@ -52,6 +56,26 @@ export function stream(s,key){
   sets.push(set)
  }
  for(const o of s.staticGroups)group(o)
+ function prime(){
+  // One tiny surface per material warms the fine-mesh shaders without loading all the far geometry.
+  const shell=new T.Group(),g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute([0,0,1,0,1,1,0,0,2],3))
+  g.setAttribute('uv',new T.Float32BufferAttribute([0,0,0,1,1,1],2))
+  g.setAttribute('normal',new T.Float32BufferAttribute([1,0,0,1,0,0,1,0,0],3))
+  g.setAttribute('referencePoint',new T.Float32BufferAttribute([0,0,0],1))
+  g.setAttribute('sampleIndex',new T.InstancedBufferAttribute(new Float32Array(1),1))
+  g.setIndex([0,1,2])
+  const seen=new Set()
+  for(const set of sets){
+   if(!set.entry||seen.has(set.mat))continue
+   seen.add(set.mat)
+   const o=new T.InstancedMesh(g,set.mat,1)
+   o.frustumCulled=false;o.receiveShadow=true
+   shell.add(o)
+  }
+  s.world.add(shell)
+  return ()=>{s.world.remove(shell);for(const o of shell.children)o.dispose();g.dispose()}
+ }
  function collision(from,to){
   // Camera and focus are in simulation space. Keep the nearest visible obstruction in front of the lens.
   let a=view(from),b=view(to),len=b.distanceTo(a)
@@ -78,26 +102,71 @@ export function stream(s,key){
   }
   return closest
  }
- function unpack(job,p){
+ const gl=s.renderer.getContext(),uploadVAO=gl.createVertexArray()
+ let uploading=null
+ function beginTransfer(job,p){
+  const slots=[
+   ['position',p.pos,3,gl.FLOAT],['normal',p.norm,3,gl.BYTE],['uv',p.uv,2,gl.FLOAT],['referencePoint',p.ref,1,gl.FLOAT],
+   ['index',p.ix,1,p.ix.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT]]
   const g=new T.BufferGeometry()
-  g.setAttribute('position',new T.BufferAttribute(p.pos,3))
-  g.setAttribute('normal',new T.BufferAttribute(p.norm,3,true))
-  g.setAttribute('uv',new T.BufferAttribute(p.uv,2))
-  g.setAttribute('referencePoint',new T.BufferAttribute(p.ref,1))
-  g.setIndex(new T.BufferAttribute(p.ix,1))
+  const helper=__TEST__?new T.BufferGeometry():null
+  return {job,p,slots,g,helper,index:0,offset:0,buffer:null}
+ }
+ function advanceTransfer(warming){
+  if(!uploading&&inbox.length)uploading=beginTransfer(...inbox.shift())
+  if(!uploading)return
+  const current=uploading,{job,p,slots,g,helper}=current
+  const start=performance.now()
+  let allowance=warming?12*1024*1024:1872*1024
+  while(allowance>0&&current.index<slots.length){
+   const [name,data,itemSize,type]=slots[current.index],index=name==='index'
+   if(!current.buffer){
+    const b=gl.createBuffer(),target=index?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER
+    // Element bindings are VAO state. Reserve them on a private VAO, preserving Three's last binding.
+    const previous=index?gl.getParameter(gl.VERTEX_ARRAY_BINDING):null
+    if(index)gl.bindVertexArray(uploadVAO)
+    gl.bindBuffer(target,b);gl.bufferData(target,data.byteLength,gl.STATIC_DRAW)
+    gl.bindBuffer(target,null)
+    if(index)gl.bindVertexArray(previous)
+    current.buffer=b
+    const attr=new T.GLBufferAttribute(b,type,itemSize,data.BYTES_PER_ELEMENT,data.length/itemSize,name==='normal')
+    if(index)g.setIndex(attr);else g.setAttribute(name,attr)
+    if(helper){
+     const cpu=new T.BufferAttribute(data,itemSize,name==='normal')
+     if(index)helper.setIndex(cpu);else helper.setAttribute(name,cpu)
+    }
+   }
+   const width=data.BYTES_PER_ELEMENT
+   const n=Math.min(Math.floor(allowance/width),data.length-current.offset)
+   if(!n)break
+   gl.bindBuffer(gl.COPY_WRITE_BUFFER,current.buffer)
+   gl.bufferSubData(gl.COPY_WRITE_BUFFER,current.offset*width,data,current.offset,n)
+   current.offset+=n;allowance-=n*width
+   if(current.offset===data.length){current.buffer=null;current.index++;current.offset=0}
+   if(!warming&&performance.now()-start>1.25)break
+  }
+  gl.bindBuffer(gl.COPY_WRITE_BUFFER,null)
+  if(current.index!==slots.length)return
+  uploading=null
+  job.pending=false;update=true
+  const [lo,span]=job.meta
+  g.boundingBox=new T.Box3(v(...lo),v(...lo).add(v(...span)))
+  g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere())
   for(let set of job.targets){
    const geo=new T.BufferGeometry()
-   geo.attributes={...g.attributes};geo.index=g.index
+   geo.attributes={...g.attributes};geo.index=g.index;geo.boundingBox=g.boundingBox;geo.boundingSphere=g.boundingSphere
    geo.setAttribute('sampleIndex',new T.InstancedBufferAttribute(new Float32Array(set.count),1).setUsage(T.DynamicDrawUsage))
    const o=new T.InstancedMesh(geo,set.mat,set.count)
+   if(helper)o.userData.pick=helper
+   o.boundingSphere=set.base.boundingSphere
    o.matrix.copy(set.base.matrix);o.matrixAutoUpdate=false;o.matrixWorldNeedsUpdate=true
    o.instanceMatrix.setUsage(T.DynamicDrawUsage)
    o.receiveShadow=true;o.castShadow=false;o.frustumCulled=false;o.visible=false
    s.world.add(o);set.tiers[job.tier]=o
   }
   job.loaded=true;job.used=clock;stats.received++;stats.bytes+=job.file[1]
-  stats.active+=job.file[3]*23+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
-  job.size=job.file[3]*23+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
+  stats.active+=job.file[3]*27+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
+  job.size=job.file[3]*27+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
  }
  function request(job){
   const ticket=++serial,asset=job.file,id=asset[0]
@@ -150,32 +219,35 @@ export function stream(s,key){
    }
   }
  }
- function refresh(c,dt,seed=false){
+ function refresh(c,dt,seed=false,warming=false){
   clock+=dt;frame++
-  if(inbox.length){
-   const [job,p]=inbox.shift()
-   unpack(job,p);job.pending=false;update=true
-  }
+  advanceTransfer(warming)
+  stats.pending=wait.size+inbox.length+(uploading?1:0)
   const cam=s.camera
   eye.copy(cam.position)
-  if(!seed&&!update&&Math.abs(cam.fov-lastLens)<.028&&lastPose.distanceToSquared(eye)<4&&Math.abs(cam.quaternion.dot(lastQ))>.999999&&frame%12!==0&&(!requests.length||wait.size===3))return
+  if(!seed&&!update&&Math.abs(cam.fov-lastLens)<.11&&lastPose.distanceToSquared(eye)<36&&Math.abs(cam.quaternion.dot(lastQ))>.999996&&frame%9!==0&&(!requests.length||wait.size===3||inbox.length>0||!!uploading))return
   update=false;lastLens=cam.fov;lastPose.copy(eye);lastQ.copy(cam.quaternion)
-  projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
+  // Keep a guard band wider than the maximum skipped lens motion.
+  expanded.copy(cam.projectionMatrix)
+  expanded.elements[0]*=.992;expanded.elements[5]*=.987
+  projection.multiplyMatrices(expanded,cam.matrixWorldInverse)
   frustum.setFromProjectionMatrix(projection)
+  for(const plane of frustum.planes)plane.constant+=6
   const factor=s.renderer.domElement.height*.5*cam.projectionMatrix.elements[5]
   const player=view(c.p.p);player.y+=136
   const quality=s.quality,scale=[.51,.78,1][quality]
   for(let r of requests)r.priority=1e9
   requests.length=0;visible.length=0
   for(let set of sets){
-   for(let l of set.batch)l.length=0
+   set.batch[0].length=set.batch[1].length=set.batch[2].length=0
    for(let q of set.list){
     if(!frustum.intersectsBox(q.box))continue
-    const d=q.box.distanceToPoint(eye),hero=q.box.distanceToPoint(player),centerDist=eye.distanceTo(q.sphere.center)
+    const centerDist=eye.distanceTo(q.sphere.center)
     const pixels=q.r*factor/Math.max(40,centerDist)
     if(pixels<.52||centerDist-q.r>418000)continue
     if(!set.entry){set.batch[2].push(q);continue}
-    const cat=q.category,main=Math.min(d,hero*.92+120)
+    const d=q.box.distanceToPoint(eye),cat=q.category
+    const main=Math.min(d,q.box.distanceToPoint(player)*.92+120)
     const bias=cat===3?1.34:cat===2?1.05:cat===0?.83:1
     const measure=(pixels+Math.max(0,720-main)*.21)*bias*scale
     const beyond=cat===4||q.r>16000
@@ -191,6 +263,7 @@ export function stream(s,key){
     q.ridge=mountain
     q.steep=mountain&&centerDist<131000&&((set.part>=203&&set.part<=205)||set.part===225)
     if(set.part>=236&&set.part<=253&&pixels>5&&set.entry[1][4]<51000)tier=0
+    if(tier===2){if(q.active!==2)stats.changes++;q.active=2;set.batch[2].push(q);continue}
     if(tier<2){
      if(set.entry[2]&&set.entry[1][4]>320000&&!set.tiers[0])want(q,1,.12+score*.74)
      want(q,tier,score+set.entry[1+tier][1]/(tier===0?1800000:3400000))
@@ -201,7 +274,7 @@ export function stream(s,key){
   }
   requests.sort((a,b)=>a.priority-b.priority)
   if(!seed)for(let job of requests){if(wait.size>=3||inbox.length>=3)break;request(job)}
-  stats.pending=wait.size+inbox.length
+  stats.pending=wait.size+inbox.length+(uploading?1:0)
   visible.sort((a,b)=>a.order-b.order)
   let budget=[2900000,5950000,8200000][quality]
   let wanted=0,covered=0,ridgeBudget=[85000,330000,760000][quality]
@@ -232,7 +305,7 @@ export function stream(s,key){
    const o=set.tiers[tier];if(!o?.visible)continue
    for(let q of set.batch[tier]){
     if(!cast.ray.intersectsBox(q.box))continue
-    tempMesh.geometry=o.geometry;tempMesh.material=o.material
+    tempMesh.geometry=o.userData.pick||o.geometry;tempMesh.material=o.material
     tempMesh.matrixWorld.copy(q.matrixWorld);hits.length=0
     tempMesh.raycast(cast,hits)
     if(hits.length)res.push([Math.round(Math.min(...hits.map(h=>h.distance))),q.set.part,q.set.base.userData.mat,tier,q.slot])
@@ -240,6 +313,6 @@ export function stream(s,key){
   }
   return res.sort((a,b)=>a[0]-b[0]).slice(0,4)
  }
- return {refresh,stats,sets,collision,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
+ return {refresh,stats,sets,prime,collision,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
 }
 

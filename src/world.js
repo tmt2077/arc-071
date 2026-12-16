@@ -80,6 +80,22 @@ export async function architecture(s,status){
    details.push(await addition.tex(p))
   }
  }
+ const outer=all.get('z')
+ if(outer){
+  if(m.data.r.length!==outer.data.start)throw Error('外景材质表与模型不匹配')
+  const layers=[]
+  await queue(outer.data.materials,6,async([d,n,p,snow],j)=>{
+   const [a,b,c]=await Promise.all([outer.tex(d,true),outer.tex(n),outer.tex(p)])
+   layers[j]=[a,b,c,snow]
+  })
+  for(const [a,b,rma,snow] of layers){
+   const id=tex.length
+   tex.push(a,b)
+   m.data.r.push([id,id+1,-1,snow,false])
+   m.data.lookup.push(details.length)
+   details.push(rma)
+  }
+ }
  const glacier=addition?await addition.tex(addition.data.ice):null
  const mats=m.data.r.map(([a,n,mask,snow,white],i)=>{
   const [baseId,normalId,rmaId]=fine?.data.rows[i]||[]
@@ -97,6 +113,7 @@ export async function architecture(s,status){
    mat.defines={...mat.defines,ICE_TINT:1}
   }
   if(steps)mat.color.setRGB(.61,.64,.68)
+  if(i===111||i===112||i===113||i===114)mat.defines={...mat.defines,CARVED_BASE:1}
   if(i===12)mat.defines={...mat.defines,DEEP_LEDGE:1}
   if(relief)mat.defines={...mat.defines,HIGH_SLOPE:1}
   const flurry=snow&&!white&&mask<0
@@ -145,8 +162,11 @@ export async function architecture(s,status){
  const M=new T.Matrix4(),R=new T.Matrix4().makeScale(-1,1,1),q=new T.Quaternion(),p=v(),z=v()
  s.materials=mats
  let groups=[],part=0,ref=0
- for(let group of [g,addition])if(group)for(let entry of group.data.g){
-  const geo=geometry(group,entry);geo.clearGroups()
+ const originals=[]
+ for(let group of [g,addition,outer])if(group)for(let entry of group.data.g){
+  const geo=entry.reuse!=null?originals[entry.reuse]:geometry(group,entry)
+  geo.clearGroups()
+  originals.push(geo)
   for(let [mat,mir,pack] of entry.inst){
    let data=group.get(pack,Float32Array),len=data.length/10
    const [base,stride]=s.illumination.data.layout[ref++]
@@ -156,7 +176,7 @@ export async function architecture(s,status){
    for(let i=0;i<len;i++)offsets[i]=base+i*stride
    geom.setAttribute('sampleIndex',new T.InstancedBufferAttribute(offsets,1))
    const o=new T.InstancedMesh(geom,mats[mat],len)
-   o.userData={part,mat,base,stride,mir}
+   o.userData={part:entry.reuse??part,mat,base,stride,mir,outer:group===outer}
    o.matrixAutoUpdate=false
    if(mir)o.matrix.copy(R)
    for(let i=0;i<len;i++){
@@ -169,6 +189,7 @@ export async function architecture(s,status){
   }
   part++
  }
+ if(ref!==s.illumination.data.layout.length)throw Error('光照采样与场景布局不匹配')
  s.world.updateMatrixWorld(true)
  s.staticGroups=groups
 }

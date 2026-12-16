@@ -70,6 +70,12 @@ reflectedLight.indirectDiffuse*=fAmbient*fFloor*mix(.67,1.,fVis);
 reflectedLight.indirectSpecular*=mix(.23,1.,fAo)*mix(.44,1.,fSky);
 reflectedLight.directDiffuse*=mix(vec3(.24,.29,.39),vec3(1.),fVis)*fSolar;
 reflectedLight.directSpecular*=fVis*fSolar*fFloor;
+#ifdef CARVED_BASE
+ // Bounce off the snow banks immediately below the carved platform.
+ float fromGround=1.-.6*dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
+ reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.46,.45,.42)*fromGround*(.41+.59*fAo);
+ reflectedLight.indirectSpecular*=1.22;
+#endif
 `
 const actorResponse=`
 float fVis=visibilityNow();
@@ -195,8 +201,12 @@ export function lighting(s){
     }
    }
   }
+  // Animation has updated the joints. Other moving nodes are shared by both views.
+  s.scene.updateMatrixWorld()
+  s.scene.matrixWorldAutoUpdate=false
   shadow(c)
   if(s.lens)s.lens.draw();else s.renderer.render(s.scene,s.camera)
+  s.scene.matrixWorldAutoUpdate=true
  }
  return {data,actor,draw,surface,depth,ortho}
 }

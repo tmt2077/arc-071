@@ -15,7 +15,8 @@ const touch=document.createElement('div')
 const arts=['眼','剑','阵','霆']
 const slots=arts.map((name,i)=>{
  const a=document.createElement('div');a.className='sig'
- a.innerHTML='<em>'+name+'</em><span></span><label></label><strong>'+(i+1)+'</strong>'
+ a.innerHTML='<em>'+name+'</em><svg viewBox="0 0 64 64" aria-hidden="true"><circle r="29" cx="32" cy="32" stroke="#121216e6"/><circle r="29" cx="32" cy="32" pathLength="100" stroke="#ddb677" stroke-dasharray="100" stroke-dashoffset="0"/></svg><label></label><strong>'+(i+1)+'</strong>'
+ a.ring=a.querySelector('circle:last-child');a.timer=a.querySelector('label')
  $('arts').append(a);return a
 })
 let s,c,fx,ground,running=false,paused=false,clean=false,info=false,fps=0,last=0,frames=0,timer=0,ready=false
@@ -169,7 +170,7 @@ function bar(node,h,lag){
 function point(el,pt){
  let x=view(pt).project(s.camera)
  el.hidden=Math.abs(x.z)>1||Math.abs(x.x)>1||Math.abs(x.y)>1
- el.style.left=((x.x+1)*50)+'%';el.style.top=((1-x.y)*50)+'%'
+ el.style.transform='translate3d('+((x.x+1)*innerWidth*.5).toFixed(1)+'px,'+((1-x.y)*innerHeight*.5).toFixed(1)+'px,0) translate(-50%,-50%)'
 }
 function caption(el,value){
  if(el.textContent!==value)el.textContent=value
@@ -196,8 +197,11 @@ function hud(dt){
   const slot=slots[i],delay=c.cd[i]
   const cls='sig'+(delay?' busy':'')+(c.mana<[19,23,42,32][i]?' dim':'')+(p.action?.skill===i?' lit':'')
   if(slot.className!==cls)slot.className=cls
-  if(delay)slot.style.setProperty('--cd',(delay/[4.8,7.5,18,14][i]*100).toFixed(1)+'%')
-  caption(slot.querySelector('label'),delay?String(Math.ceil(delay)):'')
+  if(delay){
+   const phase=Math.round(250*delay/[4.8,7.5,18,14][i])*.4
+   if(slot.phase!==phase){slot.phase=phase;slot.ring.setAttribute('stroke-dashoffset',phase.toFixed(1))}
+  }
+  caption(slot.timer,delay?String(Math.ceil(delay)):'')
  }
  caption($('notice'),c.noticeTime?c.notice:c.outcome==='won'&&!c.rested&&p.p.x>=6500&&Math.abs(p.p.y)<670?'E　殿前调息':'')
  const res=$('result'),win=c.outcome==='won'
@@ -240,6 +244,43 @@ function frame(now){
  }
  requestAnimationFrame(frame)
 }
+// Warm the same font faces, alpha masks, glyphs and ring path used by the overlay.
+// This happens under the loading screen, before combat input is accepted.
+async function prepareOverlay(){
+ const hud=$('hud'),outcome=$('result'),enemy=$('enemy'),note=$('notice')
+ const damage=$('damage').appendChild(document.createElement('span'))
+ const heading=outcome.querySelector('h2'),hint=outcome.querySelector('p')
+ const frame=()=>new Promise(requestAnimationFrame)
+ hud.inert=true;hud.style.opacity='.005'
+ hud.hidden=outcome.hidden=enemy.hidden=$('inspect').hidden=false
+ outcome.style.animation='none'
+ enemy.className='warn';enemy.style.setProperty('--danger','.83')
+ damage.textContent='0123456789';damage.style.transform='translate3d(50vw,50vh,0)'
+ heading.textContent='伏　诛';hint.textContent='登殿按 E 调息　·　R 再战'
+ note.textContent='闪身　格挡　回元　法术尚未冷却　气力不足'
+ $('lifeText').textContent='0123456789 / 240';$('flask').textContent='◇◆'
+ for(const [i,a] of slots.entries()){
+  a.className=i===0?'sig lit busy':i===1?'sig dim':i===2?'sig busy':'sig'
+  if(i%2===0){
+   a.ring.setAttribute('stroke-dashoffset','46')
+   a.timer.textContent='18'
+  }
+ }
+ try{
+  await frame();await frame()
+  heading.textContent='身　陨';hint.textContent='按 R 或回车重试'
+  note.textContent='E　殿前调息　灵露已尽　声音已开　声音已关'
+  for(let a of slots){a.className='sig busy lit';a.timer.textContent='3'}
+  await frame();await frame()
+  await document.fonts?.ready
+ }finally{
+  hud.hidden=outcome.hidden=enemy.hidden=$('inspect').hidden=true
+  hud.inert=false;hud.style.opacity=''
+  outcome.style.animation='';enemy.className='';damage.remove()
+  heading.textContent=hint.textContent=note.textContent=''
+  for(let a of slots){a.className='sig';a.timer.textContent='';a.ring.setAttribute('stroke-dashoffset','0')}
+ }
+}
 function progress(f,s){
  $('status').textContent=s;$('ratio').textContent=Math.floor(100*f)+'%';$('progress').style.width=(100*f)+'%'
 }
@@ -255,6 +296,7 @@ async function boot(token){
   s=stage(canvas)
   const key=await load(token,progress)
   loadPlates()
+  const uiReady=prepareOverlay()
   s.illumination=lighting(s);s.lens=optics(s)
   ground=terrain(s)
   const [a,b,blade]=await actors(s.world)
@@ -275,12 +317,14 @@ async function boot(token){
   // Render each material family into the same offscreen HDR target used during gameplay.
   const cam=s.camera,pos=cam.position.clone(),rot=cam.quaternion.clone()
   fx.prime(c)
+  const release=s.levels.prime()
   for(const [i,coords] of [[-1400,-750,355],[180,-1050,410],[3120,480,840],[0,3400,500],[-980,1230,402]].entries()){
    cam.position.copy(view(v(...coords)))
    cam.lookAt(view(i===2?v(6550,280,1010):c.p.rig.pin('pelvis')))
    cam.updateMatrixWorld()
    s.levels.refresh(c,.001,true)
    s.illumination.draw(c)
+   if(i===0)release()
    progress(.938+.002*i,'预热光影和招式')
    await new Promise(requestAnimationFrame)
   }
@@ -296,13 +340,14 @@ async function boot(token){
    await new Promise(requestAnimationFrame)
    const stats=s.levels.stats
    const lastCount=stats.received
-   c.pose(.016);camera(.016);s.levels.refresh(c,.016)
+   c.pose(.016);camera(.016);s.levels.refresh(c,.016,false,true)
    if(stats.pending===0)tail++
    else tail=0
    if(lastCount!==stats.received||!tail||tail===4)s.illumination.draw(c)
    ramp=Math.max(ramp,Math.min(1,(performance.now()-start)/25000),Math.min(.975,stats.received/83))
    progress(.95+.045*ramp,'铺设高精度场景')
   }
+  await uiReady
   qualityLabel();all.clear()
   retry();timer=0;frames=0;progress(1,'准备就绪')
   if(__TEST__)window.review={c,s,fx,input,ground,begin:enter,frameRate:()=>fps,readyMs:performance.now()}

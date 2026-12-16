@@ -55,7 +55,7 @@ export class Rig {
   this.phase=0;this.dir=0;this.blend=1
   if(!this.foe){
    this.reference=Object.fromEntries(['eye_up_l_01','eye_m_02','jaw_01'].map(k=>[k,this.bones[this.pins[k]].quaternion.clone()]))
-   this.hair=strands(bank,bank.data.h,this.bones[this.pins.head])
+   this.hair=strands(bank,bank.data.h,this.bones[this.pins.head],this)
    this.gear=['c','d'].map((r,i)=>{
     const g=model(bank,bank.data[r],this.mat);g.visible=false
     this.bones[this.pins[i?'weapon_fu_root':'weapon_l']].add(g)
@@ -107,8 +107,8 @@ export class Rig {
   }
   if(this.gear)for(let i=0;i<2;i++)this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
   for(let m of this.mat)m.emissive.setRGB(.28*u.flash,.083*u.flash,.021*u.flash)
-  if(this.hair){expression(this);this.hair.userData.animate(u,time,dt,reset)}
   this.body.updateMatrixWorld(true)
+  if(this.hair){expression(this);this.hair.userData.animate(u,time,dt,reset)}
   this.fabric(u,time,dt,reset)
  }
 }
@@ -131,7 +131,7 @@ export async function actors(world){
  mats.push(detail(0x21130e,.48),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x32191a,.72,{transparent:true,opacity:.06,depthWrite:false}),detail(0x331e13,.44,{map:mask,alphaTest:.20}),invisible)
  const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
  world.add(a.body,e.body);world.updateMatrixWorld(true)
- await Promise.all([wardrobe(a),wardrobe(e)])
+ await Promise.all([wardrobe(a),wardrobe(e),a.hair.userData.ready])
  const blade=geometry(b,b.data.e)
  blade.clearGroups()
  return [a,e,blade]

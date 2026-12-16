@@ -70,8 +70,11 @@ function iris(shader){
   diffuseColor.rgb*=mix(irisColor,sclera,smoothstep(.405,.467,irisR));
   `)
  .replace('#include <emissivemap_fragment>',`
-  float spark=length((vMapUv-vec2(.392,.337))*vec2(.84,1.18));
-  totalEmissiveRadiance+=vec3(1.,.963,.886)*3.7*pow(max(0.,1.-spark/.092),1.65);
+  vec2 glintAt=vec2(.5)-vec2(.046,.072)*(.5/.22);
+  float dist=length(vMapUv-glintAt);
+  float radius=mix(.1,.05,smoothstep(440.,1540.,length(vViewPosition)));
+  float glint=max(0.,1.-dist/max(radius,.35*length(fwidth(vMapUv))));
+  totalEmissiveRadiance+=vec3(.786268,.846737,1.)*4.*glint;
   totalEmissiveRadiance+=vec3(.33,.41,.50)*.18*exp(-42.*abs(irisR-.317))*smoothstep(.525,.80,vMapUv.y);
  `)
 }

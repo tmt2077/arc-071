@@ -13,6 +13,7 @@ export function optics(s){
  const mat=new T.ShaderMaterial({
   depthTest:false,depthWrite:false,
   uniforms:{radiance:{value:target.texture},zAtlas:{value:target.depthTexture},
+   viewBasis:{value:new T.Matrix3()},eyeLevel:{value:0},sunAxis:{value:s.dome.material.uniforms.dir.value},
    invSize:{value:new T.Vector2()},portrait:{value:0},subject:{value:420},planes:{value:new T.Vector2()}},
   vertexShader:`
    varying vec2 at;
@@ -23,6 +24,9 @@ export function optics(s){
    uniform highp sampler2D zAtlas;
    uniform vec2 invSize;
    uniform vec2 planes;
+   uniform mat3 viewBasis;
+   uniform vec3 sunAxis;
+   uniform float eyeLevel;
    uniform float portrait;
    uniform float subject;
    varying vec2 at;
@@ -63,7 +67,25 @@ export function optics(s){
    void main(){
     float distanceZ=distanceAt(at);
     vec3 c=focusColor(screenSample(at),distanceZ);
-    float sky=smoothstep(190000.,320000.,distanceZ);
+    float sky=smoothstep(292000.,415000.,distanceZ);
+    if(distanceZ>3600.&&distanceZ<447000.){
+     vec3 look=viewBasis*vec3(2.*at-1.,1.);
+     float height=eyeLevel+look.y*distanceZ;
+     vec3 rayDir=normalize(look);
+     float h=max(0.,rayDir.y),mu=max(0.,dot(rayDir,sunAxis));
+     vec3 air=mix(vec3(.76,.891,1.168),vec3(.095,.134,.21),smoothstep(-.084,.56,h));
+     air+=vec3(1.,.91,.76)*(pow(mu,10.)*.32+pow(mu,155.)*1.36+7.*pow(mu,3200.));
+     // Integrate scattered light across the gate, then merge low mountain roots into the sky.
+     float lengthM=distanceZ*.01;
+     float gate=max(0.,lengthM-36.);
+     float density=mix(.126,1.,smoothstep(94.,211.,lengthM));
+     float fog=(1.-exp(-gate*.00275))*density*(.51+.28*(1.-smoothstep(600.,6100.,height)))*(1.-smoothstep(640.,1920.,lengthM)*.72);
+     vec3 inLight=mix(vec3(.59,.525,.49),air*.93,smoothstep(180.,744.,lengthM));
+     c=mix(c,inLight,fog);
+     float valley=smoothstep(58000.,171000.,distanceZ)*(1.-smoothstep(-1250.,20200.,height));
+     c=mix(c,air,valley);
+     sky=mix(sky,1.,valley);
+    }
     float farLayer=smoothstep(4200.,27000.,distanceZ);
     float closeField=smoothstep(160.,4400.,distanceZ);
     vec3 winterLight=mix(vec3(.031,.024,.019),vec3(.093,.085,.079),farLayer);
@@ -95,6 +117,9 @@ export function optics(s){
    mat.uniforms.invSize.value.set(1/size.x,1/size.y)
   }
   mat.uniforms.planes.value.set(s.camera.near,s.camera.far)
+  const m=s.camera.matrixWorld.elements,f=s.camera.projectionMatrix.elements
+  mat.uniforms.viewBasis.value.set(m[0]/f[0],m[4]/f[5],-m[8],m[1]/f[0],m[5]/f[5],-m[9],m[2]/f[0],m[6]/f[5],-m[10])
+  mat.uniforms.eyeLevel.value=m[13]
   mat.uniforms.portrait.value=s.eye||0;mat.uniforms.subject.value=s.distance||415
   r.setRenderTarget(target);r.render(s.scene,s.camera)
   s.info={...r.info.render}

@@ -1,0 +1,37 @@
+import * as T from 'three'
+import source from './tresses.wasm'
+const kernel=WebAssembly.compile(source)
+export function guides(bank,head,rig){
+ const texels=new Float32Array(213*32*4)
+ const field=new T.DataTexture(texels,32,213,T.RGBAFormat,T.FloatType)
+ field.minFilter=field.magFilter=T.NearestFilter;field.needsUpdate=true
+ const inv=new T.Matrix4(),stats=rig.guideStats={peak:0,last:0,contacts:17,curves:213,faults:0,steps:0}
+ let simulate=()=>{}
+ const ready=kernel.then(mod=>{
+  const u=new WebAssembly.Instance(mod).exports
+  const mem=u.memory.buffer,align=x=>(x+15)&~15
+  let start=align(u.__heap_base.value)
+  const reserve=n=>{const offset=start;start+=align(n*4);return new Float32Array(mem,offset,n)}
+  const p=bank.get(bank.data.p,Float32Array),q=bank.get(bank.data.k,Float32Array)
+  if(p.length!==213*16*10||q.length!==17*8)throw Error('发束数据与骨架不符')
+  const nodes=reserve(p.length),bodies=reserve(q.length),joints=reserve(rig.bones.length*16)
+  const previous=reserve(213*16*18),frame=reserve(16),inverse=reserve(16),out=reserve(texels.length)
+  nodes.set(p);bodies.set(q)
+  const bones=[...new Set(Array.from({length:17},(_,i)=>q[i*8]))]
+  let last=-1
+  simulate=(hero,t,dt,reset)=>{
+   if(dt<=0){last=-1;return}
+   for(let id of bones)joints.set(rig.bones[id].matrixWorld.elements,id*16)
+   frame.set(head.matrixWorld.elements)
+   inverse.set(inv.copy(head.matrixWorld).invert().elements)
+   const flex=u.sweep(nodes.byteOffset,bodies.byteOffset,joints.byteOffset,frame.byteOffset,inverse.byteOffset,previous.byteOffset,out.byteOffset,
+      213,17,dt,Math.sin(t*.91)+.38*Math.cos(2.71*t),Math.cos(t*1.62)+.44*Math.sin(3.21*t),hero.p.z,+(last<0||reset||last>t))
+   last=t
+   if(!Number.isFinite(flex)||flex>44||flex<0){
+    previous.fill(0);out.fill(0);stats.faults++;last=-1
+   }else{stats.steps++;stats.peak=Math.max(stats.peak,flex);stats.last=flex}
+   texels.set(out);field.needsUpdate=true
+  }
+ })
+ return {field,ready,animate:(...a)=>simulate(...a)}
+}
