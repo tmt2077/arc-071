@@ -88,7 +88,7 @@ addEventListener('keydown',e=>{
  if(['Backspace','Tab','Space','Home','F1'].includes(k))e.preventDefault()
  if(e.repeat)return
  if(k==='KeyG'){fullscreen();return}
- if(k==='KeyN'&&!e.repeat){audio.strict=!audio.strict;audio.post?.([-4,+audio.strict,0]);c.note(audio.strict?'原声音效 · 缺失留空':'演示混音 · 含合成音效');return}
+ if(k==='KeyN'&&!e.repeat){audio.original.stop();audio.strict=!audio.strict;audio.post?.([-4,+audio.strict,0]);c.note(audio.strict?'原声战斗音效':'演示混音 · 含合成音效');return}
  if(k==='KeyM'){$('sound').click();if(!paused)c.note(audio.mute?'声音已关':'声音已开');return}
  if(k==='KeyH'||k==='F1'||k==='KeyP'||k==='Escape'){pause(!paused,k==='KeyH'||k==='F1'?'招式与操作':'暂停');return}
  if(paused)return
@@ -462,7 +462,7 @@ async function boot(token){
   const [a,b,blade]=await actors(s.world,key)
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
-  await Promise.all([fx.init(key),ground.loading,architecture(s,progress)])
+  await Promise.all([audio.original.prepare(key).catch(err=>{console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'}),fx.init(key),ground.loading,architecture(s,progress)])
   await ambience(s,[a,b]);await summits(s)
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)

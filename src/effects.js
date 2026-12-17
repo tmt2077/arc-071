@@ -122,6 +122,10 @@ export class Effects{
  }
  fire(id,n,len,c,event=[]){
   const {p,e}=c,rig=p.rig
+  if(id===80000001||id===80000002){
+   const bank=this.sound?.live
+   if(bank?.events)bank.play(bank.events[id===80000001?'tianyan_fire':'tianyan_loop'],.57,p.action)
+  }
   if(id===80000001)this.sound?.cue(14,.81)
   if(id===80009904||id===80009998)this.sound?.cue(15,id===80009904?.87:.89)
   if(id===80003101)this.sound?.cue(16,.52)

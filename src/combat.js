@@ -1,4 +1,3 @@
-import clocks from './clock159.json'
 import {angle,clamp,v,forward,mix,damp} from './loader.js'
 import {capsule} from './contact.js'
 import {rootAt,rootYaw} from './rig.js'
@@ -73,6 +72,7 @@ export class Encounter{
   this.buffer={name,ttl:name==='Dodge'?.36:.74};this.input.portrait=false;this.intro=false
  }
  start(u,name){
+  if(u.action)this.fx.sound?.original?.interrupt(u.action)
   const foe=u===this.e,other=foe?this.p:this.e,gap=this.gap,skill=skills.indexOf(name)
   const melee=['Light','Heavy','Chain','Hammer','Sweep','Rush'].includes(name)
   let scale=1
@@ -141,7 +141,7 @@ export class Encounter{
   const queued=this.buffer?.name
   const canCancel=a&&(a.t>=cancel[a.name]||a.name.startsWith('Slip')&&a.t>.58&&!active(a,'buff',800013))
   const evade=queued==='Dodge'&&a&&(a.melee||a.skill>=0)&&a.t>.30&&!(a.name==='Storm'&&a.t>1.1&&a.t<8.6)
-  if(a&&(canCancel&&(moving||queued)||a.to!==undefined&&queued||evade))this.finish(p)
+  if(a&&(canCancel&&(moving||queued)||a.to!==undefined&&queued||evade)){this.fx.sound?.original?.interrupt(a);this.finish(p)}
   if(!p.action&&queued){
    this.buffer=null
    let name=queued
@@ -217,6 +217,7 @@ export class Encounter{
    if(kind==='Heavy')this.score.heavy++
    if(kind==='Light'||kind==='Chain')this.score.light++
   }else{this.score.received++;t.inv=1.14;this.input.portrait=false}
+  this.fx.sound?.live?.hit(foe,kind,power,t.hp>0)
   const acoustic=typeof kind==='number'?22+kind:kind==='Heavy'||kind==='Riposte'?21:3
   this.fx.sound?.cue(foe?acoustic:4,foe?.92:.83,this,t.p)
   if(foe){
@@ -254,9 +255,7 @@ export class Encounter{
   const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
     !foe&&a.melee?(a.name==='Heavy'?1.16:1.235):1
   a.age+=dt;a.t=nextTime(a,dt*tempo)
-  if(!foe)for(const [at,id] of clocks[a.name]?.sound??[]){
-   if(prev<at&&a.t>=at)this.fx.sound?.notify(id)
-  }
+  this.fx.sound?.live?.advance(+foe,a.name,prev,a.t,a)
   if(!foe&&a.name==='Storm'&&prev<5.907&&a.t>=5.907)this.fx.sound?.cue(34,.84)
   if(pivot&&!foe)return
   const gap=this.gap,to=bearing(u,t),aim=a.aim&&t.hp&&gap<3650
