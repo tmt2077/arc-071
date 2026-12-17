@@ -57,6 +57,7 @@ class FieldOutput extends AudioWorkletProcessor{
 registerProcessor('field-output',FieldOutput)`
 export class AudioBed{
  constructor(){
+  this.events=new Map();this.playing=new Set()
   this.strict=true;this.mute=false;this.hold=false;this.pending=[]
  }
  prepare(bank){
@@ -67,6 +68,10 @@ export class AudioBed{
   if(!window.AudioContext)return
   let ctx
   try{ctx=this.ctx=new AudioContext({latencyHint:'interactive'})}catch{return}
+  for(const file of document.querySelectorAll('audio[data-event]')){
+   const id=file.dataset.event
+   fetch(file.src).then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(b=>this.events.set(id,b)).catch(()=>console.warn('声音文件不可用',id))
+  }
   this.root=ctx.createGain()
   this.root.gain.value=this.mute?0:1
   this.root.connect(ctx.destination)
@@ -121,7 +126,15 @@ export class AudioBed{
   this.fighting=yes
   this.post?.([-3,+yes,0])
  }
- reset(){this.fighting=false;this.pending.length=0;this.post?.([-2,0,0])}
+ notify(id){
+  const sample=this.events.get(id)
+  if(!sample||!this.strict||this.mute||this.hold||!this.ctx)return
+  const voice=this.ctx.createBufferSource()
+  voice.buffer=sample;voice.connect(this.root);this.playing.add(voice)
+  voice.onended=()=>this.playing.delete(voice)
+  voice.start()
+ }
+ reset(){for(const voice of this.playing)voice.stop();this.playing.clear();this.fighting=false;this.pending.length=0;this.post?.([-2,0,0])}
  cue(k,power,c=null,where=null){
   if(!this.ctx||this.hold||this.mute||this.unavailable)return
   let pan=0

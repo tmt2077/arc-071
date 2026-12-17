@@ -105,8 +105,8 @@ export class Effects{
   for(let i=0;i<Math.round(strength*13);i++){
    const cloud=i<(fast?7:4)
    const speed=v(rand()*94,rand()*94,(19+Math.random()*115)).multiplyScalar(strength)
-   if(cloud)speed.multiplyScalar(.55)
-   speed.addScaledVector(vel,-.28)
+   if(cloud){speed.multiplyScalar(.55);speed.z*=.70}
+   speed.addScaledVector(vel,cloud?-.19:-.28)
    this.spray.push({p:p.clone().add(v(11*rand(),11*rand(),6)),v:speed,
     size:(cloud?32+Math.random()*27:2.6+Math.random()*5)*strength,
     t:0,life:cloud?.35+Math.random()*.18:.19+Math.random()*.28,cloud,tone:Math.random()})

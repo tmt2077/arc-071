@@ -1,3 +1,4 @@
+import clocks from './clock159.json'
 import {angle,clamp,v,forward,mix,damp} from './loader.js'
 import {capsule} from './contact.js'
 import {rootAt,rootYaw} from './rig.js'
@@ -253,6 +254,9 @@ export class Encounter{
   const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
     !foe&&a.melee?(a.name==='Heavy'?1.16:1.235):1
   a.age+=dt;a.t=nextTime(a,dt*tempo)
+  if(!foe)for(const [at,id] of clocks[a.name]?.sound??[]){
+   if(prev<at&&a.t>=at)this.fx.sound?.notify(id)
+  }
   if(!foe&&a.name==='Storm'&&prev<5.907&&a.t>=5.907)this.fx.sound?.cue(34,.84)
   if(pivot&&!foe)return
   const gap=this.gap,to=bearing(u,t),aim=a.aim&&t.hp&&gap<3650

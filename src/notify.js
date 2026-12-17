@@ -1,3 +1,6 @@
+import clocks from './clock159.json'
+const [[gradeStart,gradeEnd],[echoStart,echoEnd]]=clocks.Storm.post
+const discharge=clocks.Storm.shot.find(row=>row[2]===80009998)[0]
 import lensData from './lens158.json'
 import * as T from 'three'
 import {layers} from './glints.js'
@@ -201,14 +204,14 @@ export async function ornaments(fx,key){
    screen(eye,focus,0);screen(back,focus,2)
    // The authored grade outlives the motion segment. Keep its time advancing
    // independently, starting only after the discharge was actually reached.
-   if(name==='Storm')fx.afterStorm=t>=8.2586?c.time+11.23351-t:-1000
+   if(name==='Storm')fx.afterStorm=t>=discharge?c.time+gradeEnd-t:-1000
    if(name==='Storm'||c.time<fx.afterStorm){
-    const postTime=name==='Storm'?t:11.23351+c.time-fx.afterStorm
+    const postTime=name==='Storm'?t:gradeEnd+c.time-fx.afterStorm
     const o=e.postGrades(postTime)/4
     tone.fromArray(mem,o);echo.set(mem[o+4],mem[o+5],smooth(postTime,1.26667,2.295)*(1-smooth(postTime,9.64,11.23351)),postTime)
-    if(postTime<7.17659)echo.y=0
+    if(postTime<echoStart||postTime>=echoEnd)echo.y=0
     screen(pin('a5'),focus,0)
-    power.x=smooth(postTime,5.9,7.44)*(1-smooth(postTime,8.43,9.95))
+    power.x=smooth(postTime,gradeStart,echoStart)*(1-smooth(postTime,discharge,gradeEnd))
    }
    const sh=fx.collapse
    if(sh&&c.time>=sh.at&&c.time-sh.at<1.76){
@@ -223,8 +226,9 @@ export async function ornaments(fx,key){
     // skull and tie both pulses to their own launch, even under time warps.
     const sight=local(fx.s.camera.position).sub(eye).normalize().dot(rig.opticalAxis())
     let weight=0
-    for(const [kind,start] of a.clip.ev)if(kind==='shot'){
-     weight=Math.max(weight,smooth(t,start-.42,start-.015)*(1-smooth(t,start+.035,start+.184)))
+    for(const [i,[start,end]] of clocks[name].shot.entries()){
+     const [warm]=clocks[name].warm[i]
+     weight=Math.max(weight,smooth(t,warm,start)*(1-smooth(t,start,end)))
     }
     tone.y=-weight*smooth(sight,-.43,.14)
     power.w=Math.max(power.w,-tone.y*.30)
