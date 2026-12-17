@@ -450,8 +450,10 @@ export function lighting(s){
   // Animation has updated the joints. Other moving nodes are shared by both views.
   s.scene.updateMatrixWorld()
   s.scene.matrixWorldAutoUpdate=false
+  if(s.renderer.native)s.renderer.begin(true)
   shadow(c);closeShadow.draw(sunDir,c)
   if(s.lens)s.lens.draw(c);else s.renderer.render(s.scene,s.camera)
+  if(s.renderer.native)s.renderer.submit()
   s.scene.matrixWorldAutoUpdate=true
  }
  return {data,actor,draw,surface,relief,depth,ortho,promote:plates.promote,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}

@@ -83,10 +83,15 @@ export function etching(bank){
   t.minFilter=t.magFilter=T.LinearFilter
   t.generateMipmaps=false;t.source.dataReady=false;t.needsUpdate=true
   renderer.initTexture(t)
-  const gl=renderer.getContext(),handle=renderer.properties.get(t).__webglTexture
+  const gl=renderer.native?null:renderer.getContext()
+  const handle=renderer.native?renderer.images.get(t).tex:renderer.properties.get(t).__webglTexture
   for(let y=0;y<h;y+=192){
    await new Promise(requestAnimationFrame)
    const lines=Math.min(192,h-y)
+   if(renderer.native){
+    renderer.device.queue.writeTexture({texture:handle,origin:[0,y]},pixels,{offset:y*w*4,bytesPerRow:w*4},[w,lines])
+    continue
+   }
    renderer.state.bindTexture(gl.TEXTURE_2D,handle,gl.TEXTURE0)
    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)
    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)

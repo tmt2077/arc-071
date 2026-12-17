@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import * as zlib from 'node:zlib'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {nextContact} from './src/cadence.js'
@@ -38,7 +39,19 @@ for(const a of [...Object.values(groups).flat(),...Object.values(tiles).flatMap(
 }
 assert.equal(fs.readdirSync('docs/data').length,blocks.size)
 const home=fs.readFileSync('docs/index.html','utf8')
-assert.ok(home.includes('id="begin"')&&home.includes('webgl2'))
+for(const mark of ['id="begin"','webgl2','webgpu','createRenderPipelineAsync','beginComputePass','id="compare"','id="engine"','id="pixelCap"'])assert.ok(home.includes(mark),mark)
+const warm=read('src/warm.json')
+assert.ok(warm.layouts.length===warm.signatures.length)
+assert.ok(warm.streams.main.length>80&&warm.streams.alt.length>80)
+for(const i of [...warm.streams.main,...warm.streams.alt])assert.ok(warm.rows[i]?.length===20)
+if(zlib.zstdDecompressSync){
+ const programs=JSON.parse(zlib.zstdDecompressSync(Buffer.from(read('src/pipeline.json').z,'base64')))
+ for(const [v,f,sig] of warm.rows){
+  assert.ok(programs.sources[v].code.includes('@vertex'))
+  assert.ok(programs.sources[f].code.includes('@fragment'))
+  assert.ok(warm.layouts[sig]&&warm.layouts[sig].length<=8)
+ }
+}
 assert.ok(!home.includes('/*APP*/')&&!home.includes('window.review')&&!home.includes('/*STYLE*/'))
 assert.ok(!/#[a-zA-Z0-9_-]{43}(?:["'<>]|\s)/.test(home))
 assert.ok(fs.existsSync('docs/.nojekyll'))

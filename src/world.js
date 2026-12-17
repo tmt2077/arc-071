@@ -7,9 +7,9 @@ import {ranges} from './range.js'
 import {carpet,landscape} from './surface.js'
 import {weather,skyShader} from './weather.js'
 import {powder,heightField,stampField} from './powder.js'
-export function stage(canvas){
- const memory=storage(canvas.getContext('webgl2'))
- const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false})
+export function stage(canvas,backend=null){
+ const memory=backend?.memory||storage(canvas.getContext('webgl2'))
+ const renderer=backend||new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false})
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.026
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
  const scene=new T.Scene(),world=new T.Group(),camera=new T.PerspectiveCamera(51,1,5,640000)
@@ -38,11 +38,12 @@ export function stage(canvas){
   fragmentShader:skyShader
  }))
  dome.renderOrder=80;dome.frustumCulled=false;scene.add(dome)
- let density=1,quality=2
+ let density=1,quality=2,fixed=null,cap=false
  function resize(){
-  const w=innerWidth,h=innerHeight
+  const w=fixed?1920:innerWidth,h=fixed?1080:innerHeight
   camera.aspect=w/h;camera.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(devicePixelRatio,Math.sqrt((quality===2?8400000:2400000)/(w*h)))*density)
+  const ideal=Math.min(devicePixelRatio,Math.sqrt((quality===2?8400000:2400000)/(w*h)))*density
+  renderer.setPixelRatio(fixed?1:cap?Math.min(ideal,Math.sqrt(2073600/(w*h))):ideal)
   renderer.setSize(w,h,false)
  }
  resize();window.addEventListener('resize',resize)
@@ -58,7 +59,12 @@ export function stage(canvas){
   portrait.intensity=4300+22000*close
   dome.position.copy(camera.position);dome.material.uniforms.t.value=t;dome.userData.cloudTime?.(t)
  }
- return {memory,renderer,scene,camera,world,light,sun,tune,dome,get quality(){return quality}}
+ function compare(fit){
+  fixed=fit;canvas.style.objectFit=fixed?'contain':''
+  resize()
+ }
+ return {memory,renderer,scene,camera,world,light,sun,tune,dome,compare,
+  limited(value){cap=value;resize()},get cap(){return cap},get quality(){return quality}}
 }
 
 export async function architecture(s,status){

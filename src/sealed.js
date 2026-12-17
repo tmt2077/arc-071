@@ -8,6 +8,13 @@ async function disk(){
  if(!opening)opening=caches.open(namespace).catch(()=>null)
  return opening
 }
+export async function cachedSources(){
+  try{
+   const store=await disk()
+   if(store)return new Set((await store.keys()).map(req=>req.url))
+  }catch{}
+  return new Set()
+}
 export async function retireOld(valid){
  try{
   const store=await disk()
@@ -20,7 +27,7 @@ export async function retireOld(valid){
   }
  }catch{}
 }
-export async function obtain(asset,key,source,inline,progress=null){
+export async function obtain(asset,key,source,inline,progress=null,cacheOnly=false){
  const [id,n]=asset
  const unpack=bytes=>crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12),additionalData:new TextEncoder().encode(id)},key,bytes.subarray(12))
  if(inline!=null){
@@ -44,6 +51,7 @@ export async function obtain(asset,key,source,inline,progress=null){
    }
   }catch{}
  }
+ if(cacheOnly)throw Error('Missing cached revision')
  let last
  for(let attempt=0;attempt<3;attempt++){
   try{
@@ -66,6 +74,11 @@ export async function obtain(asset,key,source,inline,progress=null){
     bytes=new Uint8Array(await res.arrayBuffer())
     if(bytes.length!==n)throw Error('length')
    }
+   // A CDN may briefly serve another release under a reused path.
+   // Reject a stale but otherwise authentic record before caching it.
+   const signature=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+   const digest=Array.from(signature.slice(0,6),n=>n.toString(16).padStart(2,'0')).join('')
+   if(!digest.startsWith(asset[2]))throw Error('revision mismatch')
    const plain=await unpack(bytes)
    if(store){
     const entry=new Response(bytes,{headers:{'Content-Type':'application/octet-stream','Content-Length':String(n)}})

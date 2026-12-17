@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {temporal} from './resolve.js'
+import {indirectLight} from './gpu-indirect.js'
 
 export function optics(s){
  const r=s.renderer
@@ -10,7 +11,7 @@ export function optics(s){
   depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType),samples:4,
   generateMipmaps:false,stencilBuffer:false
  })
- const size=new T.Vector2(),film=temporal(s)
+ const size=new T.Vector2(),film=temporal(s),nearLight=r.native?indirectLight(s):null
  const graded=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGBAFormat,depthBuffer:false,stencilBuffer:false})
  // Track a robust log average of the ungraded floating-point render. The camera
  // state stays on the GPU. One small mip chain integrates the 2,304 probes.
@@ -79,9 +80,18 @@ export function optics(s){
   lens.material=mat
   mat.uniforms.exposureStats.value=buffers[current].texture
  }
- function inspect(){
+ async function inspect(){
   const samples=new Uint16Array(16*16*4),values=[0,0,0,0]
-  r.readRenderTargetPixels(buffers[current],0,0,16,16,samples)
+  if(r.native){
+   const d=r.device,commands=d.createCommandEncoder(),texture=r.images.frame(buffers[current]).target.tex
+   const out=d.createBuffer({size:4096,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ})
+   commands.copyTextureToBuffer({texture},{buffer:out,bytesPerRow:256},[16,16])
+   d.queue.submit([commands.finish()])
+   await out.mapAsync(GPUMapMode.READ)
+   const raw=new Uint16Array(out.getMappedRange())
+   for(let y=0;y<16;y++)samples.set(raw.subarray(128*y,128*y+64),64*y)
+   out.unmap();out.destroy()
+  }else r.readRenderTargetPixels(buffers[current],0,0,16,16,samples)
   for(let i=0;i<samples.length;i++)values[i%4]+=T.DataUtils.fromHalfFloat(samples[i])/256
   return values
  }
@@ -388,7 +398,7 @@ export function optics(s){
  const lens=new T.Mesh(new T.PlaneGeometry(2,2),mat)
  lens.frustumCulled=false;scene.add(lens)
  function draw(c){
-  if(s.quality===0){r.render(s.scene,s.camera);s.info={...r.info.render};return}
+  if(s.quality===0&&!r.native){r.render(s.scene,s.camera);s.info={...r.info.render};return}
   r.getDrawingBufferSize(size)
   if(size.x!==target.width||size.y!==target.height){
    target.samples=size.x*size.y>3800000?2:4
@@ -404,6 +414,7 @@ export function optics(s){
   mat.uniforms.portrait.value=s.eye||0;mat.uniforms.subject.value=s.distance||415
   const accumulate=film.begin(c,size)
   r.setRenderTarget(target);r.render(s.scene,s.camera)
+  const radiance=nearLight?.filter(target,accumulate)||target.texture
   if(accumulate)film.restore()
   s.info={...r.info.render}
   if(!(__TEST__&&window.review?.holdExposure))measure()
@@ -423,7 +434,7 @@ export function optics(s){
   }
   const layers=accumulate||s.eye>.01
   mat.uniforms.passId.value=layers?1:0
-  mat.uniforms.radiance.value=target.texture
+  mat.uniforms.radiance.value=radiance
   if(layers){
    if(size.x!==graded.width||size.y!==graded.height)graded.setSize(size.x,size.y)
    r.setRenderTarget(graded);r.render(scene,camera)
@@ -439,5 +450,5 @@ export function optics(s){
   }
   r.setRenderTarget(null);r.render(scene,camera)
  }
- return {draw,inspect,get samples(){return target.samples}}
+ return {draw,inspect:__TEST__?inspect:null,get samples(){return target.samples}}
 }

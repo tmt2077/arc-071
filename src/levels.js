@@ -207,8 +207,9 @@ export function stream(s,key){
   }
   return closest
  }
- const gl=s.renderer.getContext(),uploadVAO=gl.createVertexArray()
- const ranges={supported:!!gl.getExtension('WEBGL_multi_draw')?.multiDrawElementsInstancedWEBGL,enabled:true}
+ const gpu=s.renderer.native?s.renderer.streams:null
+ const gl=gpu?null:s.renderer.getContext(),uploadVAO=gl?.createVertexArray()
+ const ranges={supported:!!gl?.getExtension('WEBGL_multi_draw')?.multiDrawElementsInstancedWEBGL,enabled:true}
  // Range submission also applies to the low-memory resident shells. Their
  // vertex positions are unpacked float3 and keep the original material boundaries.
  const groupedBounds=new Map()
@@ -222,9 +223,9 @@ export function stream(s,key){
  let uploading=null
  function beginTransfer(job,p){
   const slots=[
-   ['surfaceKey',p.key4,4,gl.UNSIGNED_SHORT],['uv',p.uv,2,gl.UNSIGNED_SHORT],job.unique?['localLight',p.ref,4,gl.UNSIGNED_BYTE]:['referencePoint',p.ref,1,gl.FLOAT],
-   ['index',p.ix,1,p.ix.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT]]
-  p.clones.forEach((data,i)=>slots.push(['localLight'+i,data,4,gl.UNSIGNED_BYTE]))
+   ['surfaceKey',p.key4,4,5123],['uv',p.uv,2,5123],job.unique?['localLight',p.ref,4,5121]:['referencePoint',p.ref,1,5126],
+   ['index',p.ix,1,p.ix.BYTES_PER_ELEMENT===4?5125:5123]]
+  p.clones.forEach((data,i)=>slots.push(['localLight'+i,data,4,5121]))
   const g=new T.BufferGeometry()
   const helper=__TEST__&&p.pos?new T.BufferGeometry():null
   if(helper)helper.setAttribute('position',new T.BufferAttribute(p.pos,3))
@@ -239,13 +240,17 @@ export function stream(s,key){
   while(allowance>0&&current.index<slots.length){
    const [name,data,itemSize,type]=slots[current.index],index=name==='index'
    if(!current.buffer){
-    const b=gl.createBuffer(),target=index?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER
-    // Element bindings are VAO state. Reserve them on a private VAO, preserving Three's last binding.
-    const previous=index?s.memory.vao:null
-    if(index)gl.bindVertexArray(uploadVAO)
-    gl.bindBuffer(target,b);gl.bufferData(target,data.byteLength,gl.STATIC_DRAW)
-    gl.bindBuffer(target,null)
-    if(index)gl.bindVertexArray(previous)
+    let b
+    if(gpu)b=gpu.allocate(data.byteLength,index)
+    else{
+     b=gl.createBuffer()
+     const target=index?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER
+     const previous=index?s.memory.vao:null
+     if(index)gl.bindVertexArray(uploadVAO)
+     gl.bindBuffer(target,b);gl.bufferData(target,data.byteLength,gl.STATIC_DRAW)
+     gl.bindBuffer(target,null)
+     if(index)gl.bindVertexArray(previous)
+    }
     current.buffer=b;job.buffers.push(b);job.uploaded+=data.byteLength;gpuBytes+=data.byteLength
     const attr=new T.GLBufferAttribute(b,type,itemSize,data.BYTES_PER_ELEMENT,data.length/itemSize,name==='normal'||name.startsWith('localLight'))
     const extra=name.startsWith('localLight')&&name.length>10
@@ -260,13 +265,16 @@ export function stream(s,key){
    const width=data.BYTES_PER_ELEMENT
    const n=Math.min(Math.floor(allowance/width),data.length-current.offset)
    if(!n)break
-   gl.bindBuffer(gl.COPY_WRITE_BUFFER,current.buffer)
-   gl.bufferSubData(gl.COPY_WRITE_BUFFER,current.offset*width,data,current.offset,n)
+   if(gpu)gpu.transfer(current.buffer,current.offset*width,data,current.offset,n)
+   else{
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER,current.buffer)
+    gl.bufferSubData(gl.COPY_WRITE_BUFFER,current.offset*width,data,current.offset,n)
+   }
    current.offset+=n;allowance-=n*width
    if(current.offset===data.length){current.buffer=null;current.index++;current.offset=0}
    if(!warming&&performance.now()-start>1.25)break
   }
-  gl.bindBuffer(gl.COPY_WRITE_BUFFER,null)
+  if(!gpu)gl.bindBuffer(gl.COPY_WRITE_BUFFER,null)
   if(current.index!==slots.length)return
   uploading=null
   releaseTicket(job);update=true
@@ -402,17 +410,17 @@ export function stream(s,key){
   for(const set of job.targets){
    const o=set.tiers[job.tier]
    if(!o)continue
-   s.world.remove(o);o.dispose?.();o.geometry.dispose()
+   gpu?.forget(o);s.world.remove(o);o.dispose?.();o.geometry.dispose()
    set.tiers[job.tier]=null
   }
   // Some buffers were uploaded, then culled before Three ever saw them.
   // Shared buffers are only deleted once, after all placements are detached.
-  for(const b of job.buffers)if(mem.has(b))gl.deleteBuffer(b)
+  for(const b of job.buffers)if(mem.has(b))gpu?mem.release(b):gl.deleteBuffer(b)
   job.buffers.length=0
   job.retryAt=clock+.52
  }
  function discard(job){
-  for(const b of job.buffers)if(mem.has(b))gl.deleteBuffer(b)
+  for(const b of job.buffers)if(mem.has(b))gpu?mem.release(b):gl.deleteBuffer(b)
   job.buffers.length=0;gpuBytes-=job.uploaded;job.uploaded=0
   releaseTicket(job);job.attempts=0;job.retryAt=clock+.28;ledger.cancelled++
  }

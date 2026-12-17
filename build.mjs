@@ -22,6 +22,24 @@ const blockDraw={name:'block-submission',setup(builder){
    'let glVertexShader, glFragmentShader;\n'+
    'if(hot){program=hot.program;glVertexShader=hot.vert;glFragmentShader=hot.frag}else{program=gl.createProgram();\n'+
    fresh+'\n}\n'+code.slice(end+linkLine.length)).replace(createLine,'let program;')
+  // Reflect a completed, successfully linked program during network idle time.
+  // Unprepared, failed and mismatched entries follow the original code path.
+  const sync=[
+   ['this.getContext = function () {',`this.reflectReady = function ( entry ) {
+     if (!_gl.getProgramParameter(entry.program, _gl.LINK_STATUS)) return false;
+     entry.uniforms = new WebGLUniforms(_gl, entry.program);
+     entry.locations = fetchAttributeLocations(_gl, entry.program);
+     return true;
+   };
+   this.getContext = function () {`],
+   ['if ( renderer.debug.checkShaderErrors ) {','if ( renderer.debug.checkShaderErrors && !hot?.locations ) {'],
+   ['cachedUniforms = new WebGLUniforms( gl, program );','cachedUniforms = hot?.uniforms ?? new WebGLUniforms( gl, program );'],
+   ['cachedAttributes = fetchAttributeLocations( gl, program );','cachedAttributes = hot?.locations ?? fetchAttributeLocations( gl, program );']
+  ]
+  for(const [line,replacement] of sync){
+   if(code.split(line).length!==2)throw Error('Unsupported shader reflection API')
+   code=code.replace(line,replacement)
+  }
   const anchor=/if \( object\.isBatchedMesh \) \{\s*if \( ! extensions\.get\( 'WEBGL_multi_draw' \) \) \{/
   if(!anchor.test(code))throw Error('Unsupported renderer build')
   code=code.replace(anchor,match=>`const table=object.userData.blockDraw;

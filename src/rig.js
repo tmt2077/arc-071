@@ -150,7 +150,7 @@ export class Rig {
  }
 }
 export async function actors(world){
- const b=all.get('c'),bank=all.get('qf')||all.get('t')
+ const b=all.get('c'),bank=all.get('qf')||all.get('at')
  const library=surfaces(bank,all)
  const mats=await Promise.all(bank.data.t.map(async(refs,i)=>{
   const [map,normalMap=null,packed]=await library.layer(i<13?i:null,refs)

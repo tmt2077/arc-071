@@ -9,6 +9,7 @@
 </head>
 <body>
 <canvas id="stage"></canvas>
+<div id="loadArt" aria-hidden="true" hidden><img id="still" alt=""><small id="stillTag" hidden>实机预览</small></div>
 <div id="lens"></div><div id="hurt"></div>
 <section id="cover">
  <div class="folio"><span>ARC</span> <i></i> 071</div>
@@ -16,16 +17,16 @@
   <div class="tag"><span></span> 北 境　·　冬</div>
   <h1>雪阙<em>试<br>境</em></h1>
   <p class="lede">风雪压檐，殿前问道。</p>
-  <div id="loading"><div><span id="status">载入场景</span><output id="ratio">0%</output></div><div class="track"><b id="progress"></b></div></div>
+  <div id="loading"><div><span id="status">载入场景</span><output id="ratio">0%</output></div><div class="track"><b id="progress"></b></div><small id="transferNote">首批资源到齐即可入殿</small></div>
   <form id="access" hidden><label id="reason" for="key">请使用完整审阅链接，或输入访问码。</label><div><input id="key" autocomplete="off" type="password" placeholder="访问码" required><button>进入</button></div></form>
   <div id="choose" hidden>
    <button id="begin" class="primary">入　殿<span>↵</span></button>
-   <button id="study">近观角色</button>
+   <button id="study">近观角色</button><button id="compare">性能对照</button>
   </div>
   <span id="detailStatus" hidden></span>
   <p id="error" hidden></p><button id="reload" hidden>重新载入</button>
  </div>
- <footer>实时渲染　/　键鼠操作<span>建议横屏 · 开启硬件加速</span></footer>
+ <footer><div id="engineLabel">实时渲染　/　键鼠操作</div><button type="button" id="engine" hidden></button></footer>
 </section>
 <section id="hud" hidden>
  <span id="detailPlay" hidden></span>
@@ -46,6 +47,26 @@
  <div id="result" hidden><h2></h2><p></p></div>
  <div id="inspect" hidden>角色近观　·　滚轮调整距离　　V 返回　　U 隐藏界面</div>
 </section>
+<section id="benchmark" hidden aria-label="性能对照">
+ <div id="gauge">
+  <div class="tag"><span></span>正殿　/　性能对照</div>
+  <h2 id="trialLabel"></h2>
+  <p id="trialSystem"></p>
+  <div id="trialProgress"><div class="track"><b></b></div><p></p></div>
+  <div id="trialSummary" hidden>
+   <table><thead><tr><th>尺寸</th><th>平均帧率</th><th>慢帧 P95</th><th>GPU</th></tr></thead><tbody id="trialRows"></tbody></table>
+   <p id="trialNotes"></p>
+  </div>
+  <div id="trialActions"><button id="trialBack" type="button">返回</button><button id="trialEngine" type="button" hidden></button><button type="button" id="trialCopy" hidden>复制结果</button><button type="button" id="trialPlay" class="primary" hidden>入　殿</button></div>
+ </div>
+</section>
+<aside id="frameStats" hidden>
+ <div class="readout"><b id="metricRate"></b><span id="metricBackend"></span></div>
+ <div id="metricAdapter"></div><div id="metricSize"></div>
+ <canvas id="graph" aria-label="最近六秒的帧时间" width="480" height="56"></canvas>
+ <div id="metricTime"></div><div id="metricDetail"></div>
+ <div id="metricGuide"></div>
+</aside>
 <section id="menu" hidden>
  <div class="panel">
   <div class="tag"><span></span> 雪 阙　/　071</div>
@@ -62,10 +83,11 @@
     <p>万剑　·　剑雨 <kbd>3</kbd></p><p>追光　·　连射 <kbd>4</kbd></p>
     <p>近观 · 隐藏界面 <kbd>V / U</kbd></p>
     <p>回正视角 · 全景 <kbd>退格 / Home</kbd></p>
-    <p>重试 · 帧率 · 静音 <kbd>R / I / M</kbd></p>
+    <p>重试 · 性能 · 静音 <kbd>R / I / M</kbd></p>
    </div>
   </div>
   <p class="tip">长按左键连击。法力随时间恢复，远离对手可留出施法空间。胜后可沿中央石阶登殿。</p>
+  <div id="displayOptions"><span id="engineInfo"></span><button id="lighting" type="button" hidden></button><button id="pixelCap" type="button"></button></div>
   <div class="actions"><button class="primary" id="resume">继续</button><button id="restart">重新挑战</button><button id="quality">画质 · 标准</button><button id="sound">声音 · 开</button><button id="fullscreen">全屏</button></div>
  </div>
 </section>

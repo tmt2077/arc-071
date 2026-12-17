@@ -3,6 +3,7 @@ import * as T from 'three'
 // Native, prefiltered BC1/3 colour, BC5 tangent space and linear surface masks.
 // Reuse a shared mask if two sections reference the same supplied texture.
 export function rawSupport(renderer){
+ if(renderer.native)return renderer.bc
  const gpu=renderer.getContext()
  if(__TEST__&&window.compatibleTextures)return false
  return renderer.capabilities.maxTextureSize>=4096&&
@@ -14,7 +15,7 @@ export function rawSupport(renderer){
 export function surfaces(bank,collections){
  const initial=collections.get('aq'),active=!!initial,pool=new Map()
  const stats={count:0,bytes:0,active}
- const applied=new Set()
+ const applied=new Set(),compat=new Map()
  function chain(bytes,codec,side,stop=0){
   const levels=[]
   let begin=0
@@ -43,7 +44,26 @@ export function surfaces(bank,collections){
   pool.set(key,t);stats.count=pool.size
   return t
  }
+ async function compatible(b,renderer){
+  // Keep the exact same texture bindings on GPUs without block compression.
+  for(const id of [1,5,0,2,3,4,6,7,8,9,10,11,12,13,14,15]){
+   const row=id<13?b.data.t[id]:b.data.wm[id-13]
+   const group=compat.get(id)
+   if(!group||row.length!==group.length)throw Error('兼容贴图数量不符。')
+   for(let i=0;i<row.length;i++){
+    const t=group[i],ref=row[i],tag=id+'/'+i
+    if(!t||!ref||applied.has(tag))continue
+    const image=await b.image(ref)
+    await new Promise(requestAnimationFrame)
+    t.dispose();t.image.close?.();t.image=image;t.needsUpdate=true
+    renderer.initTexture(t)
+    applied.add(tag)
+   }
+  }
+  b.buf.transfer?.(0)
+ }
  async function promote(id,b,renderer){
+  if(id==='t')return compatible(b,renderer)
   // These are the omitted upper mip levels. Keep the original object shared by
   // skin, gear and effect uniforms, replacing its entire GPU allocation at once.
   for(const [i,[size,codec,ref,sum]] of b.data.t.entries()){
@@ -60,13 +80,16 @@ export function surfaces(bank,collections){
    }
    await new Promise(requestAnimationFrame)
    if(source.byteLength){
-    t.dispose();t.image={width:size,height:size};t.mipmaps=levels
-    t.needsUpdate=true;renderer.initTexture(t)
+    if(renderer.native)await renderer.images.promote(t,size,levels)
+    else{
+     t.dispose();t.image={width:size,height:size};t.mipmaps=levels
+     t.needsUpdate=true;renderer.initTexture(t)
+    }
     stats.bytes+=source.byteLength
    }
    applied.add(key)
   }
-  // WebGL has copied the mip ranges. A lost graphics context reloads from
+  // The device has copied the mip ranges. A lost graphics context reloads from
   // authenticated storage. The shared resident tail is retained until last.
   b.buf.transfer?.(0)
   if(applied.size===pool.size)initial.buf.transfer?.(0)
@@ -74,7 +97,9 @@ export function surfaces(bank,collections){
  return {
   async layer(id,refs){
    if(active&&id!==null)return refs.map((_,k)=>direct('q'+id,k))
-   return Promise.all(refs.map((ref,k)=>bank.tex(ref,k===0)))
+   const textures=await Promise.all(refs.map((ref,k)=>bank.tex(ref,k===0)))
+   if(id!==null)compat.set(id,textures)
+   return textures
   },
   promote,
   summary(){return stats}

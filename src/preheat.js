@@ -5,7 +5,7 @@ import {expand} from './expand.js'
 import catalog from './programs.json'
 export function startPrograms(renderer){
  const gl=renderer.getContext(),compiled=new Map(),indices=new Map()
- const stats={issued:0,matches:0,misses:0,finished:0}
+ const stats={issued:0,matches:0,misses:0,reflected:0,finished:0}
  const extension=gl.getExtension('KHR_parallel_shader_compile')
  let released=false
  function discard(item){
@@ -34,7 +34,7 @@ export function startPrograms(renderer){
   for(let i=0;i<glsl.length;i++)indices.set(glsl[i],i)
   renderer.takePrepared=(vs,fs,attr)=>{
    const row=compiled.get(key(indices.get(vs),indices.get(fs),attr))?.pop()
-   if(row)stats.matches++;else stats.misses++
+   if(row){row.claimed=true;stats.matches++}else stats.misses++
    return row
   }
   let next=performance.now()+7,count=0
@@ -59,7 +59,24 @@ export function startPrograms(renderer){
     count=0;next=performance.now()+7
    }
   }
-  if(!released)gl.flush()
+  if(released)return
+  gl.flush()
+  // Query names and locations in short slices, in parallel with the downloads.
+  const pending=Array.from(compiled.values()).flat()
+  let done=0
+  while(!released&&done<pending.length&&!gl.isContextLost()){
+   const deadline=performance.now()+3
+   let advance=false
+   while(!released&&done<pending.length){
+    const e=pending[done]
+    if(e.claimed){done++;continue}
+    if(!gl.getProgramParameter(e.program,extension.COMPLETION_STATUS_KHR))break
+    if(renderer.reflectReady(e))stats.reflected++
+    done++;advance=true
+    if(performance.now()>deadline)break
+   }
+   if(done<pending.length)await new Promise(r=>setTimeout(r,advance?6:33))
+  }
  }
  // Keep the original synchronous path on drivers lacking parallel completion.
  if(extension)schedule().catch(()=>finish())

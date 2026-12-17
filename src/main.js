@@ -1,9 +1,12 @@
 import * as T from 'three'
 import {$,all,load,clamp,v,view,forward,mix,damp,smooth,angle,rad} from './loader.js'
+import {observePrograms} from './survey.js'
 import {startPrograms} from './preheat.js'
 import {summits} from './summits.js'
 import {ambience} from './weather.js'
 import {rawSupport} from './palette.js'
+import {diagnostics} from './bench.js'
+import {connectGPU} from './gpu.js'
 import {stage,architecture,terrain} from './world.js'
 import {optics} from './lens.js'
 import {stream} from './levels.js'
@@ -43,7 +46,7 @@ function capture(){
  if(!cursor()&&canvas.requestPointerLock)try{canvas.requestPointerLock()?.catch(()=>{})}catch{}
 }
 function enter(close=false){
- if(!ready)return
+ if(!ready||s.meter?.open)return
  $('cover').hidden=true;running=true;input.portrait=close;c.intro=!close
  audio.start();capture();last=performance.now()
 }
@@ -67,13 +70,19 @@ function resetAtBoundary(){
 $('begin').onclick=()=>enter();$('study').onclick=()=>enter(true)
 $('fullscreen').onclick=fullscreen;$('resume').onclick=()=>pause(false);$('restart').onclick=()=>{retry();pause(false)}
 $('quality').onclick=()=>{s.tune((s.quality+1)%3);qualityLabel()}
-function qualityLabel(){$('quality').textContent='画质 · '+['流畅','标准','精细'][s.quality]}
+function qualityLabel(){
+ $('quality').textContent='画质 · '+['流畅','标准','精细'][s.quality]
+ $('lighting').disabled=s.quality<2
+ $('lighting').textContent='光照 · '+(s.quality===2&&s.enhanced?'增强':'基础')
+ $('pixelCap').textContent='分辨率 · '+(s.cap?'上限 1080p':'自动')
+}
 $('sound').onclick=()=>{audio.mute=!audio.mute;audio.pause(paused);$('sound').textContent='声音 · '+(audio.mute?'关':'开')}
 $('reload').onclick=()=>location.reload()
 const actions={Digit1:'Eye',Digit2:'Fly',Digit3:'Storm',Digit4:'Ray',Numpad1:'Eye',Numpad2:'Fly',Numpad3:'Storm',Numpad4:'Ray',KeyJ:'Light',KeyK:'Heavy',Space:'Dodge',KeyQ:'Block',KeyF:'Heal'}
 addEventListener('keydown',e=>{
  if(!ready||e.metaKey||e.altKey)return
  let k=e.code
+ if(s.meter?.open){if(k==='Escape')s.meter.close();return}
  if(!running){if(k==='Enter'&&e.target===document.body)enter();return}
  if(e.ctrlKey&&k!=='ControlLeft'&&!['KeyW','KeyS','KeyA','KeyD'].includes(k))return
  if(['Backspace','Tab','Space','Home','F1'].includes(k))e.preventDefault()
@@ -273,9 +282,13 @@ function hud(dt){
   caption(el,String(q.count));el.style.opacity=clamp((.8-q.age)*4);el.style.color=q.foe?'#ffedb8':'#ff8664';point(el,q.p)
  })
 }
-async function frame(now){
+function frame(now){
+ if(stopped)return
+ stepFrame(now).catch(error=>{if(attempting)recover(error);else fail(error)})
+}
+async function stepFrame(now){
  const elapsed=(now-last)/1000;last=now
- if(paused){if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
+ if(paused){if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
  const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
  const dt=auditStep||clamp(elapsed,.0001,.1)
@@ -304,6 +317,7 @@ async function frame(now){
  s.illumination.draw(c)
  if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
  if(__TEST__&&running)window.review?.inspectFrame?.()
+ s.meter?.update(elapsed*1000,running&&info&&!clean)
  frames++;timer+=elapsed
  if(timer>=1){
   fps=Math.round(frames/timer);frames=timer=0
@@ -353,16 +367,17 @@ function progress(f,s){
  caption($('status'),s);caption($('ratio'),Math.floor(100*n)+'%');$('progress').style.width=(100*n).toFixed(2)+'%'
 }
 function fail(error){
+ stopped=true;$('engine').hidden=true;$('menu').hidden=true;$('benchmark').hidden=true
  paused=true;$('cover').hidden=false
  $('loading').hidden=true;$('choose').hidden=true;$('error').hidden=false;$('reload').hidden=false
  $('error').textContent=error.message||String(error)
  console.error(error)
 }
 function details(d){
- const percent=Math.floor(100*(.93*d.received/d.late+.07*d.applied/d.count))
+ const percent=Math.floor(100*(.86*d.received/d.late+.06*d.applied/d.count+.08*d.layers))
  const failed=d.failed.length>0
  const text=failed?'部分高清资源未载入，重新打开可续载':d.ready?'高清细节已就绪':'高清细节　'+Math.min(99,percent)+'%'
- caption($('detailStatus'),text)
+ caption($('detailStatus'),d.ready||failed?text:'可直接入殿　·　'+text)
  caption($('detailPlay'),text)
  $('detailStatus').hidden=false
  $('detailPlay').hidden=false
@@ -372,20 +387,69 @@ function details(d){
  }else if(failed)document.documentElement.dataset.detail='partial'
  else document.documentElement.dataset.detail='loading'
 }
+const route=new URL(location.href).searchParams.get('renderer')
+let attempting=false,stopped=false
+function engineControls(backend){
+ const api=backend?'WebGPU':'WebGL 2'
+ const canChange=!!navigator.gpu&&(backend||route==='webgl2')
+ const label=backend?'WebGL 2':'WebGPU'
+ $('engineLabel').textContent=api+'　/　键鼠操作'
+ $('engineInfo').textContent=api
+ const reopen=()=>{
+  const next=new URL(location.href)
+  next.searchParams.set('renderer',backend?'webgl2':'webgpu')
+  if(s.meter?.open)next.searchParams.set('bench','1')
+  location.replace(next)
+ }
+ for(const el of [$('engine'),$('trialEngine')]){
+  el.textContent='切换至 '+label
+  el.title='重新加载并使用 '+label
+  el.onclick=reopen;el.hidden=!canChange
+ }
+ $('lighting').hidden=!backend
+ $('lighting').onclick=()=>{s.enhanced=!s.enhanced;qualityLabel()}
+ $('pixelCap').onclick=()=>{s.limited(!s.cap);qualityLabel()}
+}
+function recover(error){
+ if(__TEST__&&window.requireGPU){console.warn('backend',error?.stack||String(error));fail(error);return}
+ if(attempting){
+  stopped=true;attempting=false
+  const next=new URL(location.href);next.searchParams.set('renderer','webgl2')
+  location.replace(next)
+ }
+}
 async function boot(token){
+ let inDelivery=false
  try{
-  $('loading').hidden=false;$('access').hidden=true
-  if(!canvas.getContext('webgl2',{antialias:false,powerPreference:'high-performance'}))throw Error('请在支持 WebGL 2 的桌面浏览器开启硬件加速。')
-  s=stage(canvas)
+  $('loading').hidden=false;$('access').hidden=true;$('loadArt').hidden=false
+  let backend=null
+  if(route!=='webgl2'||(__TEST__&&window.requireGPU)){
+   attempting=true
+   try{backend=await connectGPU(canvas,recover)}
+   catch(error){if(__TEST__&&window.requireGPU||canvas.hasAttribute('data-gpu-acquired'))throw error}
+   if(!backend){
+    if(__TEST__&&window.requireGPU)throw Error('WebGPU 设备不可用。')
+    attempting=false
+   }
+  }
+  if(!backend&&!canvas.getContext('webgl2',{antialias:false,powerPreference:'high-performance'}))throw Error('请在支持硬件加速的桌面浏览器打开。')
+  s=stage(canvas,backend)
+  s.enhanced=new URL(location.href).searchParams.get('light')!=='base'
+  document.documentElement.dataset.renderer=backend?'webgpu':'webgl2'
   s.renderer.debug.onShaderError=(gl,program,vert,frag)=>{
    console.error(gl.getProgramInfoLog(program),gl.getShaderInfoLog(vert),gl.getShaderInfoLog(frag))
    const error=Error('图形驱动没有编译通过。请更新桌面浏览器和显卡驱动并重载。')
    if(ready)fail(error)
    throw error
   }
-  const linked=startPrograms(s.renderer)
-  const delivery=await load(token,progress,rawSupport(s.renderer))
+  if(__TEST__&&window.mapPrograms)observePrograms(s.renderer)
+  const linked=backend?{finish(){},get stats(){return backend.stats}}:startPrograms(s.renderer)
+  const formats=rawSupport(s.renderer)
+  inDelivery=true
+  const delivery=await load(token,progress,formats)
+  inDelivery=false
   const {key}=delivery;s.delivery=delivery.stats
+  if(backend&&!await backend.loaded)throw Error('WebGPU 初始化失败')
   loadPlates()
   const uiReady=prepareOverlay()
   s.illumination=lighting(s);s.lens=optics(s)
@@ -453,11 +517,14 @@ async function boot(token){
   linked.finish()
   if(__TEST__)s.preheat=linked.stats
   s.sheets?.settle()
-  qualityLabel();audio.prepare(all.get('k'));all.clear()
+  engineControls(backend);qualityLabel();audio.prepare(all.get('k'));all.clear()
   resetAtBoundary();timer=0;frames=0;progress(1,'准备就绪')
   if(__TEST__)window.review={T,c,s,fx,input,ground,begin:enter,frameRate:()=>fps,readyMs:performance.now()}
+  s.meter=diagnostics(s,enter)
   ready=true;last=performance.now()
+  $('loadArt').hidden=true;$('still').removeAttribute('src')
   $('loading').hidden=true;$('choose').hidden=false
+  if(new URL(location.href).searchParams.get('bench')==='1')s.meter.startBench()
   requestAnimationFrame(frame)
   details(delivery.stats)
   delivery.refine(s,a,details).catch(error=>{
@@ -466,7 +533,7 @@ async function boot(token){
    delivery.stats.finish=performance.now()
    details(delivery.stats)
   })
- }catch(error){fail(error)}
+ }catch(error){if(stopped)return;if(attempting&&!inDelivery)recover(error);else fail(error)}
 }
 const token=window.__pass||location.hash.slice(1)
 if(token)boot(token)

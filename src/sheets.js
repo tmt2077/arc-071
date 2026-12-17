@@ -72,7 +72,7 @@ export function sheets(s){
   if(hot){s.renderer.initTexture(t);close(page)}
  }
  function close(page){
-  const h=s.renderer.properties.get(page.t).__webglTexture
+  const h=s.renderer.native?s.renderer.images.bindings.get(page.t)?.tex:s.renderer.properties.get(page.t).__webglTexture
   if(h&&s.memory.has(h)&&page.t.image?.close){
    const {width,height}=page.t.image
    page.t.image.close()

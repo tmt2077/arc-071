@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {obtain,retireOld} from './sealed.js'
+import earlier from './earlier.json'
+import {obtain,retireOld,cachedSources} from './sealed.js'
 import levels from './levels.json'
 import {rebuild} from './transfer.js'
 import catalogue from './records.json'
@@ -56,8 +57,9 @@ function inflater(){
  worker.onmessage=({data})=>{
   const pair=requests.get(data.id)
   if(!pair)return
+  if(data.pos){pair.observe?.(data.pos,data.origin);return}
   requests.delete(data.id)
-  if(data.err)pair.reject(Error(data.err))
+  if(data.err)pair.reject(Object.assign(Error(data.err),{name:data.type||'Error'}))
   else pair.resolve(data.block)
  }
  worker.onerror=()=>{
@@ -66,6 +68,14 @@ function inflater(){
   requests.clear()
  }
  return {
+  async read(asset,key,source,observe,only=false){
+   if(failure)throw failure
+   const id=++serial
+   return await new Promise((resolve,reject)=>{
+    requests.set(id,{resolve,reject,observe})
+    worker.postMessage({id,asset,key,source,only})
+   })
+  },
   async unpack(parts){
    if(failure)throw failure
    const id=++serial
@@ -80,33 +90,54 @@ function inflater(){
   close(){worker.terminate()}
  }
 }
-const late=id=>id==='bo'||/^[bq]\d+$/.test(id)
+const late=id=>id==='bo'||id==='t'||/^[bq]\d+$/.test(id)
 const address=([id,n,v])=>new URL('data/'+id+'.bin?v='+v,document.baseURI).href
 const sizeOf=list=>list.reduce((sum,item)=>sum+item[1],0)
 const tick=()=>new Promise(requestAnimationFrame)
-function prune(){
+function prune(retain){
  if(window.__archive)return
- const live=new Set(Object.values(catalogue).flat().map(address))
+ const live=new Set([...Object.values(catalogue).flat().map(address),...retain])
  for(const entry of Object.values(levels)){
   for(const part of [entry[1],entry[2]])if(part)live.add(address(part))
  }
  retireOld(live)
 }
+async function preview(key){
+ // A still from the browser renderer, labeled only during the loading screen.
+ // It is not a gameplay frame and can fail without blocking entry.
+ const asset=catalogue.cv?.[0]
+ if(!asset)return
+ const [id]=asset
+ let src
+ try{
+  const plain=await obtain(asset,key,address(asset),window.__archive?.[id])
+  if(window.__archive)delete window.__archive[id]
+  if($('loadArt').hidden)return
+  src=URL.createObjectURL(new Blob([plain],{type:'image/jpeg'}))
+  const img=$('still')
+  img.src=src
+  await img.decode()
+  if(!$('loadArt').hidden){img.style.opacity='1';$('stillTag').hidden=false}
+ }catch{}finally{if(src)URL.revokeObjectURL(src)}
+}
 export async function load(token,status,raw){
- const groups=Object.fromEntries(Object.entries(catalogue).filter(([id])=>raw?id!=='t':!id.startsWith('q')&&id!=='aq'))
- if(window.__archive)for(const [id,series] of Object.entries(catalogue))if(!(id in groups))for(const [key] of series)delete window.__archive[key]
+ const groups=Object.fromEntries(Object.entries(catalogue).filter(([id])=>raw?id!=='t'&&id!=='at':!id.startsWith('q')&&id!=='aq'))
+ delete groups.cv
+ if(window.__archive)for(const [id,series] of Object.entries(catalogue))if(id!=='cv'&&!(id in groups))for(const [key] of series)delete window.__archive[key]
  if(!crypto.subtle)throw Error('请使用安全的 HTTPS 页面或离线包')
  if(!/^[\w-]{43}$/.test(token))throw Error('请打开完整的审阅链接')
  const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0)),'AES-GCM',false,['decrypt'])
+ preview(key)
  const first=Object.keys(groups).filter(k=>!late(k))
- const priority=['q1','q5','b0','b1','q0','q2','b2','bo','b3','q3','q4','q6','q7','q8','q9','q10','q11','q12']
+ const priority=['t','q1','q5','b0','b1','q0','q2','b2','bo','b3','q3','q4','q6','q7','q8','q9','q10','q11','q12']
  const order=k=>priority.includes(k)?priority.indexOf(k):k[0]==='b'?20+(+k.slice(1)):50+(+k.slice(1))
  const more=Object.keys(groups).filter(late).sort((a,b)=>order(a)-order(b))
  const arr=first.flatMap(id=>groups[id]),total=sizeOf(arr)
  const stats={first:total,late:sizeOf(more.flatMap(k=>groups[k])),started:performance.now(),firstEnd:0,finish:0,
-  disk:0,web:0,inline:0,fromDisk:0,received:0,count:more.length,applied:0,failed:[],ready:false}
+  disk:0,web:0,inline:0,fromDisk:0,layers:0,received:0,count:more.length,applied:0,failed:[],ready:false}
+ const retained=new Set()
  const seen=new Map()
- let lastPaint=-100,groupsReady=0,totalRead=0,firstDone=false,notify=null
+ let lastPaint=-100,groupsReady=0,totalRead=0,firstDone=false,notify=null,lastWeb=0,lastSample=stats.started,speed=0
  const progress=(force=false)=>{
   const time=performance.now()
   if(!force&&time-lastPaint<95)return
@@ -116,13 +147,22 @@ export async function load(token,status,raw){
    notify?.(stats)
    return
   }
+  const hint=$('transferNote')
+  if(totalRead===total)hint.textContent='正在准备实时画面和声音'
+  else if(time-lastSample>670){
+   const rate=(stats.web-lastWeb)*1000/(time-lastSample)/1048576
+   lastWeb=stats.web;lastSample=time
+   speed=speed>.001?speed*.54+rate*.46:rate
+   hint.textContent=(stats.inline?'读取离线包':stats.disk>stats.web?'读取本机缓存':speed>.05?'下载 '+speed.toFixed(1)+' MiB/s':'正在连接')+'　·　可入殿后继续加载高清细节'
+  }
   const label=totalRead===total?'正在还原光影':'载入场景 · '+Math.floor(totalRead/1048576)+' / '+Math.ceil(total/1048576)+' MiB'
   status(.78*totalRead/total+.07*groupsReady/first.length,label)
  }
  const workers=[inflater(),inflater()]
  let serial=0
  const inflate=parts=>workers[(serial++)%workers.length].unpack(parts)
- const close=()=>workers.forEach(w=>w.close())
+ const transport=window.__archive?null:inflater()
+ const close=()=>{transport?.close();workers.forEach(w=>w.close())}
  async function fetchOne(asset){
   const [id,n]=asset
   const observe=(pos,source)=>{
@@ -133,6 +173,10 @@ export async function load(token,status,raw){
    progress()
   }
   try{
+   if(transport){
+    try{return await transport.read(asset,key,address(asset),observe)}
+    catch(e){if(e.name!=='DataCloneError'&&e.name!=='SecurityError')throw e}
+   }
    const result=await obtain(asset,key,address(asset),window.__archive?.[id],observe)
    if(window.__archive)delete window.__archive[id]
    return result
@@ -162,7 +206,37 @@ export async function load(token,status,raw){
    }).catch(e=>{failure=e}))
   }
   await submit(gate)
-  await queue(arr.filter(x=>x!==gate),7,submit)
+  // A previous lossless encoding is still useful on returning computers. Only
+  // use complete sets from this origin. Never ask the server for old revisions.
+  const disk=window.__archive?new Set():await cachedSources()
+  const bypass=new Set()
+  async function restorePrevious(k,series){
+   let b,amount=0
+   try{
+    const blocks=[]
+    await queue(series,3,async (item,i)=>{
+     blocks[i]=await transport.read(item,key,address(item),null,true)
+    })
+    b=await inflate(blocks)
+    for(const item of series)retained.add(address(item))
+    amount=sizeOf(series)
+   }catch{
+    // A private window, eviction or damaged block must not block the current release.
+    const blocks=[]
+    await queue(groups[k],3,async (item,i)=>{blocks[i]=await fetchOne(item)})
+    b=await inflate(blocks)
+   }
+   if(amount){
+    totalRead+=sizeOf(groups[k]);stats.disk+=amount;stats.reused=(stats.reused||0)+1
+   }
+   all.set(k,b);groupsReady++;progress(true)
+  }
+  for(const [k,series]of Object.entries(earlier)){
+   if(!groups[k]||groups[k].includes(gate)||groups[k].every(a=>disk.has(address(a)))||!series.every(a=>disk.has(address(a))))continue
+   bypass.add(k)
+   jobs.push(restorePrevious(k,series).catch(e=>{failure=e}))
+  }
+  await queue(arr.filter(x=>x!==gate&&!bypass.has(owners[x[0]])),7,submit)
   await Promise.all(jobs)
   if(failure)throw failure
   if(groupsReady!==first.length)throw Error('场景数据未齐，请重新载入。')
@@ -178,7 +252,7 @@ export async function load(token,status,raw){
    await queue(groups[k],3,async (item,i)=>{blocks[i]=await fetchOne(item)})
    const bank=await inflate(blocks)
    await tick()
-   if(k[0]==='q')await actor.promote(k,bank,s.renderer)
+   if(k[0]==='q'||k==='t')await actor.promote(k,bank,s.renderer)
    else if(k==='bo')await s.illumination.promote(bank,s.renderer)
    else s.sheets.receive(bank)
    stats.applied++;progress(true)
@@ -199,10 +273,16 @@ export async function load(token,status,raw){
   stats.failed=remaining
   if(!remaining.length){
    // Wait for texture swaps that are relevant to the current view.
-   while(s.sheets.settling()&&!s.renderer.getContext().isContextLost())await tick()
+   while(s.sheets.settling()&&!(s.renderer.native?s.renderer.isLost():s.renderer.getContext().isContextLost())){
+    const q=s.sheets.stats
+    stats.layers=q.upgraded/Math.max(1,q.delivered)
+    progress()
+    await tick()
+   }
+   stats.layers=1
    if(s.sheets.stats.left)stats.failed.push('surface')
    else stats.ready=true
-   prune()
+   prune(retained)
   }
   stats.finish=performance.now()
   progress(true)
