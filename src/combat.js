@@ -392,6 +392,17 @@ export class Encounter{
      }
      compression=Math.max(compression,this.ground.compression((heel.x+toe.x)/2,(heel.y+toe.y)/2)*f.gain)
     }
+    // Release powder at toe-off only for a boot leaving compressed snow.
+    if(!foe&&f.contact&&elevation>7.5&&f.loaded&&down<0&&u.vel.length()>75){
+     this.fx.puff(f.loaded.point,u.vel.length()>315,u.vel,false,f.loaded.depth)
+    }
+    if(!foe){
+     if(elevation>7.5)f.loaded=null
+     else if(planted&&f.last&&gap<24){
+      const depth=this.ground.compression((heel.x+toe.x)/2,(heel.y+toe.y)/2)
+      if(depth>0&&(!f.loaded||depth>=f.loaded.depth))f.loaded={point:f.b.clone(),depth}
+     }
+    }
     if(elevation>7.5)f.contact=false
     else if(planted)f.contact=true
     if(__TEST__&&window.review?.contactLog){

@@ -91,7 +91,7 @@ export function heightField(f,bank,hi){
  f.rest=g.attributes.normal.array.slice()
  f.lo=f.z.length;f.hi=0
 }
-import {solve} from './pressure.js'
+import {solve,reliefRange} from './pressure.js'
 export function stampField(f,heel,toe,foe,power,side,frame){
  const {nx,ny,x0,y0,g,a,step,z}=f
  const {values,rows,cols,pitch,texture}=f.pressure
@@ -121,10 +121,10 @@ export function stampField(f,heel,toe,foe,power,side,frame){
    const heightIndex=Math.round(i*pitch/step)+(nx+1)*Math.round(j*pitch/step)
    const cover=clamp(g.attributes.cover.getX(heightIndex))**.65
    imprint*=cover*Math.min(power,9.6)/9.6
-   const depth=Math.max(values[idx],Math.round(imprint*255*8/30))
+   const depth=Math.max(values[idx],Math.round(imprint*255*8/reliefRange))
    values[idx]=Math.min(255,depth)
-   values[idx+1]=Math.max(values[idx+1],Math.round(ridge*cover*power*.32/30*255))*(1-smooth(depth,0,38))
-   maxDepth=Math.max(maxDepth,depth*30/255)
+   values[idx+1]=Math.max(values[idx+1],Math.round(ridge*cover*power*.32/reliefRange*255))*(1-smooth(depth,0,38*30/reliefRange))
+   maxDepth=Math.max(maxDepth,depth*reliefRange/255)
   }
   texture.addUpdateRange((j*cols+u)*4,(u2-u+1)*4)
  }
@@ -137,15 +137,15 @@ export function stampField(f,heel,toe,foe,power,side,frame){
  for(let j=V;j<=V2;j++){
   for(let i=U;i<=U2;i++){
    const k=i+j*(nx+1),idx=(Math.round(j*step/pitch)*cols+Math.round(i*step/pitch))*4
-   const delta=n=>(values[n+1]-values[n])*30/255
+   const delta=n=>(values[n+1]-values[n])*reliefRange/255
    const stride=cols*4
-   // Integrate signed displacement over one 8 cm source texel.
+   // Reconstruct the 8 cm simulation grid with a separable tent filter.
    let sum=0
-   for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++){
+   for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++){
     const n=idx+y*stride+x*4
-    if(n>=0&&n<values.length)sum+=delta(n)*(Math.abs(y)===2?.5:1)*(Math.abs(x)===2?.5:1)
+    if(n>=0&&n<values.length&&Math.floor(n/stride)===Math.floor(idx/stride)+y)sum+=delta(n)*(4-Math.abs(y))*(4-Math.abs(x))
    }
-   a[k*3+2]=z[k]+sum/16
+   a[k*3+2]=z[k]+sum/256
   }
   attr.addUpdateRange((j*(nx+1)+U)*3,(U2-U+1)*3)
  }

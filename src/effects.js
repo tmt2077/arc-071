@@ -104,12 +104,15 @@ export class Effects{
    this.dust.push({p:p.clone(),v:dir,life:.22+Math.random()*.4,age:0,color:new T.Color(color),size:1+Math.random()*2})
   }
  }
- puff(p,fast,vel,foe){
+ puff(p,fast,vel,foe,release=0){
   const strength=fast?1.65:foe?1.29:.95
-  for(let i=0;i<Math.round(strength*13);i++){
-   const cloud=i<(fast?7:4)
+  const clouds=fast?7:4
+  const count=release?Math.ceil(clouds*release/8):Math.round(strength*13)
+  for(let i=0;i<count;i++){
+   const cloud=i<clouds
    const speed=v(rand()*94,rand()*94,(19+Math.random()*115)).multiplyScalar(strength)
    if(cloud){speed.multiplyScalar(.55);speed.z*=.70}
+   if(release)speed.z+=Math.sqrt(2*981*release)
    speed.addScaledVector(vel,cloud?-.19:-.28)
    this.spray.push({p:p.clone().add(v(11*rand(),11*rand(),6)),v:speed,
     lut:cloud&&!foe&&vel.length()<1200?this.sound?.original?.powder?.[+!!fast]:null,

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {sinkLimit} from './pressure.js'
 import {v,view,forward,all,queue,clamp,mix,smooth,geometry} from './loader.js'
 
 import {glTimer} from './gpu-timer.js'
@@ -305,7 +306,7 @@ export function terrain(s){
    if(u<0||u>=f.nx||v<0||v>=f.ny)continue
    const i=Math.floor(u),j=Math.floor(v),k=i+j*(f.nx+1),b=k+f.nx+1
    const h=mix(mix(f.a[3*k+2],f.a[3*k+5],u-i),mix(f.a[3*b+2],f.a[3*b+5],u-i),v-j)
-   return clamp(f.height(x,y)-h,0,7.5)
+   return clamp(f.height(x,y)-h,0,sinkLimit)
   }
   return 0
  }

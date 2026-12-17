@@ -11,6 +11,8 @@ export async function prepareSoles(key){
 // Source simulation: 4096 cm / 512, 30 cm landscape range. The browser
 // stores fine history in terrain space rather than scrolling the camera grid.
 const cell=4096/512,scale=30,base=.8549,edge=.5
+// Match the visual rig's maximum ground following travel in cm.
+export const sinkLimit=7.5,reliefRange=2*cell
 const offsets=[]
 accumulate({angleSeed:0,radius:cell,pressure:0,sample:(x,y)=>{offsets.push([x,y,Math.hypot(x,y)]);return 0}})
 const total=offsets.reduce((n,o)=>n+o[2],0)
@@ -61,10 +63,14 @@ export function solve(f,heel,toe,side,frame){
   const previous=values[idx+2]/255
   const {pressure,height}=remap({center:scratch[k],left:scratch[k-1],right:scratch[k+1],up:scratch[k-w],down:scratch[k+w],blurWeight:20*frame.dt,previous,inside:1,fade:1,base,edge,scale})
   if(scratch[k]>0)touch=true
+  mask[k]=previous
   if(Math.round(pressure*255)<=values[idx+2])continue
   changed=true
   values[idx+2]=Math.round(pressure*255)
-  const z=height*cover
+  // Match the occupied part of the sole even where the height curve
+  // alone predicts a lip. Budget only the displacement we actually draw.
+  const shallow=scratch[k]>0?cell*pressure*cover:0
+  const z=Math.max(-sinkLimit,shallow?Math.min(height*cover,-shallow):height*cover)
   heights[k]=z;mask[k]=pressure
   if(z<0)lost-=z
   else raised+=z
@@ -76,7 +82,7 @@ export function solve(f,heel,toe,side,frame){
  for(let j=v;j<=top;j++){
   for(let i=u;i<=end;i++){
    const k=(j-v+1)*w+i-u+1,idx=4*(j*cols+i)
-   if(!mask[k])continue
+   if(!mask[k]||!heights[k])continue
    let sum=0
    for(const [x,y,r] of offsets){
     const sx=i-u+1+x/pitch,sy=j-v+1+y/pitch
@@ -87,8 +93,8 @@ export function solve(f,heel,toe,side,frame){
    const z=heights[k],depth=Math.max(0,-z)
    maxDepth=Math.max(maxDepth,depth)
    const history=Math.min(1,mask[k]+sum/total)
-   values[idx]=Math.max(values[idx],Math.round(255*depth/scale))
-   values[idx+1]=values[idx]?0:Math.round(255*z*budget*mask[k]*history/scale)
+   values[idx]=Math.max(values[idx],Math.round(255*depth/reliefRange))
+   values[idx+1]=values[idx]?0:Math.round(255*z*budget*mask[k]*history/reliefRange)
    values[idx+3]=Math.max(values[idx+3],Math.round(history*255))
   }
   texture.addUpdateRange((j*cols+u)*4,(end-u+1)*4)
