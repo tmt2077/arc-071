@@ -103,13 +103,13 @@ export class Effects{
  puff(p,fast,vel,foe){
   const strength=fast?1.65:foe?1.29:.95
   for(let i=0;i<Math.round(strength*13);i++){
-   const cloud=i<4
+   const cloud=i<(fast?7:4)
    const speed=v(rand()*94,rand()*94,(19+Math.random()*115)).multiplyScalar(strength)
    if(cloud)speed.multiplyScalar(.55)
-   speed.addScaledVector(vel,-.18)
+   speed.addScaledVector(vel,-.28)
    this.spray.push({p:p.clone().add(v(11*rand(),11*rand(),6)),v:speed,
-    size:(cloud?44+Math.random()*34:2.6+Math.random()*5)*strength,
-    t:0,life:cloud?.52+Math.random()*.17:.19+Math.random()*.28,cloud,tone:Math.random()})
+    size:(cloud?32+Math.random()*27:2.6+Math.random()*5)*strength,
+    t:0,life:cloud?.35+Math.random()*.18:.19+Math.random()*.28,cloud,tone:Math.random()})
   }
   if(this.spray.length>this.maxPowder)this.spray.splice(0,this.spray.length-this.maxPowder)
  }

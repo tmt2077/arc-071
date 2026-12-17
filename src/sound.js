@@ -10,11 +10,25 @@ function contextMixer(exports,rate,pcm){
  new Uint8Array(exports.memory.buffer,start,pcm.byteLength).set(pcm)
  if(!exports.bind(start,pcm.byteLength))throw Error('声音数据损坏')
  const interleaved=new Float32Array(exports.memory.buffer,offset,8192)
+ const raw=new Uint8Array(exports.memory.buffer,start,pcm.byteLength)
+ const table=new DataView(raw.buffer,start,raw.byteLength)
+ // Keep the score and the supplied dialogue. Silence unverified effects.
+ const ranges=[]
+ for(let i=0;i<table.getUint32(4,true);i++){
+  const row=8+i*12,k=table.getUint32(row,true),at=table.getUint32(row+4,true)
+  if(k!==26&&k!==27)ranges.push([at,at+4*table.getUint32(row+8,true)])
+ }
+ function select(strict){
+  if(!strict){raw.set(pcm);return}
+  for(const [a,b] of ranges)raw.fill(0,a,b)
+ }
+ select(true)
  let on=true
  return {
   event([k,x,y]){
    if(k===-1)on=!!x
    else if(k===-2)exports.silence()
+   else if(k===-4)select(x)
    else if(k===-3)exports.battle(x)
    else if(on)exports.cue(k,x,y)
   },
@@ -43,7 +57,7 @@ class FieldOutput extends AudioWorkletProcessor{
 registerProcessor('field-output',FieldOutput)`
 export class AudioBed{
  constructor(){
-  this.mute=false;this.hold=false;this.pending=[]
+  this.strict=true;this.mute=false;this.hold=false;this.pending=[]
  }
  prepare(bank){
   this.pcm=bank.get(bank.data.pcm)
@@ -88,6 +102,7 @@ export class AudioBed{
    }
    enqueue()
   }
+  if(!this.strict)this.post([-4,0,0])
   this.pcm=null
   this.pause(this.hold)
   this.post([-3,+!!this.fighting,0])

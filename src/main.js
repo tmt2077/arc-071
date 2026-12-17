@@ -88,6 +88,7 @@ addEventListener('keydown',e=>{
  if(['Backspace','Tab','Space','Home','F1'].includes(k))e.preventDefault()
  if(e.repeat)return
  if(k==='KeyG'){fullscreen();return}
+ if(k==='KeyN'&&!e.repeat){audio.strict=!audio.strict;audio.post?.([-4,+audio.strict,0]);c.note(audio.strict?'原声音效 · 缺失留空':'演示混音 · 含合成音效');return}
  if(k==='KeyM'){$('sound').click();if(!paused)c.note(audio.mute?'声音已关':'声音已开');return}
  if(k==='KeyH'||k==='F1'||k==='KeyP'||k==='Escape'){pause(!paused,k==='KeyH'||k==='F1'?'招式与操作':'暂停');return}
  if(paused)return
@@ -161,14 +162,16 @@ function camera(dt){
   const target=Math.atan2(e.p.y-p.p.y,e.p.x-p.p.x)-offset*rad
   const turnLimit=dt*(c.lock?194:152)*rad
   input.yaw=angle(input.yaw+clamp(angle(target-input.yaw),-turnLimit,turnLimit))
-  input.pitch=mix(input.pitch,(ray?-8:rain?mix(-9.3-airborne*7.6,40.8-gather*10.4-29.5*smooth(combo,7.81,8.51),array):-12.5-airborne*7.5)*rad,clamp(5*dt))
+  input.pitch=mix(input.pitch,(ray?-8:rain?mix(-9.3-airborne*7.6,34.8-gather*8.4-24.5*smooth(combo,7.81,8.51),array):-12.5-airborne*7.5)*rad,clamp(5*dt))
   d+=clamp(260-.18*gap,55,240)+(rain?90:ray?-139:0)
-  if(array)d=mix(d,1165+gather*135-211*smooth(combo,7.97,8.42),array)
+  if(array)d=mix(d,1510+gather*260-440*smooth(combo,7.97,8.42),array)
   if(gap>3450)c.lock=false
  }else if(!input.mouse&&!c.intro&&input.settling>0)input.pitch=mix(input.pitch,(close?-2:-6)*rad,clamp(5.1*dt))
  if(!input.mouse||!close)orbit+=angle((close?p.yaw+169*rad-input.yaw:0)-orbit)*damp(7,dt)
  if(!close&&Math.abs(orbit)<.001)orbit=0
- let yaw=input.yaw+orbit+Math.sin(c.time*75)*c.shake*.005,pitch=input.pitch+Math.sin(c.time*93)*c.shake*.0035
+ const impulse=Math.min(1.5,c.shake),kick=impulse*impulse
+ let yaw=input.yaw+orbit+kick*(.006*Math.sin(c.time*75)+.0027*Math.sin(c.time*133)),pitch=input.pitch+kick*(.0062*Math.sin(c.time*93)+.002)
+ d-=kick*13
  arm=mix(arm,mix(d,415,eye)*input.zoom,damp(6,dt))
  const rise=p.vel.length()>240&&!p.action?193:221
  let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
@@ -456,7 +459,7 @@ async function boot(token){
   const uiReady=prepareOverlay()
   s.illumination=lighting(s);s.lens=optics(s)
   ground=terrain(s)
-  const [a,b,blade]=await actors(s.world)
+  const [a,b,blade]=await actors(s.world,key)
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
   await Promise.all([fx.init(),ground.loading,architecture(s,progress)])

@@ -1,3 +1,4 @@
+import {thunder} from './burst.js'
 import * as T from 'three'
 import {layers} from './glints.js'
 import {all, v, view, local, forward, clamp, smooth, mix} from './loader.js'
@@ -285,6 +286,7 @@ export async function ornaments(fx){
    localFX.power.set(0,0,0,0);localFX.tone.set(0,0,1,1);localFX.echo.set(1,0,0,0)
   }
   if(foe.action)emit(foe,p,true,c)
+  thunder(field.surface,c,fx)
   field.finish()
   if(__TEST__&&window.review?.auditing){
    const a=new Int32Array(mem.buffer,protection,6)

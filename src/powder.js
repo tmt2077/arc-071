@@ -95,25 +95,26 @@ export function stampField(f,heel,toe,foe,power){
  const {nx,ny,x0,y0,g,a,step,z}=f
  const {values,rows,cols,pitch,texture}=f.pressure
  const dx=toe.x-heel.x,dy=toe.y-heel.y,len=Math.max(2,Math.hypot(dx,dy))
- const rx=dx/len,ry=dy/len,r=foe?21.72:12.25
+ const rx=dx/len,ry=dy/len,r=foe?19.2:10.5
  const pad=r*1.8,left=Math.min(heel.x,toe.x)-x0-pad,right=Math.max(heel.x,toe.x)-x0+pad
  const bottom=Math.min(heel.y,toe.y)-y0-pad,top=Math.max(heel.y,toe.y)-y0+pad
  const u=clamp(Math.floor(left/pitch),1,cols-2),v0=clamp(Math.floor(bottom/pitch),1,rows-2)
  const u2=clamp(Math.ceil(right/pitch),1,cols-2),v2=clamp(Math.ceil(top/pitch),1,rows-2)
- const falloff=clamp(8/r*.57,.28,.54)
+ const falloff=foe?.57:.72
  let maxDepth=0
  for(let j=v0;j<=v2;j++){
   for(let i=u;i<=u2;i++){
    let x=x0+i*pitch-heel.x,y=y0+j*pitch-heel.y,t=x*rx+y*ry,q=clamp(t/len)
    let waist=1-.23*Math.exp(-(((q-.32)/.17)**2))+.09*q
-   const d=Math.hypot(x-dx*q,y-dy*q)/(r*waist)
+   const drift=.047*Math.sin(i*.91+j*.42)+.03*Math.cos(j*1.42-i*.73)
+   const d=Math.max(0,Math.hypot(x-dx*q,y-dy*q)/(r*waist)+drift)
    if(d>1.54)continue
    const idx=(i+j*cols)*4
-   let imprint=(1-smooth(d,1.1-falloff,1.1))*(.91+.09*Math.cos(t*1.17))
-   let ridge=Math.exp(-(((d-1.17)*4.3)**2))
+   let imprint=(1-smooth(d,1.1-falloff,1.1))*(.80+.11*q+.045*Math.sin(t*.48+drift)+.035*Math.cos(i*1.45+j))
+   let ridge=Math.exp(-(((d-1.04)*3.05)**2))*(.47+.27*Math.sin(t*.36)+.14*Math.cos(2*i-j))
    const heightIndex=Math.round(i*pitch/step)+(nx+1)*Math.round(j*pitch/step)
    const cover=.46+.54*g.attributes.cover.getX(heightIndex)
-   imprint*=cover*Math.min(power,9.6)/8
+   imprint*=cover*Math.min(power,9.6)/10.8
    const depth=Math.max(values[idx],Math.round(imprint*255))
    values[idx]=Math.min(255,depth)
    values[idx+1]=Math.max(values[idx+1],Math.round(ridge*power*.39/3.2*255))*(1-smooth(depth,0,38))

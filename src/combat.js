@@ -225,8 +225,14 @@ export class Encounter{
   this.fx.impact(point,power,foe,kind)
   const big=kind==='Heavy'||kind==='Hammer'||kind===2
   const spell=typeof kind==='number'
-  this.shake=Math.max(this.shake,big?1.16:spell?.43:.68)
-  if(!spell)this.stun=Math.max(this.stun,big?.061:.036)
+  const finisher=kind===2&&power>=70
+  const accent=finisher||!foe||big&&!spell||kind==='Riposte'
+  this.shake=Math.max(this.shake,finisher?1.48:accent?1.21:spell?(power>40?.96:.45):.89)
+  if(!spell||finisher||power>=70)this.stun=Math.max(this.stun,finisher?.087:accent?.073:.043)
+  if(accent||!spell){
+   const motor=navigator.getGamepads?.()?.[0]?.vibrationActuator
+   motor?.playEffect?.('dual-rumble',{duration:accent?135:63,strongMagnitude:accent?.73:.26,weakMagnitude:.46})?.catch(()=>{})
+  }
   if(!t.hp){
    this.fx.sound?.battle(false);this.fx.sound?.cue(foe?18:19,.72);this.outcome=foe?'won':'lost';this.lock=false;this.buffer=null
    this.start(t,'Fall');t.push.set(0,0,0);this.fx.burst(point,0xffd39b,62)
@@ -237,7 +243,7 @@ export class Encounter{
    this.start(t,!foe&&big?'Stagger':(this.score.received+this.score.hits)%2?'Flinch':'FlinchR')
    t.delay=.30
   }
-  t.push.addScaledVector(forward(bearing(u,t)),kind==='Heavy'||kind==='Hammer'||kind===2?168:66)
+  t.push.addScaledVector(forward(bearing(u,t)),kind==='Heavy'||kind==='Hammer'||kind===2?204:83)
  }
  stepAction(u,dt){
   const a=u.action,foe=u===this.e,t=foe?this.p:this.e
@@ -325,7 +331,7 @@ export class Encounter{
   // Both poses must be evaluated for this simulation step before testing
   // the original contact sockets. Secondary motion runs once per display frame.
   this.e.rig.solve(this.e,this.time,dt)
-  this.p.rig.solve(this.p,this.time,dt,false,this.e.rig)
+  this.p.rig.locked=this.lock;this.p.rig.solve(this.p,this.time,dt,false,this.e.rig)
   this.contact(dt)
   this.resolve(this.p);this.resolve(this.e)
   this.fx.step(dt,this)
@@ -359,7 +365,7 @@ export class Encounter{
     f.gain=clamp(1-Math.max(0,elevation-3)/40)
     if((snap||!f.contact||skid||replant)&&planted&&f.cool<=0&&(snap||gap>13)){
      const mid=toe.clone().lerp(heel,.43);mid.z=floor
-     const power=foe?6.45:down>175?7.6:skid?4.2:6.25
+     const power=foe?6.45:down>175?7.6:skid?3.1:5.3
      const layer=this.ground.stamp(heel,toe,foe,power)
      if(layer&&!snap)this.fx.sound?.cue(foe?1:0,(foe?.47:.65)*clamp(power*(layer===2?.8:1)/5.8,.54,1.3),this,toe)
      else if(!snap&&!f.contact&&!skid&&(lateral>55||down>175||u.vel.length()>75))this.fx.sound?.cue(2,foe?.51:.64,this,toe)

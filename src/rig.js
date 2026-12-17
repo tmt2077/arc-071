@@ -125,7 +125,7 @@ export class Rig {
     const idle=1-moving,m0=moving*(1-w)*(1-fast),m1=moving*w*(1-fast)
     sample(p,this.phase,this.bones,m0/Math.max(.00001,idle+m0))
     if(w>.0001)sample(q,this.phase,this.bones,m1/Math.max(.00001,idle+m0+m1))
-    if(a.Jog&&fast&&effort<1)sample(a.Jog,this.phase,this.bones,(1-effort)*fast*moving/Math.max(.00001,1-effort*fast*moving))
+    if(a.Jog&&fast&&effort<1)sample(this.locked?a.Lock:a.Jog,this.phase,this.bones,(1-effort)*fast*moving/Math.max(.00001,1-effort*fast*moving))
     if(fast&&effort)sample(a.Sprint,this.phase,this.bones,fast*moving*effort)
    }
    this.moving=speed>1
@@ -149,7 +149,31 @@ export class Rig {
   this.fabric(u,time,dt,reset)
  }
 }
-export async function actors(world){
+import gait from './stride.json'
+async function legs(rig,key){
+ const body=Uint8Array.from(atob(gait.data),ch=>ch.charCodeAt(0))
+ const buffer=await crypto.subtle.decrypt({name:'AES-GCM',iv:body.subarray(0,12)},key,body.subarray(12))
+ const view=new DataView(buffer)
+ let pos=0
+ for(const id of ['Step0','Jog','Sprint','Lock']){
+  const clip=rig.clips[id]||{...rig.clips.Jog,frames:rig.baseRun.slice()}
+  if(id==='Jog')rig.baseRun=clip.frames.slice()
+  if(clip.n!==view.getUint32(pos,true))throw Error('步态帧数不符')
+  pos+=4
+  const x=new Float32Array(buffer,pos,25*clip.n)
+  for(let j=0;j<clip.n;j++){
+   const offset=j*clip.sz
+   clip.frames[offset+12]+=x[j*25]
+   let q=1+j*25
+   for(const k of [118,119,120,125,126,127]){
+    clip.frames.set(x.subarray(q,q+4),offset+k*10+3);q+=4
+   }
+  }
+  rig.clips[id]=clip;pos+=x.byteLength
+ }
+ delete rig.baseRun
+}
+export async function actors(world,key){
  const b=all.get('c'),bank=all.get('qf')||all.get('at')
  const library=surfaces(bank,all)
  const mats=await Promise.all(bank.data.t.map(async(refs,i)=>{
@@ -168,6 +192,7 @@ export async function actors(world){
  const invisible=detail(0,.5);invisible.visible=false
  mats.push(detail(0x21130e,.54,{transparent:true,opacity:.71,depthWrite:false}),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x271611,.92,{transparent:true,opacity:.33,depthWrite:false}),detail(0x331e13,.54,{map:mask,alphaTest:.018,opacity:.76,transparent:true,depthWrite:false}),invisible)
  const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
+ await legs(a,key)
  a.storage=library.summary();a.promote=library.promote
  world.add(a.body,e.body);world.updateMatrixWorld(true)
  await Promise.all([wardrobe(a),wardrobe(e),a.hair.userData.ready])
