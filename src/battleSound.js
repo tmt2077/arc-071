@@ -4,10 +4,10 @@ export class BattleSound {
  constructor(){
   this.voices=new Set()
   this.last=new Map()
-  this.stats={decoded:0,events:0,hits:0,hurt:0}
+  this.stats={decoded:0,events:0,hits:0,hurt:0,steps:0}
  }
  async prepare(key){
-  const res=await fetch('./ce160.bin')
+  const res=await fetch('./ce161.bin')
   if(!res.ok)throw Error('声音资源加载失败')
   const b=new Uint8Array(await res.arrayBuffer())
   const body=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},key,b.subarray(12))
@@ -60,6 +60,14 @@ export class BattleSound {
   for(const [at,id,canStop] of this.timeline?.[side+name]??[]){
    if(prev<at&&t>=at)this.play(id,side?.42:.57,canStop?action:null)
   }
+ }
+ step(speed){
+  if(!this.ctx||!this.routes)return
+  const now=this.ctx.currentTime
+  if(now<(this.last.get('step')??0))return
+  const fast=speed>=this.threshold
+  this.play(fast?'snow1':'snow0',fast?.18:.28)
+  this.last.set('step',now+.115);this.stats.steps++
  }
  hit(foe,kind,damage,alive){
   if(!this.events||!this.ctx)return

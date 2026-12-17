@@ -1,3 +1,7 @@
+function curveAt(a,u){
+ const z=Math.min(1,Math.max(0,u))*(a.length-1),i=Math.floor(z)
+ return a[i]+((a[i+1]??a[i])-a[i])*(z-i)
+}
 import {flurry} from './flurry.js'
 import {ornaments} from './notify.js'
 import * as T from 'three'
@@ -108,6 +112,7 @@ export class Effects{
    if(cloud){speed.multiplyScalar(.55);speed.z*=.70}
    speed.addScaledVector(vel,cloud?-.19:-.28)
    this.spray.push({p:p.clone().add(v(11*rand(),11*rand(),6)),v:speed,
+    lut:cloud&&!foe&&vel.length()<1200?this.sound?.original?.powder?.[+!!fast]:null,
     size:(cloud?32+Math.random()*27:2.6+Math.random()*5)*strength,
     t:0,life:cloud?.35+Math.random()*.18:.19+Math.random()*.28,cloud,tone:Math.random()})
   }
@@ -247,12 +252,14 @@ export class Effects{
    const f=particles[i],u=(f.t+=dt)/f.life
    if(u>=1){particles.splice(i,1);continue}
    f.p.addScaledVector(f.v,dt);f.v.z-=(f.cloud?21:685)*dt
-   if(f.cloud)f.v.multiplyScalar(Math.exp(-dt*.69))
+   if(f.cloud)f.v.multiplyScalar(Math.exp(-dt*(f.lut?curveAt(f.lut.Drag,u):.69)))
   }
   particles.forEach((f,i)=>{
    const t=f.t/f.life
    geo.attributes.position.setXYZ(i,f.p.x,f.p.y,f.p.z)
-   geo.attributes.billow.setXYZW(i,t,f.size*(f.cloud?.7+1.53*t:1.),f.cloud?1:0,f.tone)
+   // Match integrated coverage on the shared point renderer using area.
+   const scale=f.lut?curveAt(f.lut['Scale Factor'],t)*Math.sqrt(Math.max(0,curveAt(f.lut['Scale Alpha'],t))):f.cloud?.7+1.53*t:1
+   geo.attributes.billow.setXYZW(i,t,f.size*scale,f.cloud?1:0,f.tone)
   })
   geo.attributes.position.needsUpdate=geo.attributes.billow.needsUpdate=true
   geo.setDrawRange(0,particles.length)

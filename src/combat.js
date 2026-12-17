@@ -370,6 +370,7 @@ export class Encounter{
      const mid=toe.clone().lerp(heel,.43);mid.z=floor
      const power=foe?6.45:down>175?7.6:skid?3.1:5.3
      const layer=this.ground.stamp(heel,toe,foe,power)
+     if(layer&&!foe&&!snap&&(!f.contact||replant)&&!skid&&(u.vel.length()>25||down>175))this.fx.sound?.live?.step(u.vel.length())
      if(layer&&!snap)this.fx.sound?.cue(foe?1:0,(foe?.47:.65)*clamp(power*(layer===2?.8:1)/5.8,.54,1.3),this,toe)
      else if(!snap&&!f.contact&&!skid&&(lateral>55||down>175||u.vel.length()>75))this.fx.sound?.cue(2,foe?.51:.64,this,toe)
      if(layer){
