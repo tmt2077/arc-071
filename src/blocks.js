@@ -1,20 +1,20 @@
 // Conservative submesh culling. The worker builds bounds over consecutive runs
 // of complete triangles. The index stream and all shader inputs are unchanged.
 const STRIDE=1024*3
-export function clusterBounds(pos,ix){
+export function clusterBounds(pos,ix,lo,size){
  if(ix.length<STRIDE*14)return new Float32Array(0)
  const boxes=new Float32Array(6*Math.ceil(ix.length/STRIDE))
  for(let start=0,j=0;start<ix.length;start+=STRIDE,j+=6){
   let ax=Infinity,ay=Infinity,az=Infinity,bx=-Infinity,by=-Infinity,bz=-Infinity
   const end=Math.min(ix.length,start+STRIDE)
   for(let h=start;h<end;h++){
-   const k=3*ix[h],x=pos[k],y=pos[k+1],z=pos[k+2]
+   const k=4*ix[h],x=pos[k],y=pos[k+1],z=pos[k+2]
    if(x<ax)ax=x;if(x>bx)bx=x
    if(y<ay)ay=y;if(y>by)by=y
    if(z<az)az=z;if(z>bz)bz=z
   }
-  boxes[j]=(ax+bx)*.5;boxes[j+1]=(ay+by)*.5;boxes[j+2]=(az+bz)*.5
-  boxes[j+3]=(bx-ax)*.5+.13;boxes[j+4]=(by-ay)*.5+.13;boxes[j+5]=(bz-az)*.5+.13
+  boxes[j]=lo[0]+(ax+bx)*size[0]/131070;boxes[j+1]=lo[1]+(ay+by)*size[1]/131070;boxes[j+2]=lo[2]+(az+bz)*size[2]/131070
+  boxes[j+3]=(bx-ax)*size[0]/131070+.14;boxes[j+4]=(by-ay)*size[1]/131070+.14;boxes[j+5]=(bz-az)*size[2]/131070+.14
  }
  return boxes
 }

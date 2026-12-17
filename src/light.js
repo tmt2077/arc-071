@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {all,v,view,clamp,mix} from './loader.js'
 
+import {polarAir,groundAir} from './air.js'
+import {detailProjection} from './fold.js'
 import {influences} from './skin.js'
 import {silhouette} from './caster.js'
 
@@ -83,10 +85,10 @@ float visibilityNow(){
   }
  }
  #endif
- float occlusion=texture(actorsDepth,p+vec3(-.75*d.x,.34*d.y,0.));
- occlusion+=texture(actorsDepth,p+vec3(.34*d.x,.75*d.y,0.));
- occlusion+=texture(actorsDepth,p+vec3(.75*d.x,-.34*d.y,0.));
- occlusion+=texture(actorsDepth,p+vec3(-.34*d.x,-.75*d.y,0.));
+ float occlusion=textureLod(actorsDepth,p+vec3(-.75*d.x,.34*d.y,0.),0.);
+ occlusion+=textureLod(actorsDepth,p+vec3(.34*d.x,.75*d.y,0.),0.);
+ occlusion+=textureLod(actorsDepth,p+vec3(.75*d.x,-.34*d.y,0.),0.);
+ occlusion+=textureLod(actorsDepth,p+vec3(-.34*d.x,-.75*d.y,0.),0.);
  return .25*occlusion;
 }
 `
@@ -215,6 +217,33 @@ const projectSun=`
   #pragma unroll_loop_end
 #endif
 `
+// Attenuate each covered sample *before* multisample resolve. Using just the
+// resolved depth leaves a dark edge where sky and a distant peak share a pixel.
+const atmosphere=groundAir
+function compressedVertex(shader,extent){
+ const [origin,span,base,scale]=extent
+ Object.assign(shader.uniforms,{
+  lowCorner:{value:new T.Vector3(...origin)},extent3:{value:new T.Vector3(...span).multiplyScalar(1/65535)},
+  lowUV:{value:new T.Vector2(...base)},extent2:{value:new T.Vector2(...scale).multiplyScalar(1/65535)}
+ })
+ // meshoptimizer source precision is preserved. The fourth word contains an
+ // octahedral normal. Round it exactly as in the CPU byte-normal decoder.
+ shader.vertexShader=`
+ attribute vec4 surfaceKey;
+ uniform vec3 lowCorner,extent3;
+ uniform vec2 lowUV,extent2;
+ vec3 unfurl(float bits){
+  vec2 xy=(vec2(mod(bits,256.),floor(bits/256.))-128.)/127.;
+  float z=1.-abs(xy.x)-abs(xy.y);
+  if(z<0.)xy=(vec2(1.)-abs(xy.yx))*mix(vec2(-1.),vec2(1.),step(vec2(0.),xy));
+  return floor(normalize(vec3(xy,z))*127.+.5)/127.;
+ }
+ `+shader.vertexShader
+  .replace('#include <beginnormal_vertex>','vec3 objectNormal=unfurl(surfaceKey.w);')
+  .replace('#include <begin_vertex>','vec3 transformed=lowCorner+surfaceKey.xyz*extent3;')
+  .replace('surfaceUV=uv;','surfaceUV=lowUV+uv*extent2;')
+  .replace('#include <uv_vertex>',T.ShaderChunk.uv_vertex.replace(/\buv\b/g,'(lowUV+uv*extent2)'))
+}
 function compactStatic(program,mat){
  const names=['map','normalMap','roughnessMap','metalnessMap','alphaMap','aoMap']
  if(names.some(k=>mat[k]&&(mat[k].channel!==0||mat[k].offset.lengthSq()||mat[k].rotation||mat[k].repeat.x!==1||mat[k].repeat.y!==1)))return
@@ -332,19 +361,22 @@ export function lighting(s){
    a.x+=pix[off]*w;a.y+=pix[off+1]*w;a.z+=pix[off+2]*w;a.w+=pix[off+3]*w
   }
  }
+ const closeShadow=detailProjection(s)
  function actor(rig){
+  if(!rig.foe)closeShadow.assign(rig)
   rig.boundsLight=silhouette(rig)
   rig.shade=new T.Vector4(1,1,1,0)
   for(let o of [rig.body,...rig.gear||[]])o.layers.enable(2)
-  for(let mat of rig.mat)connect(mat,'body',shader=>{
+  for(let mat of rig.mat)connect(mat,rig.foe?'body':'body-close',shader=>{
+   if(!rig.foe)closeShadow.expose(shader)
    Object.assign(shader.uniforms,common,{probeLight:{value:rig.shade}})
    shader.vertexShader=projection+'uniform vec4 probeLight;\n'+shader.vertexShader.replace('#include <project_vertex>',
     '#include <project_vertex>\n'+afterVertex+'actorCoord.z-=.00052; radianceField=probeLight;')
    shader.fragmentShader=header+shader.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+actorResponse)
   })
  }
- function surface(mat,kind='base',offset=0){
-  const placed=kind==='placed',inst=placed||kind==='base'||kind==='fine',fine=kind==='fine'||kind==='snow'
+ function surface(mat,kind='base',offset=0,extent=null){
+  const placed=kind==='placed'||kind==='ridge',inst=kind==='placed'||kind==='base'||kind==='fine',fine=kind==='fine'||kind==='snow'
   return connect(mat,kind,shader=>{
    Object.assign(shader.uniforms,common,{visibilityField:{value:atlas},fieldBase:{value:offset}})
    if(placed){
@@ -375,6 +407,11 @@ export function lighting(s){
      #include <opaque_fragment>
     `)
    if(inst&&!(__TEST__&&window.useLegacyST))compactStatic(shader,mat)
+   if(extent)compressedVertex(shader,extent)
+   if(s.lens){
+    shader.uniforms.airSun=s.dome.material.uniforms.dir
+    shader.fragmentShader='uniform vec3 airSun;\n'+polarAir+shader.fragmentShader.replace('#include <fog_fragment>',atmosphere)
+   }
   })
  }
  function draw(c){
@@ -396,8 +433,8 @@ export function lighting(s){
   // Animation has updated the joints. Other moving nodes are shared by both views.
   s.scene.updateMatrixWorld()
   s.scene.matrixWorldAutoUpdate=false
-  shadow(c)
-  if(s.lens)s.lens.draw();else s.renderer.render(s.scene,s.camera)
+  shadow(c);closeShadow.draw(sunDir,c)
+  if(s.lens)s.lens.draw(c);else s.renderer.render(s.scene,s.camera)
   s.scene.matrixWorldAutoUpdate=true
  }
  return {data,actor,draw,surface,depth,ortho,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}

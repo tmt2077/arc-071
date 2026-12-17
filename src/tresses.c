@@ -24,8 +24,8 @@ float sweep(const Knot *src,const Body *body,const Mat *pose,const Mat *head,con
   Guide *p=particles+s*16;
   const int tail=k->group<2.5f;
   const float gravity=k->gravity*100.f;
-  V gust=(V){(breeze*83+flutter*(s%5-2)*12)*(tail?1:.54f),-gravity,(flutter*59+(s%7-3)*3)};
-  const float damping=1/(1+(tail?6.4f:11.f)*h+k->damp*27*h);
+  V gust=(V){(breeze*14+flutter*(s%5-2)*2.2f)*(tail?1:.54f),-gravity,(flutter*12+(s%7-3)*.6f)};
+  const float damping=1/(1+(tail?10.1f:13.3f)*h+k->damp*27*h);
   float reach[16],freedom[16];
   for(int i=0;i<16;i++){
    const float t=i/15.f;
@@ -44,9 +44,9 @@ float sweep(const Knot *src,const Body *body,const Mat *pose,const Mat *head,con
     q->axis=lerp(q->last,q->goal,(b+1.f)/steps);
     q->previous=q->x;
     if(i<2||freedom[i]<=0){q->x=q->axis;continue;}
-    float drag=1-(tail?.59f:.42f)*freedom[i];
+    float drag=1-(tail?.56f:.396f)*freedom[i];
     V carry=sm(sub(q->goal,q->last),drag/steps);
-    float recoil=(tail?55:116)+156*(1-freedom[i])+92*k->hold;
+    float recoil=(tail?69:131)+156*(1-freedom[i])+92*k->hold;
     V pull=add(sm(sub(q->axis,q->x),recoil),sm(gust,freedom[i]*(tail?.71f:.48f)));
     q->x=add(q->x,add(add(sm(q->velocity,h*damping),carry),sm(pull,h2)));
    }
@@ -68,13 +68,19 @@ float sweep(const Knot *src,const Body *body,const Mat *pose,const Mat *head,con
     for(int i=2;i<16;i++){
      Guide *q=p+i;
      V x=q->x;
-     if(it==2)for(int j=0;j<shapes;j++)x=repel(x,q->axis,caps+j);
+     if(it==2)for(int j=0;j<shapes;j++){
+      // Authored soft-body contacts keep any start offsets. The three
+      // moving rigid contacts resolve full depth, including existing overlap.
+      Capsule *ob=caps+j;
+      if(j<17)x=repel(x,q->axis,ob);
+      else x=repel(x,add(ob->a,(V){90,97,107}),ob);
+     }
      x.y=hi(x.y,lo(floorY+.86f,q->axis.y));
      q->x=add(q->axis,capped(sub(x,q->axis),reach[i]));
     }
    }
    for(int i=2;i<16;i++){
-    Guide *q=p+i;float drag=1-(tail?.59f:.42f)*freedom[i];
+    Guide *q=p+i;float drag=1-(tail?.56f:.396f)*freedom[i];
     V carry=sm(sub(q->goal,q->last),drag/steps);
     q->velocity=capped(sm(sub(sub(q->x,q->previous),carry),1/h),tail?640:400);
    }

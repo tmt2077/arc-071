@@ -2,7 +2,7 @@ import {clusterBounds} from './blocks.js'
 import {MeshoptDecoder as codec} from 'meshoptimizer/decoder'
 let key
 onmessage=async event=>{
- let {ticket,source,asset,inline,meta,reads}=event.data
+ let {ticket,source,asset,inline,meta,reads,pick}=event.data
  if(event.data.key){key=event.data.key;return}
  try{
   let bytes
@@ -23,19 +23,18 @@ onmessage=async event=>{
   codec.decodeIndexBuffer(new Uint8Array(ix.buffer),indices,ix.BYTES_PER_ELEMENT,new Uint8Array(data,16+a,b))
   const [exposure,...extra]=reads,clones=extra.map(()=>new Uint32Array(count))
   if(extra.some(a=>a.length!==exposure.length))throw Error('probe stride')
-  const pos=new Float32Array(count*3),norm=new Int8Array(count*4),uv=new Float32Array(count*2),ref=exposure?new Uint8Array(count*4):new Float32Array(count)
+  const pos=pick?new Float32Array(count*3):null,key4=new Uint16Array(count*4),uv=new Uint16Array(count*2),ref=exposure?new Uint8Array(count*4):new Float32Array(count)
   const tones=exposure?new Uint32Array(ref.buffer):null
   const [low,size,base,extent]=meta
   for(let i=0;i<count;i++){
    let k=8*i
-   pos[i*3]=low[0]+size[0]*packed[k]/65535
+   if(pos){
+    pos[i*3]=low[0]+size[0]*packed[k]/65535
    pos[i*3+1]=low[1]+size[1]*packed[k+1]/65535
    pos[i*3+2]=low[2]+size[2]*packed[k+2]/65535
-   let x=((packed[k+3]&255)-128)/127,y=((packed[k+3]>>>8)-128)/127,z=1-Math.abs(x)-Math.abs(y)
-   if(z<0){let u=x;x=(1-Math.abs(y))*(x>=0?1:-1);y=(1-Math.abs(u))*(y>=0?1:-1)}
-   let r=127/(Math.hypot(x,y,z)||1)
-   norm[i*4]=Math.round(x*r);norm[i*4+1]=Math.round(y*r);norm[i*4+2]=Math.round(z*r)
-   uv[i*2]=base[0]+extent[0]*packed[k+4]/65535;uv[i*2+1]=base[1]+extent[1]*packed[k+5]/65535
+   }
+   key4[4*i]=packed[k];key4[4*i+1]=packed[k+1];key4[4*i+2]=packed[k+2];key4[4*i+3]=packed[k+3]
+   uv[2*i]=packed[k+4];uv[2*i+1]=packed[k+5]
    const id=packed[k+6]+65536*packed[k+7]
    if(tones){
     if(id>=exposure.length)throw Error('probe range')
@@ -43,8 +42,9 @@ onmessage=async event=>{
     for(let k=0;k<extra.length;k++)clones[k][i]=extra[k][id]
    }else ref[i]=id
   }
-  const boxes=clusterBounds(pos,ix)
-  const msg={ticket,pos,norm,uv,ref,ix,boxes,clones:clones.map(a=>new Uint8Array(a.buffer))},send=[pos,norm,uv,ref,ix,boxes,...clones]
+  const boxes=clusterBounds(key4,ix,low,size)
+  const msg={ticket,key4,uv,ref,ix,boxes,clones:clones.map(a=>new Uint8Array(a.buffer))},send=[key4,uv,ref,ix,boxes,...clones]
+  if(pick){msg.pos=pos;send.push(pos)}
   postMessage(msg,send.map(a=>a.buffer))
  }catch(e){postMessage({ticket,error:e.message})}
 }

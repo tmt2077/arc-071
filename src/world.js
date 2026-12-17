@@ -1,10 +1,14 @@
 import * as T from 'three'
 import {v,view,forward,all,queue,clamp,mix,smooth,geometry} from './loader.js'
 
+import {sheets} from './sheets.js'
+import {storage} from './residency.js'
+import {ranges} from './range.js'
 import {carpet,landscape} from './surface.js'
 import {weather,skyShader} from './weather.js'
 import {powder,heightField,stampField} from './powder.js'
 export function stage(canvas){
+ const memory=storage(canvas.getContext('webgl2'))
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false})
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.96
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
@@ -14,8 +18,8 @@ export function stage(canvas){
  world.matrixAutoUpdate=false
  world.matrix.set(0,1,0,0, 0,0,1,0, -1,0,0,0, 0,0,0,1)
  scene.add(world)
- const sky=new T.HemisphereLight(0xdce6f4,0xc7b5a3,1.66)
- const sun=new T.DirectionalLight(new T.Color(1,.915,.832),5.05)
+ const sky=new T.HemisphereLight(0xd7e6fb,0xb9c2ce,1.68)
+ const sun=new T.DirectionalLight(new T.Color(.988,.928,.871),4.82)
  const origin=view(v(5200,0,1550)),offset=view(v(-.51,.75,.44)).multiplyScalar(24000)
  sun.target.position.copy(origin);sun.position.copy(origin).add(offset)
  sun.castShadow=true;sun.shadow.mapSize.set(4096,4096)
@@ -54,28 +58,29 @@ export function stage(canvas){
   portrait.intensity=4300+22000*close
   dome.position.copy(camera.position);dome.userData.cloudTime?.(t)
  }
- return {renderer,scene,camera,world,light,sun,tune,dome,get quality(){return quality}}
+ return {memory,renderer,scene,camera,world,light,sun,tune,dome,get quality(){return quality}}
 }
 
 export async function architecture(s,status){
  await weather(s)
  const g=all.get('g'),m=all.get('m')
  if(!g||!m)return
+ const surface=s.sheets=sheets(s),picture=surface.texture
  const tex=[],srgb=new Set(m.data.r.map(r=>r[0]))
  let done=0
- await queue(m.data.m,10,async(p,i)=>{tex[i]=await m.tex(p,srgb.has(i));if(++done%20===0)status(.85+.07*done/m.data.m.length,'装配材质')})
+ await queue(m.data.m,10,async(p,i)=>{tex[i]=await picture(m,p,srgb.has(i));if(++done%20===0)status(.85+.07*done/m.data.m.length,'装配材质')})
  const details=[]
- await queue(m.data.p,8,async (r,i)=>{details[i]=await m.tex(r)})
+ await queue(m.data.p,8,async (r,i)=>{details[i]=await picture(m,r)})
  const fine=all.get('w'),extra=[]
- if(fine)await queue(fine.data.images,6,async([id,color],i)=>{extra[i]=await fine.tex(id,!!color)})
+ if(fine)await queue(fine.data.images,6,async([id,color],i)=>{extra[i]=await picture(fine,id,!!color)})
  const addition=all.get('y')
  if(addition){
   for(let [d,n,p,snow] of addition.data.materials){
    const id=tex.length
-   tex.push(...await Promise.all([addition.tex(d,true),addition.tex(n)]))
+   tex.push(...await Promise.all([picture(addition,d,true),picture(addition,n)]))
    m.data.r.push([id,id+1,-1,snow,false])
    m.data.lookup.push(details.length)
-   details.push(await addition.tex(p))
+   details.push(await picture(addition,p))
   }
  }
  const outer=all.get('z')
@@ -83,7 +88,7 @@ export async function architecture(s,status){
   if(m.data.r.length!==outer.data.start)throw Error('外景材质表与模型不匹配')
   const layers=[]
   await queue(outer.data.materials,6,async([d,n,p,snow],j)=>{
-   const [a,b,c]=await Promise.all([outer.tex(d,true),outer.tex(n),outer.tex(p)])
+   const [a,b,c]=await Promise.all([picture(outer,d,true),picture(outer,n),picture(outer,p)])
    layers[j]=[a,b,c,snow]
   })
   for(const [a,b,rma,snow] of layers){
@@ -115,6 +120,7 @@ export async function architecture(s,status){
   if(steps)mat.defines={...mat.defines,STONE_RISER:1}
   if(i===111||i===112||i===113||i===114)mat.defines={...mat.defines,CARVED_BASE:1}
   if(i===204||i===205||i===201||i===203)mat.defines={...mat.defines,SNOW_STATUE:1}
+  if(i===55||i===52||i===56)mat.defines={...mat.defines,COURT_PAVERS:1}
   if(i===12)mat.defines={...mat.defines,DEEP_LEDGE:1}
   if(i===64||i===65)mat.defines={...mat.defines,FRONT_STONE:1}
   if(i===201)mat.defines={...mat.defines,PIERCED_RELIEF:1}
@@ -174,6 +180,14 @@ export async function architecture(s,status){
        diffuseColor.rgb*=1.24;
       #endif
       diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.98);
+     #elif defined(COURT_PAVERS)
+      // At distance the mineral faces subtend less than a pixel. Average
+      // their upward coverage before mixing snow and low-reflectance stone.
+      float compressed=smoothstep(4900.,13100.,length(vViewPosition));
+      float frostCobbles=smoothstep(.49,.914,.8*slope+.2*dot(normal,vertical));
+      vec3 patina=mix(vec3(.167,.174,.19),vec3(.38,.41,.453),smoothstep(.008,.32,age));
+      vec3 slab=mix(diffuseColor.rgb,winter,frost*.72);
+      diffuseColor.rgb=mix(slab,mix(diffuseColor.rgb*.67+vec3(.025),patina,frostCobbles*.65),compressed);
      #elif defined(DEEP_LEDGE)
       frost=smoothstep(.205,.49,slope*.95+dot(normal,vertical)*.05);
       winter=vec3(.778,.8,.844);
@@ -221,6 +235,7 @@ export async function architecture(s,status){
  if(ref!==s.illumination.data.layout.length)throw Error('光照采样与场景布局不匹配')
  s.world.updateMatrixWorld(true)
  s.staticGroups=groups
+ await surface.prepare(groups)
 }
 export function terrain(s){
  const bank=all.get('s'),data=bank.data,fields=[]
@@ -230,10 +245,10 @@ export function terrain(s){
   for(let i=0;i<2;i++)build(fields[i],materials[i])
   // Continue the snow across the entire original landscape with the same UV
   // scale and material, and an untouched pressure field outside the play area.
-  build({x0:0,y0:0,nx:1,ny:1,step:2},materials[2])
+  for(let i=2;i<materials.length;i++)build({x0:0,y0:0,nx:1,ny:1,step:2},materials[i])
  })
  function layer(kind){
-  const m=s.illumination.surface(snow.clone(),kind,s.illumination.data.snow[materials.length][0]);materials.push(m)
+  const m=s.illumination.surface(snow.clone(),kind,s.illumination.data.snow[materials.length]?.[0]||0);materials.push(m)
   return m
  }
  for(let id of [0,1]){
@@ -253,6 +268,7 @@ export function terrain(s){
   heightField(fields[id],bank,data.full[id])
  }
  landscape(s,layer('field'))
+ s.highlands=ranges(s,layer('ridge'))
  function floor(x,y){
   const low=fields[0].height(x,y)
   if(x<600)return low

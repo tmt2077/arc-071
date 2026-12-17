@@ -12,7 +12,41 @@ export function stream(s,key){
  const worker=new Worker(blob)
  URL.revokeObjectURL(blob)
  worker.postMessage({key})
- const pool=(navigator.deviceMemory||4)>=8?850e6:550e6
+ // Budget extra geometry independently from the files on disk. Keep a lower
+ // mesh for every placement, including when all optional uploads are evicted.
+ const mem=s.memory,MiB=1048576
+ const ledger=stats.cache={limit:0,live:0,reserved:0,committed:0,peak:0,staging:0,peakStaging:0,
+  released:0,evicted:0,cancelled:0,stalled:0,evictions:[0,0,0],byBand:[0,0,0],visibleBytes:[0,0,0],eligible:[0,0,0],
+  picked:[0,0,0],quality:1,frameMs:0,over:0,gl:mem.totals}
+ let pool=0,forceLimit=null,reserved=0,stageBytes=0,gpuBytes=0,pass=0,pressure=0,frameTime=0,accum=0,
+     avgCount=0,average=0,stable=0,filter=1
+ function adjust(dt,warming,seed){
+  // Only sustained frame time changes the distant budget. Do not react to
+  // a cold shader, a loading frame or a single slow presentation.
+  if(!seed&&!warming&&dt>0&&dt<.12&&!document.hidden){
+   average+=Math.min(.048,dt);avgCount++;accum+=dt
+   if(accum>=.78){
+    const sample=1000*average/avgCount
+    frameTime=frameTime?.42*frameTime+.58*sample:sample
+    ledger.frameMs=Math.round(frameTime*100)/100
+    if(frameTime>17.85){stable=0;pressure++}
+    else if(frameTime<14.95){pressure=0;stable++}
+    else{stable=0;pressure=0}
+    if(pressure>=2){filter=Math.max(.47,filter-.135);pressure=0}
+    else if(stable>=4){filter=Math.min(1,filter+.085);stable=0}
+    ledger.quality=filter
+    average=avgCount=accum=0
+   }
+  }
+  const pixels=s.renderer.domElement.width*s.renderer.domElement.height
+  const fixed=Math.max(0,mem.totals.total-gpuBytes)+pixels*12
+  const ceiling=[390,580,790][s.quality]*MiB
+  const allowance=[2160,2790,3530][s.quality]*MiB+Math.min(432*MiB,Math.max(0,pixels-2073600)*72)
+  const normal=Math.min(ceiling,Math.max(196*MiB,allowance-fixed))
+  const target=forceLimit??Math.floor(normal/(8*MiB))*8*MiB
+  if(!pool||forceLimit!==null||target<pool||target>=pool+24*MiB)pool=target
+  ledger.limit=pool
+ }
  const map=new Map(),sets=[],visible=[],requests=[],inbox=[],wait=new Map()
  let serial=0,clock=0,frame=0,lastPose=v(1e7),lastQ=new T.Quaternion(),update=true,lastLens=0
  const frustum=new T.Frustum(),projection=new T.Matrix4(),expanded=new T.Matrix4(),model=new T.Matrix4(),eye=v()
@@ -23,13 +57,14 @@ export function stream(s,key){
   let {part,base:offset,stride}=base.userData,entry=levels[part],g=base.geometry
   const set={base,entry,part,tiers:[null,null,base],list:[],batch:[[],[],[]],count:base.count}
   const mat=base.material
-  let copy=copies.get(mat)
+  const identity=mat.id+'|'+part
+  let copy=copies.get(identity)
   if(!copy){
    copy=mat.clone()
    copy.defines={...mat.defines}
    copy.onBeforeCompile=mat.userData.hook||T.Material.prototype.onBeforeCompile
-   s.illumination.surface(copy,'fine')
-   copies.set(mat,copy)
+   s.illumination.surface(copy,'fine',0,entry?.[0])
+   copies.set(identity,copy)
   }
   set.mat=copy
   if(!g.boundingBox)g.computeBoundingBox()
@@ -67,24 +102,25 @@ export function stream(s,key){
   set.unique=true
   for(const job of list)job.unique=true
   const ref=set.base.material
-  let copy=placed.get(ref)
+  const identity=ref.id+'|'+set.part
+  let copy=placed.get(identity)
   if(!copy){
    copy=ref.clone();copy.defines={...ref.defines}
    copy.onBeforeCompile=ref.userData.hook||T.Material.prototype.onBeforeCompile
-   s.illumination.surface(copy,'placed')
-   placed.set(ref,copy)
+   s.illumination.surface(copy,'placed',0,set.entry[0])
+   placed.set(identity,copy)
   }
   set.mat=copy
  }
  function prime(){
   // One tiny surface per material warms the fine-mesh shaders without loading all the far geometry.
   const shell=new T.Group(),g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute([0,0,1,0,1,1,0,0,2],3))
-  g.setAttribute('uv',new T.Float32BufferAttribute([0,0,0,1,1,1],2))
-  g.setAttribute('normal',new T.Float32BufferAttribute([1,0,0,1,0,0,1,0,0],3))
+  g.setAttribute('uv',new T.Uint16BufferAttribute([0,0,0,1,1,1],2))
   g.setAttribute('referencePoint',new T.Float32BufferAttribute([0,0,0],1))
   g.setAttribute('sampleIndex',new T.InstancedBufferAttribute(new Float32Array(1),1))
   g.setAttribute('localLight',new T.Uint8BufferAttribute(new Uint8Array(12),4,true))
+  g.setAttribute('surfaceKey',new T.Uint16BufferAttribute([0,0,1,0,0,1,1,0,2,1,0,0],4))
+  g.setAttribute('normal',g.attributes.surfaceKey)
   g.setIndex([0,1,2])
   const seen=new Set()
   for(const set of sets){
@@ -146,11 +182,12 @@ export function stream(s,key){
  let uploading=null
  function beginTransfer(job,p){
   const slots=[
-   ['position',p.pos,3,gl.FLOAT],['normal',p.norm,4,gl.BYTE],['uv',p.uv,2,gl.FLOAT],job.unique?['localLight',p.ref,4,gl.UNSIGNED_BYTE]:['referencePoint',p.ref,1,gl.FLOAT],
+   ['surfaceKey',p.key4,4,gl.UNSIGNED_SHORT],['uv',p.uv,2,gl.UNSIGNED_SHORT],job.unique?['localLight',p.ref,4,gl.UNSIGNED_BYTE]:['referencePoint',p.ref,1,gl.FLOAT],
    ['index',p.ix,1,p.ix.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT]]
   p.clones.forEach((data,i)=>slots.push(['localLight'+i,data,4,gl.UNSIGNED_BYTE]))
   const g=new T.BufferGeometry()
-  const helper=__TEST__?new T.BufferGeometry():null
+  const helper=__TEST__&&p.pos?new T.BufferGeometry():null
+  if(helper)helper.setAttribute('position',new T.BufferAttribute(p.pos,3))
   return {job,p,slots,g,helper,clones:[],index:0,offset:0,buffer:null}
  }
  function advanceTransfer(warming){
@@ -164,12 +201,12 @@ export function stream(s,key){
    if(!current.buffer){
     const b=gl.createBuffer(),target=index?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER
     // Element bindings are VAO state. Reserve them on a private VAO, preserving Three's last binding.
-    const previous=index?gl.getParameter(gl.VERTEX_ARRAY_BINDING):null
+    const previous=index?s.memory.vao:null
     if(index)gl.bindVertexArray(uploadVAO)
     gl.bindBuffer(target,b);gl.bufferData(target,data.byteLength,gl.STATIC_DRAW)
     gl.bindBuffer(target,null)
     if(index)gl.bindVertexArray(previous)
-    current.buffer=b
+    current.buffer=b;job.buffers.push(b);job.uploaded+=data.byteLength;gpuBytes+=data.byteLength
     const attr=new T.GLBufferAttribute(b,type,itemSize,data.BYTES_PER_ELEMENT,data.length/itemSize,name==='normal'||name.startsWith('localLight'))
     const extra=name.startsWith('localLight')&&name.length>10
     if(extra)current.clones.push(attr)
@@ -192,10 +229,13 @@ export function stream(s,key){
   gl.bindBuffer(gl.COPY_WRITE_BUFFER,null)
   if(current.index!==slots.length)return
   uploading=null
-  job.pending=false;update=true
+  releaseTicket(job);update=true
   const [lo,span]=job.meta
   g.boundingBox=new T.Box3(v(...lo),v(...lo).add(v(...span)))
   g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere())
+  // The shader reads the normal from word four. Three selects a flat fragment
+  // variant if there is no normal attribute, so alias the same GPU storage.
+  g.setAttribute('normal',g.attributes.surfaceKey)
   for(let [i,set] of job.targets.entries()){
    const geo=new T.BufferGeometry()
    geo.attributes={...g.attributes};geo.index=g.index;geo.boundingBox=g.boundingBox;geo.boundingSphere=g.boundingSphere
@@ -213,31 +253,37 @@ export function stream(s,key){
    s.world.add(o);set.tiers[job.tier]=o
   }
   job.loaded=true;job.used=clock;stats.received++;stats.bytes+=job.file[1]
-  job.size=job.file[3]*(28+4*p.clones.length)+job.file[4]*3*p.ix.BYTES_PER_ELEMENT
-  stats.active+=job.size
+  if(job.attributes!==job.uploaded)throw Error('网格上传大小不匹配')
+  stats.active+=job.cost
+  // WebGL copies uploads synchronously. Drop the CPU transfer immediately;
+  // cluster bounds and index counts are separately owned by the draw table.
+  if(!helper)for(const [,data] of slots)data.buffer.transfer?.(0)
  }
  function request(job){
   const ticket=++serial,asset=job.file,id=asset[0]
   wait.set(ticket,job)
-  job.pending=true;job.attempts++
+  job.pending=true;job.attempts++;job.uploaded=0
+  reserved+=job.cost;stageBytes+=job.scratch
   const reads=job.unique?job.targets.map(set=>{
    const {base,stride}=set.base.userData
    return s.illumination.slice(base,stride)
   }):[]
-  worker.postMessage({ticket,asset,reads,meta:job.meta,source:new URL('data/'+id+'.bin?v='+asset[2],document.baseURI).href,inline:window.__archive?.[id]},reads.map(row=>row.buffer))
+  worker.postMessage({ticket,asset,reads,pick:__TEST__&&window.traceSurfaces,meta:job.meta,source:new URL('data/'+id+'.bin?v='+asset[2],document.baseURI).href,inline:window.__archive?.[id]},reads.map(row=>row.buffer))
  }
  worker.onmessage=({data:p})=>{
   const job=wait.get(p.ticket);wait.delete(p.ticket)
   if(!job)return
-  if(p.error){job.pending=false;job.retryAt=clock+job.attempts*4
+  if(p.error){releaseTicket(job);update=true;job.retryAt=clock+job.attempts*4
    if(job.attempts>=3){stats.failed++;console.warn('Detail unavailable',job.file[0],p.error)}
-  }else inbox.push([job,p])
+  }else if(job.protected!==pass&&stats.active+reserved>pool){discard(job);update=true}
+  else{inbox.push([job,p]);inbox.sort((a,b)=>a[0].rank-b[0].rank)}
+  meters()
  }
  function want(q,tier,priority){
   const asset=q.set.entry[1+tier]
   if(!asset)return
   const job=map.get(asset[0])
-  if(job.loaded||job.pending||job.retryAt>clock||job.attempts>=3)return
+  priority+=10000*q.band
   if(job.priority===1e9)requests.push(job)
   job.priority=Math.min(job.priority,priority)
  }
@@ -278,22 +324,101 @@ export function stream(s,key){
   stats.visible[tier]+=n;stats.triangles[tier]+=triangles
   if(tier<2)map.get(set.entry[tier+1][0]).used=clock
  }
- function reclaim(){
-  if(stats.active<pool||frame%61!==0)return
-  const candidates=Array.from(map.values()).filter(q=>q.loaded&&clock-q.used>7).sort((a,b)=>a.used-b.used)
-  for(let job of candidates){
-   if(stats.active<pool*.79)break
-   job.loaded=false;job.pending=false;job.attempts=0;stats.active-=job.size
-   for(let set of job.targets){
-    const o=set.tiers[job.tier]
-    if(!o)continue
-    s.world.remove(o);o.dispose?.();o.geometry.dispose()
-    set.tiers[job.tier]=null
+ function bytes(job){
+  const n=job.file[3],tris=job.file[4],copies=job.unique?job.targets.length-1:0
+  job.attributes=n*(16+4*copies)+tris*3*(n<=65535?2:4)
+  job.cost=job.attributes+(job.unique?0:job.targets.reduce((sum,g)=>sum+68*g.count,0))
+  // Includes packed vertex input, two extra copies of the transfer and worker scratch.
+  job.scratch=job.attributes+16*n+job.file[1]*3+1048576
+  job.band=2;job.protected=0;job.used=-99;job.seen=0;job.retryAt=0;job.buffers=[]
+ }
+ for(const job of map.values())bytes(job)
+ function meters(){
+  ledger.live=stats.active;ledger.reserved=reserved;ledger.staging=stageBytes
+  ledger.committed=stats.active+reserved;ledger.peak=Math.max(ledger.peak,ledger.committed)
+  ledger.peakStaging=Math.max(ledger.peakStaging,stageBytes)
+  ledger.over=Math.max(0,ledger.committed-pool)
+ }
+ function releaseTicket(job){
+  job.pending=false
+  reserved-=job.cost;stageBytes-=job.scratch
+ }
+ function dispose(job){
+  job.loaded=false;job.attempts=0;stats.active-=job.cost;gpuBytes-=job.attributes
+  ledger.evicted++;ledger.released+=job.cost;ledger.evictions[job.band]++
+  for(const set of job.targets){
+   const o=set.tiers[job.tier]
+   if(!o)continue
+   s.world.remove(o);o.dispose?.();o.geometry.dispose()
+   set.tiers[job.tier]=null
+  }
+  // Some buffers were uploaded, then culled before Three ever saw them.
+  // Shared buffers are only deleted once, after all placements are detached.
+  for(const b of job.buffers)if(mem.has(b))gl.deleteBuffer(b)
+  job.buffers.length=0
+  job.retryAt=clock+.52
+ }
+ function discard(job){
+  for(const b of job.buffers)if(mem.has(b))gl.deleteBuffer(b)
+  job.buffers.length=0;gpuBytes-=job.uploaded;job.uploaded=0
+  releaseTicket(job);job.attempts=0;job.retryAt=clock+.28;ledger.cancelled++
+ }
+ function admit(seed){
+  // Most important requests first. History gives a small hysteresis window
+  // inside a band. Prefetch costs are reserved before a worker can allocate.
+  ++pass
+  for(const r of requests){
+   r.band=r.priority>=20000?2:r.priority>=10000?1:0
+   r.rank=r.priority-(r.loaded?.75:r.pending?.37:0)
+  }
+  requests.sort((a,b)=>a.rank-b.rank)
+  let picked=0
+  const eligible=ledger.eligible,accepted=ledger.picked
+  eligible.fill(0);accepted.fill(0)
+  for(const r of requests){
+   eligible[r.band]+=r.cost
+   if(picked+r.cost>pool||(!r.loaded&&!r.pending&&(r.retryAt>clock||r.attempts>=3)))continue
+   picked+=r.cost;accepted[r.band]+=r.cost
+   r.protected=pass
+  }
+  // Unneeded jobs can finish while there is room, eliminating churn on a turn.
+  // A lower budget or a near miss reclaims the farthest cold entries first.
+  let debt=picked-pool
+  for(const r of map.values())if((r.pending||r.loaded)&&r.protected!==pass)debt+=r.cost
+  if(debt>0){
+   const cold=[]
+   for(const r of map.values())if(r.loaded&&r.protected!==pass)cold.push(r)
+   cold.sort((a,b)=>b.band-a.band||a.used-b.used||b.cost-a.cost)
+   for(const r of cold){
+    if(debt<=0)break
+    dispose(r);debt-=r.cost
    }
+   for(let i=inbox.length-1;i>=0&&debt>0;i--){
+    const r=inbox[i][0]
+    if(r.protected!==pass){discard(r);inbox.splice(i,1);debt-=r.cost}
+   }
+   if(debt>0&&uploading&&uploading.job.protected!==pass){
+    discard(uploading.job);uploading=null
+   }
+  }
+  if(!seed)for(const job of requests){
+   if(wait.size>=3||inbox.length>=2||ledger.over>0&&stats.active+reserved>pool)break
+   if(job.protected!==pass||job.loaded||job.pending)continue
+   if(stats.active+reserved+job.cost>pool){ledger.stalled++;continue}
+   if(stageBytes&&stageBytes+job.scratch>[116,164,224][s.quality]*MiB){ledger.stalled++;break}
+   request(job)
+  }
+  meters()
+ }
+ function summarize(){
+  ledger.byBand.fill(0);ledger.visibleBytes.fill(0)
+  for(let r of map.values())if(r.loaded){
+   ledger.byBand[r.band]+=r.cost
+   if(r.used===clock)ledger.visibleBytes[r.band]+=r.cost
   }
  }
  function refresh(c,dt,seed=false,warming=false){
-  clock+=dt;frame++
+  clock+=dt;frame++;adjust(dt,warming,seed)
   advanceTransfer(warming)
   stats.pending=wait.size+inbox.length+(uploading?1:0)
   const cam=s.camera
@@ -331,8 +456,10 @@ export function stream(s,key){
     else if((measure>28&&weight<4850*scale)||(measure>74&&weight<10400*scale)||measure>288||main<1350*scale)tier=set.entry[2]?1:(!beyond&&weight<4640*scale&&measure>19&&set.entry[1][4]<95000?0:2)
     if(beyond&&set.entry[2]&&pixels>87)tier=1
     if(beyond&&set.part>=203&&set.part<=205&&pixels>133&&centerDist-q.r<95000)tier=1
+    if(set.entry[2]&&(set.part>=206&&set.part<=208||set.part===274)&&pixels>23/scale)tier=1
+    if(set.part===18&&set.entry[2]&&main<20500&&pixels>43)tier=1
     const score=(weight+156)/(measure+100)+(!beyond&&q.r>1400?1:0)+(beyond?12:0)
-    const mountain=beyond&&pixels>87&&tier===1
+    const mountain=beyond&&pixels>23&&tier===1
     q.ridge=mountain
     q.steep=mountain&&centerDist<131000&&((set.part>=203&&set.part<=205)||set.part===225)
     if(set.part>=236&&set.part<=253&&pixels>5&&set.entry[1][4]<51000){
@@ -342,6 +469,15 @@ export function stream(s,key){
      const use=d>4200&&set.entry[2]&&error<(q.active===1?.33:.286)
      tier=use&&!(__TEST__&&window.review?.allTrees)?1:0
     }
+    // Distances in cm. Treat projected landmarks and player-adjacent surfaces
+    // as higher priority, regardless of the location of their mesh pivot.
+    const close=!beyond&&(main<1390||main<2000&&pixels>340)
+    q.band=close?0:!beyond&&main<9200?1:2
+    if(!close&&set.entry[2]&&tier===0&&main>2580&&set.entry[4]>0){
+     const error=set.entry[4]*q.stretch*factor/Math.max(d,1)
+     if(error<(q.active===1?.48:.33))tier=1
+    }
+    if(filter<.96&&q.band===2&&!q.steep&&pixels<22/filter&&q.r<12000)tier=2
     if(tier===2){if(q.active!==2)stats.changes++;q.active=2;set.batch[2].push(q);continue}
     if(tier<2){
      if(set.entry[2]&&set.entry[1][4]>320000&&!set.tiers[0])want(q,1,.12+score*.74)
@@ -351,12 +487,11 @@ export function stream(s,key){
     visible.push(q)
    }
   }
-  requests.sort((a,b)=>a.priority-b.priority)
-  if(!seed)for(let job of requests){if(wait.size>=3||inbox.length>=3)break;request(job)}
+  admit(seed)
   stats.pending=wait.size+inbox.length+(uploading?1:0)
-  visible.sort((a,b)=>a.order-b.order)
+  visible.sort((a,b)=>a.band-b.band||a.order-b.order)
   let budget=[2900000,5950000,8200000][quality]
-  let wanted=0,covered=0,ridgeBudget=[85000,330000,760000][quality]
+  let wanted=0,covered=0,ridgeBudget=filter*[150000,560000,1340000][quality]
   for(let q of visible){
    const set=q.set
    let level=q.want
@@ -367,7 +502,7 @@ export function stream(s,key){
     const cost=set.entry[1+((set.part>=236&&set.part<=253)?0:level)][4]
     if(level===1&&(q.steep||set.part===278&&q.d<5000))break
     if(level===1&&q.ridge&&cost<=ridgeBudget){ridgeBudget-=cost;break}
-    if(cost>budget&&q.d>665&&!(q.set.part>=236&&q.set.part<=253))continue
+    if(cost>budget*(q.band===0?1:filter)&&q.d>665&&!(q.set.part>=236&&q.set.part<=253&&q.band<2))continue
     budget-=cost;break
    }
    if(q.want<2&&level===q.want)covered++
@@ -376,7 +511,7 @@ export function stream(s,key){
   }
   stats.covered=wanted?covered/wanted:1;stats.skipped=stats.rangeCount=0;stats.triangles.fill(0);stats.visible.fill(0)
   for(let set of sets)for(let tier=0;tier<3;tier++)flush(set,tier)
-  reclaim()
+  summarize()
  }
  function inspect(x,y){
   cast.setFromCamera({x:x/720-1,y:1-y/405},s.camera);cast.near=1;cast.far=380000
@@ -393,6 +528,7 @@ export function stream(s,key){
   }
   return res.sort((a,b)=>a[0]-b[0]).slice(0,4)
  }
- return {refresh,stats,sets,ranges,prime,collision,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
+ return {refresh,stats,sets,ranges,prime,collision,
+  limit:__TEST__?n=>{forceLimit=n;update=true}:null,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
 }
 

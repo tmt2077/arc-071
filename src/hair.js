@@ -6,11 +6,13 @@ import {guides} from './locks.js'
 export function strands(bank,groups,head,rig){
  const motion=all.get('j'),simulation=guides(motion,head,rig)
  const paths=groups.map(([n,r])=>[n,bank.get(r,Int16Array)])
+ const f=all.get('f'),detail=f.data.hair
+ paths[0][1]=f.get(detail[0],Int16Array)
  const count=paths.reduce((k,[n,a])=>k+a.length/3,0)
  const point=new Float32Array(count*6),tan=new Int8Array(count*6),strand=new Float32Array(count*8)
  const skin=new Uint16Array(count*6)
  // Occlusion on the two rigid hair groups stays in head space.
- const cube=motion.get(motion.data.v,Uint8Array),pairs=cube.length/6
+ const cube=f.get(detail[2],Uint8Array),pairs=cube.length/6
  if(pairs!==paths.slice(0,2).reduce((n,[,p])=>n+p.length/3,0))throw Error('Strand volume mismatch')
  const minus=new Uint8Array(count*8),plus=new Uint8Array(count*8)
  for(let k=0;k<2*pairs;k++){
@@ -28,7 +30,7 @@ export function strands(bank,groups,head,rig){
   if(id===3)fringeFirst=j
   if(id===4)fringeEnd=j
   const curves=a.length/(3*n)
-  const bind=id>1?motion.get(motion.data.b[id-2],Uint16Array):null,coefficient=motion.get(motion.data.c[id])
+  const bind=id>1?motion.get(motion.data.b[id-2],Uint16Array):null,coefficient=id===0?f.get(detail[1]):motion.get(motion.data.c[id])
   for(let c=0;c<curves;c++){
    const r=c*3*n,phase=((c*23827+id*671)%7841)/7841
    for(let k=0;k<n;k++){
@@ -94,7 +96,7 @@ export function strands(bank,groups,head,rig){
      p+=guidePoint(x,j,w);
      tangent+=guidePoint(x+16,j,w);
      float breeze=(sin(clock*3.4-t*4.5+seed*2.)+.4*cos(clock*5.13-t*7.8+seed*6.28));
-     p.z+=breeze*t*t*(kind<2.5?.58:.23);
+     p.z+=breeze*t*t*(kind<2.5?.031:.018);
     }
     vec4 at=modelViewMatrix*vec4(p,1.);
     V=normalize(-at.xyz);
@@ -138,8 +140,8 @@ export function strands(bank,groups,head,rig){
     float t=strand.y,w=strand.z;
     float l=dot(T0,L),v=dot(T0,eye);
     float h=dot(normalize(eye+L),T0);
-    float rough=mix(.306,.392,strand.w);
-    float spec=mix(.58,.515,strand.w);
+    float rough=mix(.359,.419,strand.w);
+    float spec=mix(.41,.47,strand.w);
     vec3 tint=mix(vec3(.07,.05,.04),vec3(.026042,.018808,.014468),strand.w);
     float cuticle=.12+(w-.5)*.086;
     float s1=exp(-4.05*(h+cuticle)*(h+cuticle)/(rough*rough));
@@ -207,7 +209,7 @@ export function strands(bank,groups,head,rig){
      float forwardScatter=2.71*strandBand*(.43+.57*s1)*(.108+2.04*w4)*(.56+.50*litCore);
      forwardScatter+=band*band*band*(.026+.66*w5)*(.24+.76*litCore)*(.5+.5*s2);
      float skyScatter=skyBand*(.001+.115*w4)+.56*rim*(.153+1.33*w5);
-     float exposure=mix(.52,1.,smoothstep(.013,.143,t));
+     float exposure=mix(.65,.91,smoothstep(.0,.165,t));
      c+=exposure*(forwardScatter*vec3(1.19,1.,.82)+skyScatter*vec3(.89,1.,1.16));
      // Longer paths through the bundle remove the white grazing flash.
      // The forward lobe remains strongest with the light behind the fibre.
@@ -217,6 +219,13 @@ export function strands(bank,groups,head,rig){
      c=min(c,floorLight)+filtered;
      c+=vec3(.0055,.0031,.0018)*(.38+.62*w)*smoothstep(.12,.63,alignment);
     }
+    // Match the broken edge at the base to the shaft. Keep the direction
+    // and cuticle response while rolling the brightest samples into the bundle.
+    vec3 tintRoot=vec3(.0148,.0119,.0125);
+    float rootMask=(1.-strand.w)*(1.-smoothstep(.0,.32+.12*w,t));
+    c=mix(c,max(c,tintRoot*(.49+1.76*w*w)),rootMask*.8);
+    c=c/(1.+c*mix(2.82,.97,strand.w));
+    c*=mix(.923,1.,strand.w);
     gl_FragColor=vec4(c,1.);
     #ifndef TONE_MAPPING
      // Encode the screen-space fibre axis for directional HDR resolve.
@@ -229,7 +238,7 @@ export function strands(bank,groups,head,rig){
     #include <colorspace_fragment>
     #ifdef SCALP_ROOT
      // Vary the first visible point of each curve to avoid a comb-like edge.
-     float hairline=mix(.222,1.,smoothstep(.0,.069+.063*w,t));
+     float hairline=mix(.41,1.,smoothstep(.0,.059+.035*w,t));
      // From grazing angles the hair itself forms the silhouette. Carry its
      // depth through the aerial perspective and focus passes.
      gl_FragColor.a=mix(1.,hairline,smoothstep(.13,.51,dot(eye,N)));

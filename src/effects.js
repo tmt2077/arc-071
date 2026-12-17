@@ -111,17 +111,22 @@ export class Effects{
     t:0,life:cloud?.52+Math.random()*.17:.19+Math.random()*.28,cloud,tone:Math.random()})
   }
   if(this.spray.length>this.maxPowder)this.spray.splice(0,this.spray.length-this.maxPowder)
-  if(!foe)this.sound?.foot(fast)
  }
  impact(point,count,foe,k){
   const color=k===1||k===2?blue:gold
   this.burst(point,color,count>40?47:17,390)
   this.hitSpot=point.clone();this.impactAge=0
   this.labels.push({p:point.clone().add(v(0,rand()*48,70)),count,foe,age:0})
-  this.sound?.strike(count);if(!foe)this.red=.5
+  if(!foe)this.red=.5
  }
  fire(id,n,len,c,event=[]){
   const {p,e}=c,rig=p.rig
+  if(id===80000001)this.sound?.cue(14,.81)
+  if(id===80009904||id===80009998)this.sound?.cue(15,id===80009904?.87:.89)
+  if(id===80003101)this.sound?.cue(16,.52)
+  if(id===80009900)this.sound?.cue(16,.62)
+  if(id===80000002)this.sound?.cue(17,.87)
+  if(id===80008801)this.sound?.cue(4,.83)
   const beam=id===80000001||id===80000002,ring=id===80003101,rain=id===80009900,final=id===80009998
   if(id===80008801){this.burst(p.p.clone().addScaledVector(forward(p.yaw),195),gold,75,520);return}
   if([80009902,80009910,80009999].includes(id)){this.burst(rig.pin('pelvis'),blue,53,483);return}

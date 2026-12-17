@@ -105,7 +105,7 @@ export async function ornaments(fx){
      if(!kind){
       fx.charge=t0
       circle(pt.clone().addScaledVector(axis,29),axis,73-49*t0,amber,.86*f)
-      tap(12,pt,w*1.7,w*1.7,-time*3.4,amber,.52*f)
+      tap(12,pt,w*1.7,w*1.7,-time*3.4,amber,.62*f,t0)
      }
     }else if(kind<5){
      const col=key(2,t0)
@@ -129,11 +129,11 @@ export async function ornaments(fx){
       tap(10,tip,28*size,26*size,phase,edgeColor,reveal)
       band(11,hilt,tip,9*size,1.65*size,edgeColor,reveal,edgeColor,.85*reveal)
       band(3,hilt,tip,1.6*size,.38*size,edgeColor,.81*reveal,edgeColor,reveal)
-      if(!rear)band(13,hilt,hilt.clone().addScaledVector(dir,-109*size),24*size,47*size,edgeColor,.56*reveal,edgeColor,0,time*.8)
+      if(!rear)band(13,hilt,hilt.clone().addScaledVector(dir,-109*size),24*size,47*size,edgeColor,.56*reveal,edgeColor,0,Math.min(1,t0*.91+.078*(i%3)/2))
      }
     }else if(kind<=8){
      const end=p.rig.pin('a0')
-     band(12,p.rig.pin('a1'),end,39,51,frost,.43,frost,.76,time*1.7)
+     band(12,p.rig.pin('a1'),end,39,51,frost,.43,frost,.76,(t0*3)%1)
      tap(10,end,81,53,-time,frost,.91)
     }else if(kind<=10){
      const col=kind===9?red:amber,f=Math.min(1,t0*5,(1-t0)*6),dir=aim.clone().sub(pt).normalize()
@@ -148,13 +148,17 @@ export async function ornaments(fx){
      }
      if(kind===9){
       blade(pt,dir,1.7*f,time,col,f)
-      band(12,pt.clone().addScaledVector(dir,-276),pt.clone().addScaledVector(dir,228),110,90,col,f,col,.69*f,time*2)
+      band(12,pt.clone().addScaledVector(dir,-276),pt.clone().addScaledVector(dir,228),110,90,col,f,col,.69*f,(t0*2)%1)
      }
     }else if(kind===11){
      const f=Math.min(1,t0*7,(1-t0)*6)
      for(let i=0;i<3;i++){
       const a=i*2.0944+time*2.3
-      tap(13,pt.clone().addScaledVector(v(Math.cos(a),Math.sin(a),.41*Math.sin(2*a)),207),97,106,a,frost,.57*f)
+      const dir=v(Math.cos(a),Math.sin(a),.41*Math.sin(2*a))
+      const position=pt.clone().addScaledVector(dir,215)
+      const front=position.clone().sub(p.rig.pin('a4')).normalize().dot(axis)
+      const phase=.74*t0+.115*i,light=.405*f*(.44+.56*smooth(front,-.85,.33))
+      tap(13,position,77+13*t0,94,a,frost,light,phase)
      }
     }else{
      const col=key(1,t0),w=kind===13?188:118
@@ -176,19 +180,24 @@ export async function ornaments(fx){
      tap(0,tip,20*size,18*size,-time*.67,amber,.64*f)
     }
     if(s.age>s.wait&&!s.ring){
-     const tail=s.p.clone().addScaledVector(dir,-Math.min(780*size,s.src.distanceTo(s.p)))
-     const start=s.p.clone().addScaledVector(dir,-138*size)
-     band(11,s.p,tail,thickness*1.1,thickness*2.6,col,.88*(s.hit?.93:1)*f,col,.1*f)
-     band(4,start,start.clone().addScaledVector(dir,-461*size),thickness*2,.6,col,f,col,0,time*2)
-     band(3,start,start.clone().addScaledVector(dir,-517*size),.83,thickness*.21,col,f,col,0)
+     const distance=s.src.distanceTo(s.p),offset=Math.min(138*size,distance)
+     const tail=s.p.clone().addScaledVector(dir,-Math.min(780*size,distance))
+     const start=s.p.clone().addScaledVector(dir,-offset)
+     if(distance>2)band(11,s.p,tail,thickness*1.1,thickness*2.6,col,.88*(s.hit?.93:1)*f,col,.1*f)
+     if(distance>offset+2){
+      band(4,start,s.p.clone().addScaledVector(dir,-Math.min(distance,offset+461*size)),thickness*2,.6,col,f,col,0,time*2)
+      band(3,start,s.p.clone().addScaledVector(dir,-Math.min(distance,offset+517*size)),.83,thickness*.21,col,f,col,0)
+     }
     }
     continue
    }
    const col=key(0,s.age/s.life),k=Math.min(1,(s.life-s.age)*18,s.age*19)
    const w=(s.id===80000001?17:24)*(.56+.055*Math.sin(time*93))*k
-   const A=s.p,B=s.end,delta=B.clone().sub(A).normalize()
+   const A=s.p,delta=s.end.clone().sub(A).normalize()
+   const B=s.end.clone().addScaledVector(delta,-Math.min(72,A.distanceTo(s.end)*.30))
    const right=delta.clone().cross(Z).normalize(),up=right.clone().cross(delta).normalize()
    band(1,A,B,w*3.3,w*4.1,col,k,col,k,time*2.15)
+   band(11,A,B,w*2.4,w*2.6,col,.41*k,amber,.59*k)
    band(4,A,B,w*1.05,w*1.51,amber,.79*k,col,.6*k,-time*4.1)
    band(3,A,B,w*.23,w*.33,whiteCore,k,amber,k)
    tap(10,A,123,73,-time,col,k);tap(0,A,175,17,.035,whiteCore,.83*k)

@@ -36,6 +36,14 @@ export function surfaces(bank,collections){
   t.wrapS=t.wrapT=T.RepeatWrapping
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter
   t.generateMipmaps=false;t.flipY=false;t.anisotropy=8;t.needsUpdate=true
+  // A bank may serve more than one section. Retire it only after every
+  // associated texture has been uploaded into this renderer. Context loss
+  // restarts the encrypted load, so no CPU mip copy is needed for recovery.
+  b.waiting=(b.waiting||0)+1
+  t.onUpdate=()=>{
+   t.onUpdate=null
+   if(--b.waiting===0){b.buf.transfer?.(0);b.buf=null}
+  }
   bytes+=source.byteLength
   pool.set(key,t)
   return t

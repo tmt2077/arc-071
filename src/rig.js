@@ -95,7 +95,7 @@ export class Rig {
     this.dir=angle(this.dir+clamp(angle(dir-this.dir),-8.11578*dt,8.11578*dt))
     const d=(this.dir*4/Math.PI+8)%8,l=Math.floor(d),w=d-l
     const p=a['Step'+l],q=this.foe?p:a['Step'+((l+1)%8)]
-    const fast=this.foe?0:smooth(speed,255,468)*(1-smooth(Math.abs(this.dir),.2617994,.8726646))
+    const fast=this.foe?0:smooth(speed,285,413)*(1-smooth(Math.abs(this.dir),.2617994,.8726646))
     this.phase=(this.phase+speed*dt/Math.max(1,mix(mix(p.stride,q.stride,w),a.Sprint?.stride||1,fast)))%1
     const moving=smooth(speed,4,this.foe?115:96)
     const idle=1-moving,m0=moving*(1-w)*(1-fast),m1=moving*w*(1-fast)
@@ -105,7 +105,7 @@ export class Rig {
    }
    this.moving=speed>1
   }
-  const fade=!act ? .19 : act.name.startsWith('Flinch')?.074:act.name==='Fall'?.17:act.name.startsWith('Slip')?.076:.124
+  const fade=!act ? .19 : act.name.startsWith('Flinch')?.074:act.name==='Fall'?.17:act.to!==undefined&&!this.foe?.071:act.name.startsWith('Slip')?.076:.124
   this.blend=clamp(this.blend+dt/fade)
   if(this.blend<1){
    const w=1-smooth(this.blend,0,1)

@@ -1,0 +1,205 @@
+import * as T from 'three'
+import {v,queue} from './loader.js'
+
+// Read the size from the compressed header without creating a full-size bitmap.
+function dimensions(a){
+ const fmt=a[15]
+ if(String.fromCharCode(...a.subarray(8,15))!=='WEBPVP8')return null
+ if(fmt===32)return [(a[26]|a[27]<<8)&16383,(a[28]|a[29]<<8)&16383]
+ if(fmt===88)return [1+(a[24]|a[25]<<8|a[26]<<16),1+(a[27]|a[28]<<8|a[29]<<16)]
+ if(fmt===76)return [1+(a[21]|(a[22]&63)<<8),1+((a[22]>>6)|a[23]<<2|(a[24]&15)<<10)]
+ return null
+}
+// Estimate surface length covered by one repetition of the image. Use a
+// weighted high percentile so that a degenerate UV does not pin every mip.
+function span(g){
+ const p=g.attributes.position,u=g.attributes.uv,idx=g.index
+ if(!p||!u||!idx)return 1e4
+ let sizes=[],total=0
+ const a=new T.Vector3(),b=a.clone(),c=a.clone()
+ const step=3*Math.max(1,Math.floor(idx.count/684))
+ for(let i=0;i+2<idx.count;i+=step){
+  const x=idx.getX(i),y=idx.getX(i+1),z=idx.getX(i+2)
+  a.fromBufferAttribute(p,x);b.fromBufferAttribute(p,y);c.fromBufferAttribute(p,z)
+  const area=b.sub(a).cross(c.sub(a)).length()
+  const tex=Math.abs((u.getX(y)-u.getX(x))*(u.getY(z)-u.getY(x))-(u.getX(z)-u.getX(x))*(u.getY(y)-u.getY(x)))
+  if(!(area>.002&&tex>1e-10))continue
+  const weight=Math.sqrt(area)
+  sizes.push([Math.sqrt(area/tex),weight]);total+=weight
+ }
+ sizes.sort((a,b)=>a[0]-b[0])
+ let lo=total*.87
+ for(const [size,w]of sizes){lo-=w;if(lo<=0)return Math.max(1,size)}
+ return 1e4
+}
+export function sheets(s){
+ const pages=new Map(),used=[],pending=[],parts=[],needs=[]
+ const frustum=new T.Frustum(),projection=new T.Matrix4(),guard=new T.Matrix4()
+ const stats={original:0,bytes:0,byBand:[0,0,0],counts:[0,0,0],levels:[0,0,0,0],swaps:0,failures:0,rejected:0,busy:0,encoded:0}
+ let tick=0,seconds=0,workers=0,settled=false,next=0
+ function texture(bank,ref,srgb=false){
+  if(!ref)return null
+  const t=new T.Texture()
+  if(srgb)t.colorSpace=T.SRGBColorSpace
+  t.wrapS=t.wrapT=T.RepeatWrapping;t.flipY=false;t.anisotropy=4
+  const a=bank.get(ref),wh=dimensions(a)
+  pages.set(t,{t,a,w:wh?.[0],h:wh?.[1],dim:wh?Math.max(...wh):0,views:[],alpha:false,level:-1,
+   bytes:0,d:1e8,band:2,last:-10,drop:-1,hold:-1,pending:false})
+  return t
+ }
+ function compressed(page){
+  if(!page.blob){
+   page.blob=new Blob([page.a],{type:'image/webp'})
+   stats.encoded+=page.blob.size;page.a=null
+  }
+  return page.blob
+ }
+ async function read(page,l){
+  const options={colorSpaceConversion:'none',premultiplyAlpha:'none'}
+  if(l>0)Object.assign(options,{resizeWidth:Math.max(1,page.w>>l),resizeHeight:Math.max(1,page.h>>l),resizeQuality:'high'})
+  const bitmap=await createImageBitmap(compressed(page),options)
+  if(!page.dim){page.w=bitmap.width;page.h=bitmap.height;page.dim=Math.max(page.w,page.h)}
+  return bitmap
+ }
+ function upload(page,l,image,hot){
+  const {t}=page
+  const w=image.width,h=image.height
+  if(page.level>=0){t.dispose();t.image?.close?.();stats.swaps++}
+  t.image=image;t.needsUpdate=true
+  let size=0
+  for(let x=w,y=h;;x=Math.max(1,x>>1),y=Math.max(1,y>>1)){size+=4*x*y;if(x===1&&y===1)break}
+  page.level=l;page.bytes=size;page.last=seconds;page.drop=-1
+  if(hot){s.renderer.initTexture(t);close(page)}
+ }
+ function close(page){
+  const h=s.renderer.properties.get(page.t).__webglTexture
+  if(h&&s.memory.has(h)&&page.t.image?.close){
+   const {width,height}=page.t.image
+   page.t.image.close()
+   // The original compressed bytes remain available for any future mip upgrade.
+   page.t.image={width,height}
+  }
+ }
+ function choose(p,focal,initial){
+  const d=p.d
+  const bias=p.level>0?1.12:.93
+  p.band=d<1600?0:d<9200?1:2
+  if(!p.dim||p.alpha||p.band===0||p.pin)return 0
+  const floor=p.band===1?Math.max(192,p.dim>>1):Math.max(128,p.dim>>2)
+  const need=Math.max(floor,p.pixels*focal*(p.band===1?1.52:1.18))
+  // Stay at native resolution until a complete mip can safely be skipped.
+  let l=0
+  const keep=initial?1:bias
+  while(l<3&&(p.dim>>(l+1))>=need/keep)l++
+  return l
+ }
+ function rate(where,initial=false){
+  const cam=s.camera
+  guard.copy(cam.projectionMatrix)
+  guard.elements[0]*=.79;guard.elements[5]*=.82
+  projection.multiplyMatrices(guard,cam.matrixWorldInverse)
+  frustum.setFromProjectionMatrix(projection)
+  for(const plane of frustum.planes)plane.constant+=90
+  for(const p of used){p.d=1e9;p.pixels=0;p.ahead=false}
+  for(const view of parts){
+   let d=1e9,px=0,ahead=false
+   for(const q of view.copies){
+    const z=q.box.distanceToPoint(where)
+    d=Math.min(d,z);px=Math.max(px,q.uv/Math.max(15,z))
+    if(d<940){ahead=true;break}
+    if(!ahead&&(initial||frustum.intersectsBox(q.box)))ahead=true
+   }
+   for(const p of view.pages){p.d=Math.min(p.d,d);p.pixels=Math.max(p.pixels,px);p.ahead||=ahead}
+  }
+  const f=s.renderer.domElement.height*.5*s.camera.projectionMatrix.elements[5]
+  stats.byBand.fill(0);stats.counts.fill(0);stats.levels.fill(0);stats.bytes=0
+  for(const p of used){
+   // During a close portrait the focal plane and the depth-aware gather in
+   // the lens keep the face sharp, but a distant texel cannot be resolved at
+   // the full portrait magnification. Cap only that extra magnification.
+   const bokeh=p.d>1600&&s.eye>0 ? 1-.33*s.eye : 1
+   let l=choose(p,f*bokeh,initial)
+   // A turn should not stream a sharper image for a surface behind the lens.
+   // Do keep all surrounding close surfaces ready for the next frame.
+   if(!initial&&p.d>1700&&!p.ahead&&l<p.level)l=p.level
+   if(initial)p.goal=l
+   else if(l<=p.level){p.goal=l;p.drop=-1}
+   else{
+    if(p.drop<0)p.drop=seconds
+    if(seconds-p.drop>3.1&&seconds-p.last>4.6)p.goal=l
+    else p.goal=p.level
+   }
+   if(p.level<0)continue
+   stats.byBand[p.band]+=p.bytes;stats.counts[p.band]++;stats.levels[p.level]++;stats.bytes+=p.bytes
+   if(!initial&&p.goal!==p.level&&!p.pending&&p.hold<seconds)needs.push(p)
+  }
+ }
+ async function prepare(groups){
+  const matrix=new T.Matrix4(),uvMetric=new Map(),playMin=v(-2300,0,-6970),playMax=v(2300,1340,915)
+  for(const o of groups){
+   const g=o.geometry
+   if(!g.boundingBox)g.computeBoundingBox()
+   const h=[]
+   for(const name of ['map','normalMap','roughnessMap','alphaMap']){
+    const page=pages.get(o.material[name])
+    if(!page)continue
+    if(name==='alphaMap')page.alpha=true
+    h.push(page)
+   }
+   if(!h.length)continue
+   const pos=g.attributes.position
+   if(!uvMetric.has(pos))uvMetric.set(pos,span(g))
+   const copies=[]
+   for(let i=0;i<o.count;i++){
+    o.getMatrixAt(i,matrix);matrix.premultiply(o.matrixWorld)
+    const box=g.boundingBox.clone().applyMatrix4(matrix)
+    copies.push({box,uv:uvMetric.get(pos)*matrix.getMaxScaleOnAxis()})
+    const delta=box.min.clone().sub(playMax).max(playMin.clone().sub(box.max)).max(v())
+    for(const p of h){
+     // Do not upload a new 4K page during an attack. Pin large nearby surfaces.
+     p.pin||=(p.dim>=2048&&delta.length()<1300)||(p.dim>2048&&delta.length()<3500)
+     p.relevant=true
+    }
+   }
+   parts.push({pages:h,copies})
+  }
+  for(const page of pages.values())if(page.relevant)used.push(page)
+  pages.clear()
+  rate(v(0,224,741),true)
+  await queue(used,4,async p=>{
+   upload(p,p.goal,await read(p,p.goal),true)
+   stats.original+=Math.floor(p.w*p.h*16/3)
+  })
+  rate(v(0,224,741),true)
+ }
+ function settle(){
+  for(const p of used)close(p)
+  settled=true;next=0
+ }
+ function refresh(dt){
+  if(!settled)return
+  seconds+=dt;tick++
+  if(seconds>=next){
+   needs.length=0
+   rate(s.camera.position)
+   needs.sort((a,b)=>(a.goal-a.level)-(b.goal-b.level)||a.d-b.d)
+   next=seconds+.32
+  }
+  if(pending.length&&tick%2===0){
+   const [page,l,image]=pending.shift()
+   page.pending=false
+   if(l===page.goal)upload(page,l,image,true)
+   else{image.close();stats.rejected++}
+  }
+  while(needs.length&&workers<2&&pending.length+workers<4){
+   const page=needs.shift(),l=page.goal
+   if(page.level===l||page.pending||page.hold>seconds)continue
+   page.pending=true;workers++
+   read(page,l).then(img=>pending.push([page,l,img])).catch(()=>{
+    page.pending=false;page.hold=seconds+12;stats.failures++
+   }).finally(()=>workers--)
+  }
+  stats.busy=workers+pending.length
+ }
+ return {texture,stats,prepare,settle,refresh,used:__TEST__?used:null}
+}

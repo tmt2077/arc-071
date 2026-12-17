@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {temporal} from './resolve.js'
 
 export function optics(s){
  const r=s.renderer
@@ -9,7 +10,7 @@ export function optics(s){
   depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType),samples:4,
   generateMipmaps:false,stencilBuffer:false
  })
- const size=new T.Vector2()
+ const size=new T.Vector2(),film=temporal(s)
  const graded=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,format:T.RGBAFormat,depthBuffer:false,stencilBuffer:false})
  // Track a robust log average of the ungraded floating-point render. The camera
  // state stays on the GPU. One small mip chain integrates the 2,304 probes.
@@ -118,7 +119,8 @@ export function optics(s){
    // subtends a physical disk around the surface, bounded in screen space.
    // Keep the sample pattern stationary to avoid shimmer in motion.
    float nearOcclusion(float z,float material){
-    if(z>10800.||material<.94||z<73.)return 1.;
+    bool tissue=material>.065&&material<.19;
+    if(z>10800.||(!tissue&&material<.94)||z<42.)return 1.;
     vec2 axis=(at*2.-1.)*vec2(invSize.y/invSize.x,1.)/lensY;
     vec3 P=vec3(axis,-1.);
     float scale=2.*invSize.y/lensY,cm=scale*z;
@@ -129,7 +131,8 @@ export function optics(s){
     vec3 normal0=cross(vec3(cm,0.,0.)+P*dz.x,vec3(0.,cm,0.)+P*dz.y);
     vec3 N=normal0*inversesqrt(max(dot(normal0,normal0),1e-10));
     float R=clamp(12.+z*.016,17.,62.);
-    float pixels=min(R/cm,46.);
+    if(tissue)R=clamp(2.+z*.019,3.2,8.25);
+    float pixels=min(R/cm,tissue?77.:46.);
     float occ=0.;
     vec2 delta=vec2(.551,.835);
     for(int i=0;i<12;i++){
@@ -143,7 +146,7 @@ export function optics(s){
      occ+=weight*max(0.,horizon-.078);
      delta=mat2(-.73737,-.67549,.67549,-.73737)*delta;
     }
-    return 1.-min(.49,occ*.151)*(1.-smoothstep(5900.,10800.,z));
+    return 1.-min(tissue?.38:.49,occ*(tissue?.126:.151))*(1.-smoothstep(5900.,10800.,z));
    }
    bool invalidColor(vec3 c){return any(equal(floatBitsToUint(c)&uvec3(0x7f800000u),uvec3(0x7f800000u)))||any(greaterThan(abs(c),vec3(3200.)));}
    vec3 screenSample(vec2 coord){
@@ -243,31 +246,16 @@ export function optics(s){
      c=skinScatter(c,distanceZ,materialAlpha);
      c=fibreEdge(c,distanceZ,materialAlpha);
     }
-    float sky=smoothstep(292000.,415000.,distanceZ);
-    if(distanceZ>3600.&&distanceZ<447000.){
-     vec3 look=viewBasis*vec3(2.*at-1.,1.);
-     float height=eyeLevel+look.y*distanceZ;
-     vec3 rayDir=normalize(look);
-     float h=max(0.,rayDir.y),mu=max(0.,dot(rayDir,sunAxis));
-     vec3 air=mix(vec3(.55,.699,.984),vec3(.097,.132,.205),smoothstep(-.04,.39,h));
-     air+=vec3(1.,.91,.76)*(pow(mu,10.)*.32+pow(mu,155.)*1.36+7.*pow(mu,3200.));
-     // Integrate scattered light across the gate, then merge low mountain roots into the sky.
-     float lengthM=distanceZ*.01;
-     float gate=max(0.,lengthM-36.);
-     float density=mix(.126,1.,smoothstep(94.,211.,lengthM));
-     float fog=(1.-exp(-gate*.00275))*density*(.51+.28*(1.-smoothstep(600.,6100.,height)))*(1.-smoothstep(640.,1920.,lengthM)*.72);
-     vec3 inLight=mix(vec3(.52,.455,.399),air*.82,smoothstep(156.,579.,lengthM));
-     c=mix(c,inLight,fog);
-     float valley=smoothstep(72000.,209000.,distanceZ)*(1.-smoothstep(-1450.,15900.,height));
-     c=mix(c,air,valley);
-     sky=mix(sky,1.,valley);
-    }
+    // The sky writes zero alpha, opaque terrain one. Resolve already gives
+    // fractional edge coverage. Reserve near alpha for skin and hair.
+    float sky=(1.-clamp(materialAlpha,0.,1.))*smoothstep(8900.,68000.,distanceZ);
     float farLayer=smoothstep(4200.,27000.,distanceZ);
     float closeField=smoothstep(160.,4400.,distanceZ);
-    vec3 winterLight=mix(vec3(.035,.029,.023),vec3(.101,.089,.074),farLayer);
+    vec3 winterLight=mix(vec3(.026,.029,.035),vec3(.044,.056,.073),farLayer);
     // Low winter sun illuminates the suspended snow in front of the timber gallery.
-    float mist=(1.-sky)*(.13+.765*closeField)*(1.-.43*farLayer);
-    vec3 grade=mix(vec3(1.07,1.06,1.03),vec3(1.11,1.065,.997),closeField);
+    float mist=(1.-sky)*(.086+.775*closeField)*(1.-.93*farLayer);
+    vec3 grade=mix(vec3(1.062,1.054,1.018),vec3(1.024,1.058,1.106),smoothstep(580.,3570.,distanceZ));
+    grade=mix(grade,vec3(.976,1.025,1.067),max(sky,farLayer));
     float lum=dot(c,vec3(.2126,.7152,.0722));
     vec3 readings=textureLod(exposureStats,vec2(.5),4.).rgb;
     float ev=clamp(-.922*(readings.r+3.31)-.365*(readings.g-.14),-1.49,1.52);
@@ -278,8 +266,8 @@ export function optics(s){
     c*=grade*exposure;
     c=mix(c,c*.94+winterLight,mist*(1.-.59*smoothstep(.04,.7,lum)));
     float ray=pow(clamp(1.-abs(at.y-.53)*1.6,0.,1.),1.5);
-    c+=vec3(.006,.005,.004)*ray*mist;
-    c+=vec3(.023,.021,.02)*(1.-sky)*smoothstep(1300.,2460.,distanceZ)*(1.-smoothstep(2950.,5620.,distanceZ));
+    c+=vec3(.004,.005,.007)*ray*mist;
+    c+=vec3(.016,.019,.023)*(1.-sky)*smoothstep(1300.,2460.,distanceZ)*(1.-smoothstep(2950.,5620.,distanceZ));
     if(distanceZ>520.&&distanceZ<18700.){
      vec3 ray=viewBasis*vec3(2.*at-1.,1.)*distanceZ;
      float longitudinal=station.x-ray.z;
@@ -292,7 +280,7 @@ export function optics(s){
     float envBoost=portrait*(.435*smoothstep(650.,2700.,distanceZ)+.04*smoothstep(4200.,12800.,distanceZ)+.102*sky);
     c*=exp2(mix(ev,portraitEV,portrait)+envBoost);
     c*=mix(vec3(.90,.94,1.),vec3(1.),structure);
-    c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,mix(.91,.975,sky));
+    c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,mix(.924,.857,max(sky,farLayer)));
     c*=1.-.135*dot(at-.5,at-.5);
     }
     gl_FragColor=vec4(c,1.);
@@ -303,7 +291,7 @@ export function optics(s){
  })
  const lens=new T.Mesh(new T.PlaneGeometry(2,2),mat)
  lens.frustumCulled=false;scene.add(lens)
- function draw(){
+ function draw(c){
   if(s.quality===0){r.render(s.scene,s.camera);s.info={...r.info.render};return}
   r.getDrawingBufferSize(size)
   if(size.x!==target.width||size.y!==target.height){
@@ -318,19 +306,28 @@ export function optics(s){
   mat.uniforms.eyeLevel.value=m[13]
   mat.uniforms.station.value.set(-m[14],m[12],m[13])
   mat.uniforms.portrait.value=s.eye||0;mat.uniforms.subject.value=s.distance||415
+  const accumulate=film.begin(c,size)
   r.setRenderTarget(target);r.render(s.scene,s.camera)
+  if(accumulate)film.restore()
   s.info={...r.info.render}
-  measure()
+  if(!(__TEST__&&window.review?.holdExposure))measure()
   // Scatter and grade the background before sampling the circle of confusion.
   // This keeps the raw mountain edge from bleeding into adjacent sky texels.
-  const layers=s.eye>.01
+  const layers=accumulate||s.eye>.01
   mat.uniforms.passId.value=layers?1:0
   mat.uniforms.radiance.value=target.texture
   if(layers){
    if(size.x!==graded.width||size.y!==graded.height)graded.setSize(size.x,size.y)
    r.setRenderTarget(graded);r.render(scene,camera)
    mat.uniforms.passId.value=2
-   mat.uniforms.radiance.value=graded.texture
+   let image=graded
+   if(accumulate){
+    image=film.resolve(graded.texture,target.depthTexture)
+    lens.material=film.material
+    r.setRenderTarget(image);r.render(scene,camera)
+    lens.material=mat
+   }
+   mat.uniforms.radiance.value=image.texture
   }
   r.setRenderTarget(null);r.render(scene,camera)
  }

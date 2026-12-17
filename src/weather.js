@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {polarAir} from './air.js'
 import {all,v} from './loader.js'
 
 // Sample the three-dimensional density field directly on rays in source coordinates (km).
@@ -44,6 +45,7 @@ export async function ambience(s,actors){
  }
 }
 const cloudVolume=/* glsl */`
+${polarAir}
 varying vec2 skyUV;
 uniform vec3 dir,shift,windA,windB,albedo,extinct;
 uniform float t;
@@ -52,23 +54,38 @@ uniform sampler2D field,curve;
 uniform highp sampler3D noise;
 float density(vec3 q,float h){
  vec3 p=vec3(mat2(worldMatrix.x,-worldMatrix.y,worldMatrix.y,worldMatrix.x)*q.xy,q.z);
- vec2 src=p.xy/span.xy-.5;
+ vec3 drift=p/sizeAB.x+t*.15*windA;
+ float broad=textureLod(noise,drift*.117+vec3(.32,.14,.71),0.).r-.532;
+ float cell=textureLod(noise,drift*.43+vec3(.28,.54,.17),0.).r-.532;
+ vec2 src=(p.xy+vec2(broad*8.6+cell*2.24,cell*3.1-broad*4.57))/span.xy-.5;
  vec2 uv=mat2(worldMatrix.z,worldMatrix.w,-worldMatrix.w,worldMatrix.z)*src+.5+span.zw;
  vec4 region=textureLod(field,uv,0.);
  vec3 d=(region.rgb-weatherShape.x)/(1.-weatherShape.x);
  vec3 m=d*weatherShape.y;
- vec3 layers=vec3(textureLod(curve,vec2(h,m.r),0.).r,textureLod(curve,vec2(h,m.g),0.).r,textureLod(curve,vec2(h,m.b),0.).r)-max(-d,0.);
- float n=textureLod(noise,p/sizeAB.x+t*.15*windA,0.).r;
+ // Coherent condensation height and two scales of edge erosion. All samples
+ // advect with the original field, including the sun's self-shadow rays.
+ float n=textureLod(noise,drift,0.).r;
+ float lower=textureLod(noise,drift.yzx*2.83+vec3(.36,.72,.20),0.).r-.532;
+ float curl=textureLod(noise,drift.zxy*6.15+vec3(.15,.13,.41),0.).r-.532;
+ float altitude=clamp(h+.58*cell+.68*broad+.18*(n-.532)+.075*lower,.002,.997);
+ vec3 layers=vec3(textureLod(curve,vec2(altitude,m.r),0.).r,textureLod(curve,vec2(altitude,m.g),0.).r,textureLod(curve,vec2(altitude,m.b),0.).r)-max(-d,0.);
  float erosion=textureLod(noise,p/sizeAB.y-t*.1*windB,0.).r;
  float detail=(n-gainAB.x)*sizeAB.z+(erosion-gainAB.y)*sizeAB.w*gainAB.z;
- return max(0.,max(layers.r,max(layers.g,layers.b))-weatherShape.z+detail)*region.a*gainAB.w*.01*h;
+ float limit=weatherShape.w+.48;
+ float edge=smoothstep(.009,.134,h)*(1.-smoothstep(limit-.152,limit,h));
+ float width=max(layers.r,max(layers.g,layers.b))-weatherShape.z+detail;
+ float density=width+.43*lower+.20*curl+.49*cell+.72*broad-.082;
+ // Damp high optical depths over grazing rays, where the lower strata
+ // receive more diffuse sky light than the upper self-shadowing cores.
+ density*=mix(.17,1.,smoothstep(.01,.41,h));
+ return max(0.,density)*edge*region.a*gainAB.w*.01*mix(h,altitude,.66);
 }
 void main(){
  float phi=6.28318531*(skyUV.x-.5),theta=skyUV.y*1.57079633;
  vec3 ray=vec3(sin(phi)*cos(theta),sin(theta),-cos(phi)*cos(theta));
  float altitude=7.5;
  float h=max(0.,ray.y),mu=max(0.,dot(ray,dir));
- vec3 air=mix(vec3(.55,.699,.984),vec3(.097,.132,.205),smoothstep(-.04,.39,h));
+ vec3 air=northSky(h);
  vec3 c=air;
  if(h>.022){
   vec3 q=-shift;
@@ -108,7 +125,7 @@ void main(){
     edge=travel;
    }
    float lift=smoothstep(.5,5.1,densityHeight);
-   float scattering=.127+.19*lift;
+   float scattering=.19+.16*lift;
    vec3 source=vec3(.76,.82,1.)*scattering;
    source+=mix(albedo,vec3(1.),.21)*(.22+.57*softSun)*exp(-9.5*occlusion-.063*amount);
    vec3 absorbed=exp(-extinct*amount*stepLength*29./max(h,.14));
@@ -118,13 +135,14 @@ void main(){
    column+=local.g;weight+=local.g*densityHeight;
   }
   altitude=5.+weight/max(.00001,column);
-  float horizon=smoothstep(.033,.244,h);
-  c=mix(air,flux+air*transmit,horizon*.79);
+  float horizon=smoothstep(.046,.291,h);
+  c=mix(air,flux*vec3(.94,1.,1.026)+air*transmit,horizon*.78);
  }
  gl_FragColor=vec4(c,altitude/16.);
 }
 `
 export const skyShader=/* glsl */`
+${polarAir}
 varying vec3 d;
 uniform vec3 dir;
 uniform sampler2D weatherA,weatherB;
@@ -135,7 +153,7 @@ vec2 hemisphere(vec3 ray){
 void main(){
  vec3 ray=normalize(d);
  float h=max(0.,ray.y),mu=max(0.,dot(ray,dir));
- vec3 air=mix(vec3(.55,.699,.984),vec3(.097,.132,.205),smoothstep(-.04,.39,h));
+ vec3 air=northSky(h);
  vec3 c=air;
  if(h>.021){
   // Reproject from the eye to the cached layer using the optical centroid.
@@ -146,8 +164,8 @@ void main(){
   c=mix(textureLod(weatherA,uv,0.).rgb,textureLod(weatherB,uv,0.).rgb,weatherMix);
   c=mix(air,c,smoothstep(.021,.052,h));
  }
- c+=vec3(1.,.91,.76)*(pow(mu,10.)*.32+pow(mu,155.)*1.36+7.*pow(mu,3200.));
- gl_FragColor=vec4(c,1.);
+ c+=solarIce(mu);
+ gl_FragColor=vec4(c,0.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
 }

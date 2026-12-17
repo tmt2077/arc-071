@@ -86,7 +86,7 @@ addEventListener('keydown',e=>{
  if(k==='KeyI')info=!info
  if(k==='KeyE'&&c.outcome==='won'){
   if(c.p.p.x>=6500&&Math.abs(c.p.p.y)<670){
-   c.p.hp=c.p.lag=c.p.max;c.stam=c.mana=100;c.hpTonic=2;c.cd.fill(0);c.rested=true
+   c.p.hp=c.p.lag=c.p.max;c.stam=c.mana=100;c.hpTonic=2;c.cd.fill(0);c.rested=true;audio.cue(20,.6)
    c.note('气血、气力和法力已恢复',2.1)
   }else c.note('沿中阶登殿，在殿门前按 E 调息')
  }
@@ -138,7 +138,7 @@ function camera(dt){
  if(!close&&input.zoom<.66)input.zoom=1
  eye=mix(eye,close?1:0,damp(6,dt))
  const high=clamp(p.rig.pin('pelvis').z-p.p.z-195,0,620)
- const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&!p.action)
+ const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&(!p.action||p.action.to!==undefined)&&!c.winded)
  let d=c.intro?1120:930+airborne*350+(runningFast?102:0)
  if(aim){
   let cast=p.action?.name
@@ -174,6 +174,9 @@ function camera(dt){
  end.z=Math.max(end.z,ground.floor(end.x,end.y)+28)
  const cam=s.camera
  cam.position.copy(view(end));cam.lookAt(view(focus))
+ // Keep the D24 quantisation interval below ~1 cm over the combat court.
+ // Use smaller steps for inspection, with a continuous transition near obstructions.
+ cam.near=mix(4.5,34,smooth(end.distanceTo(focus),165,466))
  // The recorded lens angles use a 4:3 horizontal gate with a fixed vertical field.
  // Resolve the vertical angle only once, including the continuous portrait transition.
  const vista=74+10*smooth(pitch/rad,-4,10.5)
@@ -264,8 +267,10 @@ async function frame(now){
  camera(dt);fx.render(c,dt);hud(dt)
  if(probe)marks.push(performance.now())
  s.levels.refresh(c,dt)
+ s.sheets?.refresh(dt)
  if(pending)await pending
  if(probe)marks.push(performance.now())
+ s.imageIndex=((s.imageIndex||0)+1)>>>0
  s.illumination.draw(c)
  if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
  if(__TEST__&&running)window.review?.inspectFrame?.()
@@ -370,9 +375,10 @@ async function boot(token){
    cam.updateMatrixWorld()
    s.levels.refresh(c,.001,true)
    // Compile the portrait exposure pass before the first camera switch.
-   if(i===3)s.eye=1
+   const previousDistance=s.distance
+   if(i===3){s.eye=1;s.distance=415}
    s.illumination.draw(c)
-   if(i===3)s.eye=0
+   if(i===3){s.eye=0;s.distance=previousDistance}
    if(i===0)release()
    progress(.938+.002*i,'预热光影和招式')
    await new Promise(requestAnimationFrame)
@@ -398,7 +404,8 @@ async function boot(token){
    progress(.95+.045*ramp,'铺设高精度场景')
   }
   await uiReady
-  qualityLabel();all.clear()
+  s.sheets?.settle()
+  qualityLabel();audio.prepare(all.get('k'));all.clear()
   resetAtBoundary();timer=0;frames=0;progress(1,'准备就绪')
   if(__TEST__)window.review={T,c,s,fx,input,ground,begin:enter,frameRate:()=>fps,readyMs:performance.now()}
   ready=true;last=performance.now()

@@ -41,7 +41,7 @@ export class Encounter{
   this.p=unit(this.rigs[0],-544,-824,0,this.ground.floor);this.e=unit(this.rigs[1],403,-148,0,this.ground.floor)
   this.e.yaw=bearing(this.e,this.p)
   this.score={hits:0,received:0,parry:0,dodge:0,skills:[0,0,0,0],tracks:0,upper:0,light:0,heavy:0,heal:0,turns:0,sweeps:0}
-  this.ground.reset();this.fx.reset();this.input.reset()
+  this.ground.reset();this.fx.reset();this.fx.sound?.reset();this.input.reset()
   for(let u of [this.p,this.e]){u.rig.phase=0;u.rig.update(u,0,0,true)}
  }
  get gap(){return Math.hypot(this.p.p.x-this.e.p.x,this.p.p.y-this.e.p.y)}
@@ -52,7 +52,7 @@ export class Encounter{
   if(this.gap>3600){this.note('目标太远');return}
   this.lock=!this.lock;this.input.portrait=false;this.intro=false
  }
- awaken(){if(!this.alert&&!this.outcome){this.alert=true;this.e.delay=.58}}
+ awaken(){if(!this.alert&&!this.outcome){this.alert=true;this.e.delay=.58;this.fx.sound?.battle(true)}}
  bufferAction(name){
   const p=this.p
   if(!p.hp)return
@@ -60,7 +60,7 @@ export class Encounter{
    if(!this.hpTonic){this.note('灵露已尽');return}
    if(p.hp>=p.max&&this.mana>=100){this.note('气血与法力已满');return}
    this.hpTonic--;p.hp=Math.min(p.max,p.hp+96);this.mana=Math.min(100,this.mana+22)
-   this.score.heal++;this.fx.burst(p.p.clone().add(v(0,0,215)),0x8be2bf,50);this.note('回元');return
+   this.score.heal++;this.fx.sound?.cue(20,.6);this.fx.burst(p.p.clone().add(v(0,0,215)),0x8be2bf,50);this.note('回元');return
   }
   if(this.outcome==='won'&&!/^Slip/.test(name))return
   let idx=skills.indexOf(name)
@@ -84,6 +84,10 @@ export class Encounter{
   u.vel.set(0,0,0)
   const dir=aim?bearing(u,other):u.yaw
   u.action={name,skill,melee,t:0,age:0,scale,dir,aim,spent:new Set(),clip:u.rig.clips[name],past:new Map()}
+  if(skill>=0)this.fx.sound?.cue(10+skill,.76)
+  else if(name.startsWith('Slip'))this.fx.sound?.cue(6,.72)
+  else if(foe&&melee)this.fx.sound?.cue(9,.74,this,u.p)
+  else if(melee)this.fx.sound?.cue(name==='Heavy'?8:7,name==='Heavy'?.83:.56)
   if(aim&&(foe||this.lock||skill>=0))u.yaw=turn(u.yaw,dir,13*rad)
   if(!foe&&aim){
    this.awaken();this.sinceAttack=0;this.auto=this.input.mouse&&!this.lock?0:1.7
@@ -119,9 +123,10 @@ export class Encounter{
  }
  walk(u,dir,speed,dt,face,aim=false){
   const before=u.p.clone(),enemy=u===this.e
-  if(face!==undefined)u.yaw=turn(u.yaw,face,dt*(enemy?240:aim?375:480)*rad)
+  if(face!==undefined)u.yaw=turn(u.yaw,face,dt*(enemy?240:aim?525:810)*rad)
   const diff=dir.clone().multiplyScalar(speed).sub(u.vel)
-  const maxStep=(speed<=.01?1470:enemy?880:1350)*dt
+  const stop=speed<=.01,reverse=!stop&&u.vel.dot(dir)<0
+  const maxStep=(enemy?(stop?1470:880):stop?5600:reverse?6100:speed>500?3810:3290)*dt
   u.vel.add(diff.clampLength(0,maxStep))
   this.move(u,u.vel.clone().multiplyScalar(dt))
   u.vel.subVectors(u.p,before).multiplyScalar(1/dt);u.vel.z=0
@@ -160,18 +165,18 @@ export class Encounter{
     this.start(p,name)
    }
   }
-  if(!p.action){
+  if(!p.action||p.action.to!==undefined){
    const sprint=input.sprint&&!this.winded&&moving
    const aim=this.lock&&e.hp>0&&!sprint
    const yaw=aim?bearing(p,e):moving?Math.atan2(dir.y,dir.x):undefined
    const diff=yaw===undefined?0:angle(yaw-p.yaw)
-   if(!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
-   else{
-    const speed=moving?(sprint?512:input.down('KeyC')?116:aim?147:190):0
-    this.walk(p,dir,speed,dt,yaw,aim)
-    if(sprint&&p.vel.length()>255){
-     this.stam=Math.max(0,this.stam-dt*(this.alert&&e.hp?9.2:2.2));this.rest=.76
-    }
+   if(!p.action&&!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
+   const pivot=p.action?.to!==undefined
+   if(pivot&&moving&&Math.abs(angle(yaw-p.action.to))<55*rad)p.action.to=yaw
+   const speed=moving?(sprint?744:input.down('KeyC')||input.down('ControlLeft')?116:aim?278:416):0
+   this.walk(p,dir,speed,dt,pivot?undefined:yaw,aim)
+   if(sprint&&p.vel.length()>255){
+    this.stam=Math.max(0,this.stam-dt*(this.alert&&e.hp?9.2:2.2));this.rest=.76
    }
   }
  }
@@ -193,7 +198,7 @@ export class Encounter{
   let a=t.action
   if(!foe&&a?.name==='Block'&&a.t<.69){
    this.start(p,'Riposte');this.start(e,'FlinchR');p.inv=1.02;e.delay=.75
-   e.action.scale=.32;this.score.parry++;this.note('格挡');this.fx.burst(point,0xffc149,68);this.shake=.92;this.stun=.07
+   e.action.scale=.32;this.fx.sound?.cue(5,.95);this.score.parry++;this.note('格挡');this.fx.burst(point,0xffc149,68);this.shake=.92;this.stun=.07
    return
   }
   if(!foe&&a?.name.startsWith('Slip')&&active(a,'buff',800013)){
@@ -211,13 +216,15 @@ export class Encounter{
    if(kind==='Heavy')this.score.heavy++
    if(kind==='Light'||kind==='Chain')this.score.light++
   }else{this.score.received++;t.inv=1.14;this.input.portrait=false}
+  const acoustic=typeof kind==='number'?22+kind:kind==='Heavy'||kind==='Riposte'?21:3
+  this.fx.sound?.cue(foe?acoustic:4,foe?.92:.83,this,t.p)
   this.fx.impact(point,power,foe,kind)
   const big=kind==='Heavy'||kind==='Hammer'||kind===2
   const spell=typeof kind==='number'
   this.shake=Math.max(this.shake,big?1.16:spell?.43:.68)
   if(!spell)this.stun=Math.max(this.stun,big?.061:.036)
   if(!t.hp){
-   this.outcome=foe?'won':'lost';this.lock=false;this.buffer=null
+   this.fx.sound?.battle(false);this.fx.sound?.cue(foe?18:19,.72);this.outcome=foe?'won':'lost';this.lock=false;this.buffer=null
    this.start(t,'Fall');t.push.set(0,0,0);this.fx.burst(point,0xffd39b,62)
    return
   }
@@ -232,7 +239,11 @@ export class Encounter{
   const a=u.action,foe=u===this.e,t=foe?this.p:this.e
   if(!a)return
   const prev=a.previous=a.t>0?a.t:-.0001
-  a.age+=dt;a.t=nextTime(a,a.to!==undefined?dt*1.84:dt)
+  const pivot=a.to!==undefined
+  const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
+    !foe&&a.melee?(a.name==='Heavy'?1.16:1.235):1
+  a.age+=dt;a.t=nextTime(a,dt*tempo)
+  if(pivot&&!foe)return
   const gap=this.gap,to=bearing(u,t),aim=a.aim&&t.hp&&gap<3650
   let rate=a.t<.31?430:0,scale=a.scale
   for(const [type,start,len,,x,y,z] of a.clip.ev){
@@ -264,6 +275,7 @@ export class Encounter{
     a.spent.add(i);this.fx.fire(id,n,len,this,event)
    }
    if(type!=='sweep'||!t.hp||a.previous>=start+Math.max(.012,len))continue
+   if(a.previous<start&&a.t>=start&&!foe)this.fx.sound?.cue(a.name==='Heavy'?8:7,a.name==='Heavy'?.84:.72,this,u.p)
    shape??=capsule(t);now??=new Map()
    let pt=null
    for(const [k,r] of points){
@@ -294,7 +306,10 @@ export class Encounter{
    u.delay=dec(u.delay,dt);u.hurt=dec(u.hurt,dt);u.flash=dec(u.flash,dt*6.4);u.inv=dec(u.inv,dt)
    u.lag=u.hurt?Math.max(u.lag,u.hp):mix(u.lag,u.hp,clamp(dt*5))
    if(Math.abs(u.push.x)>1||Math.abs(u.push.y)>1){this.move(u,u.push.clone().multiplyScalar(dt));u.push.multiplyScalar(Math.exp(-7.9*dt))}
-   if(u.action&&u.action.t>=u.action.clip.duration-1.e-5)this.finish(u)
+   if(u.action){
+    const end=u.action.clip.duration*(u===this.p&&u.action.to!==undefined?.69:1)
+    if(u.action.t>=end-1.e-5)this.finish(u)
+   }
   }
   this.player(dt);this.ai(dt)
   for(let u of [this.p,this.e])this.stepAction(u,dt)
@@ -341,6 +356,8 @@ export class Encounter{
      const mid=toe.clone().lerp(heel,.43);mid.z=floor
      const power=foe?6.45:down>175?7.6:skid?4.2:6.25
      const layer=this.ground.stamp(heel,toe,foe,power)
+     if(layer&&!snap)this.fx.sound?.cue(foe?1:0,(foe?.47:.65)*clamp(power*(layer===2?.8:1)/5.8,.54,1.3),this,toe)
+     else if(!snap&&!f.contact&&!skid&&(lateral>55||down>175||u.vel.length()>75))this.fx.sound?.cue(2,foe?.51:.64,this,toe)
      if(layer){
       f.last=toe;f.cool=skid?.042:foe?.12:.095
       if(!snap){
