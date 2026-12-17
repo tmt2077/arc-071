@@ -287,7 +287,7 @@ function frame(now){
  stepFrame(now).catch(error=>{if(attempting)recover(error);else fail(error)})
 }
 async function stepFrame(now){
- const elapsed=(now-last)/1000;last=now
+ const started=performance.now(),elapsed=(now-last)/1000;last=now
  if(paused){if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
  const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
@@ -317,7 +317,7 @@ async function stepFrame(now){
  s.illumination.draw(c)
  if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
  if(__TEST__&&running)window.review?.inspectFrame?.()
- s.meter?.update(elapsed*1000,running&&info&&!clean)
+ s.meter?.update(elapsed*1000,running&&info&&!clean,performance.now()-started)
  frames++;timer+=elapsed
  if(timer>=1){
   fps=Math.round(frames/timer);frames=timer=0
@@ -434,6 +434,7 @@ async function boot(token){
   }
   if(!backend&&!canvas.getContext('webgl2',{antialias:false,powerPreference:'high-performance'}))throw Error('请在支持硬件加速的桌面浏览器打开。')
   s=stage(canvas,backend)
+  if(new URL(location.href).searchParams.get('cap')==='1080')s.limited(true)
   s.enhanced=new URL(location.href).searchParams.get('light')!=='base'
   document.documentElement.dataset.renderer=backend?'webgpu':'webgl2'
   s.renderer.debug.onShaderError=(gl,program,vert,frag)=>{
@@ -445,6 +446,7 @@ async function boot(token){
   if(__TEST__&&window.mapPrograms)observePrograms(s.renderer)
   const linked=backend?{finish(){},get stats(){return backend.stats}}:startPrograms(s.renderer)
   const formats=rawSupport(s.renderer)
+  s.blockTextures=formats
   inDelivery=true
   const delivery=await load(token,progress,formats)
   inDelivery=false

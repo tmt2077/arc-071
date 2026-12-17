@@ -206,6 +206,32 @@ export function images(renderer){
   promotion=next.catch(()=>{})
   return next
  }
+ // Incrementally transfer RGBA scanlines from a worker into an unpublished
+ // image. Sampling continues to use the previous allocation until commit.
+ function staged(t,image){
+  const {width:w,height:h,data}=image,fmt=pixelFormat(t)
+  const count=levelCount(w,h),stride=w*4
+  const tex=allocate(fmt,w,h,1,count,TEX|U.COPY_DST|RT|(__TEST__?U.COPY_SRC:0),'images')
+  const rec=wrap(null,tex,'2d',count)
+  let row=0
+  return {
+   advance(limit){
+    const n=Math.min(h-row,Math.max(1,Math.floor(limit/stride)))
+    queue.writeTexture({texture:tex,origin:[0,row]},data,{offset:row*stride,bytesPerRow:stride},[w,n])
+    row+=n
+    return row===h
+   },
+   cancel(){memory.release(tex)},
+   commit(){
+    const commands=device.createCommandEncoder()
+    generate(commands,rec);queue.submit([commands.finish()])
+    rec.samp=sampler(t);rec.version=t.version
+    if(__TEST__)rec.streamed=true
+    bindings.set(t,rec);t.addEventListener('dispose',releaseImage)
+    image.data=null
+   }
+  }
+ }
  function compressed(record,t){
   const tex=record.tex,b=stride(tex.format)
   for(let i=0;i<t.mipmaps.length;i++){
@@ -248,5 +274,5 @@ export function images(renderer){
   rec.version=t.version
   return rec
  }
- return {get,frame,layer,finish,sampler,generate,bindings,frames,promote}
+ return {get,frame,layer,finish,sampler,generate,bindings,frames,promote,staged}
 }

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {v,view,forward,all,queue,clamp,mix,smooth,geometry} from './loader.js'
 
+import {glTimer} from './gpu-timer.js'
 import {sheets} from './sheets.js'
 import {storage} from './residency.js'
 import {ranges} from './range.js'
@@ -10,6 +11,7 @@ import {powder,heightField,stampField} from './powder.js'
 export function stage(canvas,backend=null){
  const memory=backend?.memory||storage(canvas.getContext('webgl2'))
  const renderer=backend||new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false})
+ if(!backend)renderer.clock=glTimer(renderer.getContext())
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.026
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
  const scene=new T.Scene(),world=new T.Group(),camera=new T.PerspectiveCamera(51,1,5,640000)

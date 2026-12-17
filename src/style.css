@@ -120,10 +120,11 @@ kbd{float:right;font:.87em Arial,sans-serif;color:#ffdd9d;letter-spacing:.04em}
 #compare{color:#e3dac5;white-space:nowrap}
 #compare:hover,#trialActions button:hover{color:#fff5d9}
 #benchmark{position:fixed;inset:0;background:linear-gradient(90deg,#07101bcc,transparent 78%);display:flex;align-items:center;z-index:9}
-#gauge{margin-left:6.8%;width:min(530px,88vw);max-height:92vh;overflow:auto;background:linear-gradient(135deg,#0b131ef9,#19222dee);box-shadow:0 12px 60px #05080b33;border:1px solid #e8d59c55;padding:clamp(16px,2.5vw,36px);font-size:clamp(14px,1.2vw,18px)}
+#gauge{margin-left:6.8%;width:min(590px,88vw);max-height:92vh;overflow:auto;background:linear-gradient(135deg,#0b131ef9,#19222dee);box-shadow:0 12px 60px #05080b33;border:1px solid #e8d59c55;padding:clamp(16px,2.5vw,36px);font-size:clamp(14px,1.2vw,18px)}
 #gauge h2{font-size:1.52em;margin:.85em 0 .43em;font-weight:400;letter-spacing:.1em}
 #gauge p{line-height:1.75;font-size:.85em;color:#dae1e6;margin:.4em 0;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums}
 #gauge .tag{font-size:.9em}
+#gauge #trialExtra{font-size:.8em;color:#ddc28f;letter-spacing:.01em}
 #trialProgress{margin:2em 0}
 #trialProgress p,#trialNotes{margin-top:1.2em;color:#e9dfc8}
 #trialSummary table{margin:1.4em 0 1.3em;border-collapse:collapse;width:100%;text-align:right;font:normal .84em/1.5 system-ui;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -131,7 +132,9 @@ kbd{float:right;font:.87em Arial,sans-serif;color:#ffdd9d;letter-spacing:.04em}
 #trialSummary td,#trialSummary th{padding:.6em 0;border-bottom:1px solid #e4ddcd33}
 #trialSummary td:first-child,#trialSummary th:first-child{text-align:left}
 #trialSummary td:nth-child(2){font-size:1.24em}
-#trialActions{display:flex;gap:.5em;margin-top:1.6em;align-items:center;flex-wrap:wrap}
+#trialActions{display:flex;gap:.35em;margin-top:1.6em;align-items:center;flex-wrap:wrap;font-size:.89em}
+#trialActions button:not(.primary){padding-inline:.64em;letter-spacing:.035em}
+#trialActions #trialBack{padding-left:0}
 #trialActions button.primary{min-width:6.4em;margin-left:auto}
 #trialActions button.primary:hover{color:#403126}
 #trialActions button:first-child{padding-left:0}

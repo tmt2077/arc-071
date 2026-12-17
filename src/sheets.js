@@ -32,10 +32,41 @@ function span(g){
  for(const [size,w]of sizes){lo-=w;if(lo<=0)return Math.max(1,size)}
  return 1e4
 }
+function background(){
+ let worker=null,index=0,failed=false
+ const active=new Map()
+ return async (source,options)=>{
+  if(failed)return null
+  if(!worker){
+   const url=URL.createObjectURL(new Blob([__PAGES__],{type:'text/javascript'}))
+   try{
+    worker=new Worker(url)
+    worker.onmessage=({data})=>{
+     const done=active.get(data.id)
+     if(!done)return
+     active.delete(data.id);done(data.data?data:null)
+    }
+    worker.onerror=e=>{
+     e.preventDefault();worker.terminate();failed=true
+     for(const done of active.values())done(null)
+     active.clear()
+    }
+   }catch{failed=true;return null}
+   finally{URL.revokeObjectURL(url)}
+  }
+  return new Promise(resolve=>{
+   const id=++index
+   active.set(id,resolve)
+   worker.postMessage({id,source,options})
+  })
+ }
+}
+
 export function sheets(s){
+ const decode=s.renderer.native?background():null
  const pages=new Map(),used=[],pending=[],parts=[],needs=[]
  const frustum=new T.Frustum(),projection=new T.Matrix4(),guard=new T.Matrix4()
- const stats={original:0,bytes:0,byBand:[0,0,0],counts:[0,0,0],levels:[0,0,0,0],swaps:0,failures:0,rejected:0,busy:0,encoded:0,delivered:0,upgraded:0,left:0}
+ const stats={staged:0,transfers:0,cancelled:0,original:0,bytes:0,byBand:[0,0,0],counts:[0,0,0],levels:[0,0,0,0],swaps:0,failures:0,rejected:0,busy:0,encoded:0,delivered:0,upgraded:0,left:0}
  let tick=0,seconds=0,workers=0,settled=false,next=0
  function texture(bank,ref,srgb=false){
   if(!ref)return null
@@ -43,7 +74,7 @@ export function sheets(s){
   if(srgb)t.colorSpace=T.SRGBColorSpace
   t.wrapS=t.wrapT=T.RepeatWrapping;t.flipY=false;t.anisotropy=4
   const a=bank.get(ref),wh=ref.length>=6?[ref[3],ref[4]]:dimensions(a)
-  pages.set(t,{t,a,id:ref[2],first:ref[5]||0,version:0,dirty:false,w:wh?.[0],h:wh?.[1],dim:wh?Math.max(...wh):0,views:[],alpha:false,level:-1,
+  pages.set(t,{t,a,opaque:a[15]===32,id:ref[2],first:ref[5]||0,version:0,dirty:false,w:wh?.[0],h:wh?.[1],dim:wh?Math.max(...wh):0,views:[],alpha:false,level:-1,
    bytes:0,d:1e8,band:2,last:-10,drop:-1,hold:-1,pending:false})
   return t
  }
@@ -57,19 +88,27 @@ export function sheets(s){
  async function read(page,l){
   const options={colorSpaceConversion:'none',premultiplyAlpha:'none'}
   if(l>page.first)Object.assign(options,{resizeWidth:Math.max(1,page.w>>l),resizeHeight:Math.max(1,page.h>>l),resizeQuality:'high'})
-  const bitmap=await createImageBitmap(compressed(page),options)
+  const source=compressed(page)
+  // Simple VP8 pages have no alpha plane. Preserve normal maps and masks
+  // without a premultiply round trip on pages containing transparent pixels.
+  if(decode&&settled&&page.opaque&&(Math.max(page.w,page.h)>>l)>=768){
+   const raw=await decode(source,options)
+   if(raw)return raw
+  }
+  const bitmap=await createImageBitmap(source,options)
   if(!page.dim){page.w=bitmap.width;page.h=bitmap.height;page.dim=Math.max(page.w,page.h)}
   return bitmap
  }
- function upload(page,l,image,hot){
+ function upload(page,l,image,hot,staging=null){
   const {t}=page
   const w=image.width,h=image.height
   if(page.level>=0){t.dispose();t.image?.close?.();stats.swaps++}
-  t.image=image;t.needsUpdate=true
+  t.image=staging?{width:w,height:h}:image;t.needsUpdate=true
   let size=0
   for(let x=w,y=h;;x=Math.max(1,x>>1),y=Math.max(1,y>>1)){size+=4*x*y;if(x===1&&y===1)break}
   page.level=l;page.bytes=size;page.last=seconds;page.drop=-1
-  if(hot){s.renderer.initTexture(t);close(page)}
+  if(staging){staging.commit();stats.staged++}
+  else if(hot){s.renderer.initTexture(t);close(page)}
  }
  function close(page){
   const h=s.renderer.native?s.renderer.images.bindings.get(page.t)?.tex:s.renderer.properties.get(page.t).__webglTexture
@@ -180,7 +219,9 @@ export function sheets(s){
    const ref=table[p.id]
    if(!ref||!p.first)continue
    if(p.blob)stats.encoded-=p.blob.size
-   p.blob=new Blob([bank.get(ref)],{type:'image/webp'})
+   const bytes=bank.get(ref)
+   p.opaque=bytes[15]===32
+   p.blob=new Blob([bytes],{type:'image/webp'})
    stats.encoded+=p.blob.size
    p.first=0;p.version++;p.dirty=true;p.drop=-1;p.hold=-1
    stats.delivered++;stats.left++
@@ -202,12 +243,21 @@ export function sheets(s){
    next=seconds+.32
   }
   if(pending.length&&(stats.left||tick%2===0)){
-   const [page,l,image,version]=pending.shift()
-   page.pending=false
+   const [page,l,image,version]=pending[0]
    if(l===page.goal&&version===page.version){
-    upload(page,l,image,true)
+    if(image.data){
+     const promotion=image.stage??=s.renderer.images.staged(page.t,image)
+     stats.transfers++
+     if(!promotion.advance(4*1024*1024))return
+    }
+    upload(page,l,image,true,image.stage)
     if(page.dirty){stats.upgraded++;stats.left--;page.dirty=false}
-   }else{image.close();stats.rejected++;next=0}
+   }else{
+    image.close?.()
+    if(image.stage){image.stage.cancel();stats.cancelled++}
+    stats.rejected++;next=0
+   }
+   pending.shift();page.pending=false
   }
   while(needs.length&&workers<2&&pending.length+workers<4){
    const page=needs.shift(),l=page.goal,version=page.version

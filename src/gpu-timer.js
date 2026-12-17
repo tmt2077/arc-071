@@ -27,3 +27,31 @@ export function timer(device){
  }
  return state
 }
+
+// Some desktop GL drivers expose an asynchronous hardware counter. Return
+// no estimate on devices that withhold it, or when a reset invalidated it.
+export function glTimer(gl){
+ const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2')
+ if(!ext)return null
+ const query=gl.createQuery()
+ if(!query)return null
+ let active=false,pending=false,tick=0
+ const state={ms:0,seq:0,start,stop}
+ function start(show){
+  if(!show||(tick++%8))return
+  if(pending){
+   if(!gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE))return
+   if(!gl.getParameter(ext.GPU_DISJOINT_EXT)){
+    const time=gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6
+    if(time>0&&time<3000){state.ms=time;state.seq++}
+   }
+   pending=false
+  }
+  gl.beginQuery(ext.TIME_ELAPSED_EXT,query);active=true
+ }
+ function stop(){
+  if(!active)return
+  gl.endQuery(ext.TIME_ELAPSED_EXT);active=false;pending=true
+ }
+ return state
+}

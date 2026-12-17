@@ -451,9 +451,11 @@ export function lighting(s){
   s.scene.updateMatrixWorld()
   s.scene.matrixWorldAutoUpdate=false
   if(s.renderer.native)s.renderer.begin(true)
+  else s.renderer.clock?.start(s.renderer.inspect)
   shadow(c);closeShadow.draw(sunDir,c)
   if(s.lens)s.lens.draw(c);else s.renderer.render(s.scene,s.camera)
   if(s.renderer.native)s.renderer.submit()
+  else s.renderer.clock?.stop()
   s.scene.matrixWorldAutoUpdate=true
  }
  return {data,actor,draw,surface,relief,depth,ortho,promote:plates.promote,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}

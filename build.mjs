@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import {build} from 'esbuild'
 const debug=process.argv.includes('--test')
+const pageWorker=await build({entryPoints:['src/page-worker.js'],bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
 const uncork=await build({entryPoints:['src/uncork.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
 const decoder=await build({entryPoints:['src/decode.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
 // Supply the optional indexed, instanced multi-draw that the regular backend lacks.
@@ -63,7 +64,7 @@ const blockDraw={name:'block-submission',setup(builder){
   return {contents:code,loader:'js'}
  })
 }}
-const result=await build({plugins:[blockDraw],entryPoints:['src/main.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline',define:{__UNCORK__:JSON.stringify(uncork.outputFiles[0].text),__DECODER__:JSON.stringify(decoder.outputFiles[0].text),__TEST__:debug?'true':'false'}})
+const result=await build({plugins:[blockDraw],entryPoints:['src/main.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline',define:{__PAGES__:JSON.stringify(pageWorker.outputFiles[0].text),__UNCORK__:JSON.stringify(uncork.outputFiles[0].text),__DECODER__:JSON.stringify(decoder.outputFiles[0].text),__TEST__:debug?'true':'false'}})
 const html=fs.readFileSync('src/index.html','utf8')
  .replace('/*STYLE*/',()=>fs.readFileSync('src/style.css','utf8'))
  .replace('/*APP*/',()=>result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script'))
