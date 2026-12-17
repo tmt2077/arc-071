@@ -2,6 +2,7 @@
   "name": "arc-071",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Interactive winter courtyard study",
   "license": "UNLICENSED",
   "scripts": {

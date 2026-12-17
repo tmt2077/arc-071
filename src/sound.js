@@ -114,7 +114,7 @@ export class AudioBed{
    const p=c.p.p,x=where.x-p.x,y=where.y-p.y,z=where.z-p.z
    const yaw=c.input.yaw
    pan=Math.max(-.75,Math.min(.75,(-x*Math.sin(yaw)+y*Math.cos(yaw))/750))
-   power/=1+.0000005*(x*x+y*y+z*z)
+   power/=1+((k>=21||k===3||k===9)?.000000163:.0000005)*(x*x+y*y+z*z)
   }
   const q=[k,power,pan]
   if(this.post)this.post(q)

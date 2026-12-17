@@ -75,7 +75,29 @@ export class Rig {
   const pt=Array.isArray(p)?v(...p.slice(1,4)).applyMatrix4(this.bones[p[0]].matrixWorld):v().setFromMatrixPosition(this.bones[p].matrixWorld)
   return local(pt)
  }
- solve(u,time,dt,reset=false){
+ opticalAxis(){
+  // Hit_Eye_01 has identity relative rotation on joint 99.
+  return local(v(1,0,0).transformDirection(this.bones[99].matrixWorld))
+ }
+ sight(t,other){
+  // Two pitch-only IK intervals. Preserve the animated azimuth of the sweep.
+  const pass=t>4.1,open=pass?4.513011:1.591255,close=pass?7.565413:3.88113
+  const w=smooth(t,open,open+.16)*(1-smooth(t,close-.14,close))
+  if(w<=0||!other)return
+  const axis=this.opticalAxis(),eye=this.pin('eye_m_01'),mark=other.pin('head').sub(eye)
+  const pitch=Math.atan2(mark.z,Math.hypot(mark.x,mark.y))-(pass?3:1.1)*Math.PI/180
+  const tilt=(pitch-Math.atan2(axis.z,Math.hypot(axis.x,axis.y)))*w
+  // The tilt axis is expressed in the animated neck parent's frame.
+  const neck=this.bones[77],head=this.bones[78]
+  const hinge=v(axis.y,-axis.x,0).normalize()
+  const parent=new T.Quaternion().setFromRotationMatrix(neck.parent.matrixWorld)
+  hinge.set(hinge.y,hinge.z,-hinge.x).applyQuaternion(parent.invert())
+  const chin=hinge.clone().applyQuaternion(head.parent.quaternion.clone().invert())
+  neck.quaternion.premultiply(qa.setFromAxisAngle(hinge,tilt*.43)).normalize()
+  head.quaternion.premultiply(qb.setFromAxisAngle(chin,tilt*.57)).normalize()
+  neck.updateMatrixWorld(true)
+ }
+ solve(u,time,dt,reset=false,other=null){
   this.solved=time
   const act=u.action,c=act?.clip
   if(this.last!==act||reset){
@@ -95,13 +117,16 @@ export class Rig {
     this.dir=angle(this.dir+clamp(angle(dir-this.dir),-8.11578*dt,8.11578*dt))
     const d=(this.dir*4/Math.PI+8)%8,l=Math.floor(d),w=d-l
     const p=a['Step'+l],q=this.foe?p:a['Step'+((l+1)%8)]
-    const fast=this.foe?0:smooth(speed,285,413)*(1-smooth(Math.abs(this.dir),.2617994,.8726646))
-    this.phase=(this.phase+speed*dt/Math.max(1,mix(mix(p.stride,q.stride,w),a.Sprint?.stride||1,fast)))%1
+    const fast=this.foe?0:smooth(speed,253,402)*(1-smooth(Math.abs(this.dir),.20943951,.92502450))
+    const effort=a.Jog?smooth(speed,453,703):1
+    const stride=a.Sprint?mix(a.Jog?.stride??a.Sprint.stride,a.Sprint.stride,effort):p.stride
+    this.phase=(this.phase+speed*dt/Math.max(1,mix(mix(p.stride,q.stride,w),stride,fast)))%1
     const moving=smooth(speed,4,this.foe?115:96)
     const idle=1-moving,m0=moving*(1-w)*(1-fast),m1=moving*w*(1-fast)
     sample(p,this.phase,this.bones,m0/Math.max(.00001,idle+m0))
     if(w>.0001)sample(q,this.phase,this.bones,m1/Math.max(.00001,idle+m0+m1))
-    if(fast)sample(a.Sprint,this.phase,this.bones,fast*moving)
+    if(a.Jog&&fast&&effort<1)sample(a.Jog,this.phase,this.bones,(1-effort)*fast*moving/Math.max(.00001,1-effort*fast*moving))
+    if(fast&&effort)sample(a.Sprint,this.phase,this.bones,fast*moving*effort)
    }
    this.moving=speed>1
   }
@@ -116,6 +141,7 @@ export class Rig {
   }
   if(this.gear)for(let i=0;i<2;i++)this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
   this.body.updateMatrixWorld(true)
+  if(act?.name==='Ray')this.sight(act.t,other)
  }
  update(u,time,dt,reset=false){
   if(reset||time!==this.solved)this.solve(u,time,dt,reset)

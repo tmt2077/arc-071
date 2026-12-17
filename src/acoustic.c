@@ -1,6 +1,6 @@
 /* Shared stereo mixer. Byte-addressed little-endian bank, linear interpolation,
  * no heap allocation or I/O on the rendering thread. All scheduling is local. */
-enum {ArcCueN=28,ArcCapacity=96,ArcPoly=36,ArcScore=27};
+enum {ArcCueN=39,ArcCapacity=96,ArcPoly=36,ArcScore=27,ArcGale=38};
 typedef struct ArcTake {
  const unsigned char* data;
  unsigned frames;
@@ -12,7 +12,8 @@ typedef struct ArcVoice {
 typedef struct ArcField {
  unsigned noise,count,first[ArcCueN],available[ArcCueN],played[ArcCueN],age[ArcCueN];
  float rate,air[2],low[2],gust,drift,master;
- unsigned scoreFrame;
+ unsigned scoreFrame,front[2];
+ float breeze[2],windGate;
  float scoreSub,music,duck;
  int combat,line;
  ArcVoice voices[ArcPoly];
@@ -32,6 +33,7 @@ static float arcRand(ArcField* d){
 static void arcSetup(ArcField* d,float frequency){
  d->rate=arcLimit(frequency,8000.f,192000.f);
  d->noise=178803u;d->count=0;d->master=0.f;d->combat=d->line=0;
+ d->front[0]=d->front[1]=0;d->breeze[0]=d->breeze[1]=0.f;d->windGate=1.f;
  d->scoreFrame=0;d->scoreSub=d->music=d->duck=d->drift=d->gust=0.f;
  for(unsigned k=0;k<2;k++)d->air[k]=d->low[k]=0.f;
  for(unsigned k=0;k<ArcCueN;k++){
@@ -55,12 +57,13 @@ static int arcBind(ArcField* d,const unsigned char* p,unsigned length){
   if(indices[k]+counts[k]!=i)return 0;
   ++counts[k];end+=frames*4;
  }
- if(end!=length||counts[ArcScore]!=1)return 0;
+ if(end!=length||counts[ArcScore]!=1||counts[ArcGale]!=1)return 0;
  for(unsigned k=0;k<ArcCueN;k++)if(!counts[k])return 0;
  for(unsigned k=0;k<ArcCueN;k++){d->first[k]=indices[k];d->available[k]=counts[k];}
  for(unsigned i=0;i<num;i++){
   const unsigned char* row=p+8+i*12;
   d->takes[i].data=p+arcWord(row+4);d->takes[i].frames=arcWord(row+8);
+  if(arcWord(row)==ArcGale)d->front[1]=d->takes[i].frames*47/100;
  }
  return 1;
 }
@@ -76,14 +79,29 @@ static void arcLayer(ArcField* d,unsigned k,float level,float pan){
  if(k==26){if(d->line)return;d->line=1;}
  const float elapsed=(float)d->age[k]/d->rate;
  const float cooldown=k==0?.093f:k==1?.068f:k==2?.092f:k==7||k==8?.13f:k==15?.058f:k>=22?.071f:.037f;
+ // Keep the voice and the ceramic transient independent. A spray of blades
+ // may emit multiple cracks but should never stack a chorus of roars.
+ if(k==28||k==29){
+  float span=k==28?.71f:.57f;
+  if((float)d->age[28]<d->rate*span||(float)d->age[29]<d->rate*.81f)return;
+ }
+ if((k==32||k==33)&&((float)d->age[32]<d->rate*.083f||(float)d->age[33]<d->rate*.113f))return;
  if(elapsed<cooldown)return;
  d->age[k]=0;
  float gain=arcLimit(level,0.f,1.5f);
- if(k>=22)gain*=.91f*arcLimit(.27f+elapsed*2.24f,.45f,1.f);
+ if(k>=22&&k<=26)gain*=.91f*arcLimit(.27f+elapsed*2.24f,.45f,1.f);
  if(k==16||k==15)gain*=arcLimit(.45f+elapsed*1.15f,.52f,1.f);
  if((k>=3&&k<=5)||(k>=21&&k<=25))d->duck=1.f;
  if(k==26)d->duck=.93f;
- if(k<3)gain*=.78f;
+ if(k==31||k==35)d->duck=1.f;
+ if(k==32||k==33)gain*=arcLimit(.28f+elapsed*1.76f,.46f,1.f);
+ if(k>=28&&k<=31){
+  for(unsigned i=0;i<d->count;i++){
+   ArcVoice* v=&d->voices[i];
+   if(v->tag>=28&&v->tag<=31)v->ramp=1.f;
+  }
+ }
+ if(k<3)gain*=.78f*.84139514f; /* -1.5 dB snow contacts */
  if(k==0&&d->combat)gain*=.82f;
  float width=arcLimit(pan,-.85f,.85f);
  unsigned slot=d->count;
@@ -98,7 +116,7 @@ static void arcLayer(ArcField* d,unsigned k,float level,float pan){
   }
  }
  ArcVoice* v=&d->voices[slot];
- const float tune=k<=2?.064f:k==26||(k>=10&&k<=20)?0.f:.039f;
+ const float tune=k<=2?.064f:k==26||(k>=10&&k<=20)||(k>=34&&k<=36)?0.f:.039f;
  v->key=d->first[k]+(d->played[k]++%n);v->tag=k;
  v->frame=0;v->sub=v->ramp=0.f;
  v->rate=(48000.f/d->rate)*(1.f+tune*arcRand(d));
@@ -106,17 +124,27 @@ static void arcLayer(ArcField* d,unsigned k,float level,float pan){
  v->r=gain*arcLimit(1.f+.58f*width,.24f,1.17f);
 }
 static void arcEvent(ArcField* d,int code,float power,float pan){
- if(code<0||code>=ArcScore)return;
+ if(code<0||code==ArcScore||code==ArcGale||code>=ArcCueN)return;
  // An interrupted charge should lose its tension before the next move.
  if((code>=10&&code<=13)||code==6||code==18||code==19){
   for(unsigned j=0;j<d->count;j++){
    ArcVoice* v=&d->voices[j];
-   if((v->tag>=10&&v->tag<=13)||(v->tag==26&&(code==18||code==19)))v->ramp=1.f;
+   if((v->tag>=10&&v->tag<=13)||v->tag==34||(v->tag==26&&(code==18||code==19)))v->ramp=1.f;
   }
  }
  if(code==11)d->played[15]=0;
  if(code==12){d->played[15]=1;d->played[16]=0;}
+ if(code==10||code==13)d->played[36]=0;
  if(code==13){d->played[17]=0;arcLayer(d,26,.86f,0.f);}
+ // The sustained energy is tied to the shot. The brittle layer is tied
+ // only to an actual damage event. Both clients enter at this boundary.
+ if(code==14||code==17)arcLayer(d,36,code==14?.68f:.71f,0.f);
+ if(code==15)arcLayer(d,37,.79f,0.f);
+ if(code==3||code==21||(code>=22&&code<=25)){
+  int heavy=code==21||code==22||code==25;
+  arcLayer(d,heavy?33:32,power*(code<=21?.84f:.93f),pan);
+  power*=code==21?.76f:code==3?.72f:.82f;
+ }
  arcLayer(d,(unsigned)code,power,pan);
 }
 static float arcRead(const unsigned char* p){
@@ -138,6 +166,7 @@ static float arcPeak(float y){
 static void arcRender(ArcField* d,float* output,int frames,int on){
  const float inv=1.f/d->rate;
  const float ca=arcLimit(1930.f*inv,.001f,.25f),cb=arcLimit(263.f*inv,.001f,.1f);
+ const ArcTake* gale=&d->takes[d->first[ArcGale]];
  const ArcTake* music=&d->takes[d->first[ArcScore]];
  if(on)for(unsigned k=0;k<ArcCueN;k++)if(d->age[k]<10000000u)d->age[k]+=(unsigned)frames;
  for(int i=0;i<frames;i++){
@@ -146,7 +175,11 @@ static void arcRender(ArcField* d,float* output,int frames,int on){
   d->gust+=.179f*inv;d->drift+=.483f*inv;
   if(d->gust>1.f)d->gust-=2.f;
   if(d->drift>1.f)d->drift-=2.f;
-  const float wind=.057f+.019f*arcSine(d->gust)+.009f*arcSine(d->drift);
+  const float slow=arcSine(d->gust),fast=arcSine(d->drift);
+  const float pressure=(d->combat?.532f:1.f)*(1.f-.524f*d->duck);
+  d->windGate+=(pressure-d->windGate)*(pressure<d->windGate?44.f:2.9f)*inv;
+  const float airGain=.74989421f*d->windGate; /* -2.5 dB ambience */
+  const float wind=(.028f+.011f*slow+.007f*fast)*airGain;
   float dry[2]={0.f,0.f};
   for(unsigned j=0;j<d->count;){
    ArcVoice* v=&d->voices[j];
@@ -167,6 +200,19 @@ static void arcRender(ArcField* d,float* output,int frames,int on){
    d->scoreSub+=48000.f*inv;unsigned advance=(unsigned)d->scoreSub;
    d->scoreSub-=(float)advance;d->scoreFrame=(d->scoreFrame+advance)%music->frames;
   }else {d->scoreFrame=0;d->scoreSub=d->music=0.f;}
+  if(d->available[ArcGale]){
+   // The two playheads never restart on attack or camera transitions.
+   const float front=(.047f+.024f*slow+.014f*fast)*airGain;
+   const float veil=(.021f-.008f*slow+.009f*fast)*airGain;
+   arcPair(gale,d->front[0],d->breeze[0],front*(1.f-.19f*slow),front*(1.f+.19f*slow),dry);
+   arcPair(gale,d->front[1],d->breeze[1],veil*(1.f+.28f*fast),veil*(1.f-.28f*fast),dry);
+   for(unsigned i0=0;i0<2;i0++){
+    d->breeze[i0]+=(i0?40520.f-1011.f*fast:49850.f+1562.f*slow)*inv;
+    unsigned count=(unsigned)d->breeze[i0];d->breeze[i0]-=(float)count;
+    d->front[i0]+=count;
+    if(d->front[i0]>=gale->frames)d->front[i0]-=gale->frames;
+   }
+  }
   d->duck=arcLimit(d->duck-3.65f*inv,0.f,1.f);
   for(unsigned k=0;k<2;k++){
    d->air[k]+=(arcRand(d)-d->air[k])*ca;

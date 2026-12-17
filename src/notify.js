@@ -1,221 +1,302 @@
 import * as T from 'three'
 import {layers} from './glints.js'
-import {all,v,clamp,smooth,mix,forward} from './loader.js'
+import {all, v, view, local, forward, clamp, smooth, mix} from './loader.js'
+import code from './arcs.wasm'
+import {connectRanks} from './ranks.js'
 
-const X=v(1),Y=v(0,1),Z=v(0,0,1)
-const amber=new T.Color(1,.777,.361),frost=new T.Color(.52,.78,1),red=new T.Color(1,.385,.08)
-// Every mesh in this batch is visual only. The combat simulation owns hit volumes.
+const build=WebAssembly.compile(code)
+const X=v(1),Z=v(0,0,1)
+const shifted=[0,7,8,9,10,11,12,13,20,21,22,23,24,5]
+function readCore(b,e){
+ const bytes=b.get(b.data.corona)
+ const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+ let head=0,at=e.__heap_base.value
+ const block=new Uint8Array(e.memory.buffer)
+ const id=()=>{let k=dv.getUint32(head,true);head+=4;return k}
+ if(id()!==0x34435241||id()!==26||id()!==9)throw Error('特效表校验未通过')
+ const meshes=[]
+ for(let i=0;i<26;i++){
+  const n=id(),m=id()
+  const body=new T.InterleavedBuffer(new Float32Array(bytes.buffer,bytes.byteOffset+head,n*8),8)
+  head+=n*32
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.InterleavedBufferAttribute(body,3,0))
+  g.setAttribute('normal',new T.InterleavedBufferAttribute(body,3,3))
+  g.setAttribute('uv',new T.InterleavedBufferAttribute(body,2,6))
+  g.setIndex(new T.BufferAttribute(new Uint32Array(bytes.buffer,bytes.byteOffset+head,m),1))
+  head+=m*4
+  meshes.push(g)
+ }
+ function upload(index,n,words){
+  const len=words*4
+  if(head+len>bytes.length||at+len>block.length)throw Error('特效曲线超出缓存')
+  block.set(bytes.subarray(head,head+len),at);e.colorTable(index,at,n)
+  head+=len;at+=len
+ }
+ const count=dv.getFloat32(head+16,true)
+ upload(9,count,6+count*6)
+ for(let i=0;i<9;i++){const n=id();upload(i,n,n*4)}
+ if(head!==bytes.length||count!==559)throw Error('特效曲线数量不符')
+ return meshes
+}
+// Mesh masks are supplied in local UVs. Keep a soft falloff transverse to the
+// strip and at the tips. Only a blade core is opaque, all strokes test depth.
+function brush(b){
+ const masks=b.data.coronaMaps.map(([w,h,r])=>{
+  const t=new T.DataTexture(b.get(r),w,h,T.RedFormat)
+  t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter
+  t.wrapS=T.RepeatWrapping;t.wrapT=T.RepeatWrapping;t.needsUpdate=true
+  return t
+ })
+ const types=[0,0,0,1,0,4,0,5,5,2,3,4,6,7,-1,-1,-1,-1,-1,-1,5,5,5,5,8,0]
+ const slots=[0,4,2,3,5,6,7,0,8]
+ const inks=["vec2 q=vec2(st.x,st.y);\n float a=texture2D(m,q).r;\n core=(pow(a,5.)*2.15+a*.15)*fade*(1.-smoothstep(.86,1.,tip));","vec2 q=vec2(st.x*.7+.192,st.y*4.5);\n float a=texture2D(m,q).r;\n core=(a*2.8+.019*exp(-transverse*transverse*48.))*fade;","float frame=mod(floor(phase*7.99+.25),8.);\n vec2 q=(vec2(mod(frame,4.),floor(frame*.25))+.014+.972*st)/vec2(4.,2.);\n float a=texture2D(m,q).r;\n core=(2.83*pow(a,.92)+.055*exp(-transverse*transverse*46.))*fade*(1.-smoothstep(.89,1.,tip));","vec2 q=vec2(st.x*3.-phase*.1,st.y);\n float a=texture2D(m,q).r;\n core=(pow(a,1.36)*1.76+.13*exp(-transverse*transverse*122.))*fade;","vec2 q=vec2(st.x,st.y);\n float a=texture2D(m,q).r;\n core=(a*.71+.22*exp(-transverse*transverse*118.))*fade;","vec2 q=vec2(st.x*1.29+phase*.36,st.y);\n float a=texture2D(m,q).r;\n core=pow(a,1.9)*fade*.45*(1.-smoothstep(.65,1.,tip));","float a=texture2D(m,st).r;\n core=.18*sqrt(a)+.24*exp(-transverse*transverse*34.)*fade;","core=.23+.47*pow(clamp(1.-transverse,0.,1.),1.41);","vec2 q=vec2(st.x+phase*.08,st.y);\n float a=texture2D(m,q).r;\n core=(a*1.8+.022*exp(-transverse*transverse*19.))*fade;"]
+ const make=mode=>{
+  const mat=new T.ShaderMaterial({
+   transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
+   side:T.DoubleSide,blending:T.AdditiveBlending,
+   uniforms:{m:{value:masks[slots[mode]]}},
+   vertexShader:`
+    attribute float clockAt;
+    varying vec2 st;
+    varying vec3 glow;
+    varying float dist,phase;
+    void main(){
+     st=uv;glow=instanceColor;phase=clockAt;
+     vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
+     dist=-p.z;gl_Position=projectionMatrix*p;
+    }`,
+   fragmentShader:`uniform sampler2D m;
+    varying vec2 st;varying vec3 glow;varying float dist,phase;
+    void main(){
+     float transverse=abs(st.y*2.-1.);
+     float tip=abs(st.x*2.-1.);
+     float fade=1.-smoothstep(.46,.999,transverse);
+     float core;
+     ${inks[mode]}
+     float strength=core*smoothstep(57.,157.,dist);
+     gl_FragColor=vec4(glow*6.1,strength);
+    }`
+  })
+  mat.forceSinglePass=true;return mat
+ }
+ const programs=inks.map((_,i)=>make(i))
+ const chip=new T.MeshStandardMaterial({color:0x755850,roughness:.68,metalness:.16,emissive:0x321006,side:T.DoubleSide})
+ return i=>types[i]<0?chip:programs[types[i]]
+}
+function resolveField(fx,b,e){
+ const bank=readCore(b,e),select=brush(b)
+ const limits=[48,50,64,75,44,22,48,18,24,24,15,46,16,8,4,4,4,4,4,4,6,6,6,6,10,28,112]
+ const mtx=new T.Object3D(),rgb=new T.Color(),aim=v(),pivot=v(),across=v()
+ const stack=limits.map((n,i)=>{
+  const mesh=new T.InstancedMesh(i===26?fx.blade:bank[i],i===26?fx.steel:select(i),n)
+  if(i<26)mesh.geometry.setAttribute('clockAt',new T.InstancedBufferAttribute(new Float32Array(n),1).setUsage(T.DynamicDrawUsage))
+  mesh.count=0;mesh.frustumCulled=false;mesh.visible=false;mesh.renderOrder=i===26?10:i>=14&&i<=19?9:439
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.setColorAt(0,rgb)
+  mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+  fx.root.add(mesh)
+  return mesh
+ })
+ const surface=layers(fx,b)
+ const raw=new Float32Array(e.memory.buffer,e.readMarks(),17*6144)
+ const telemetry=fx.coronaStats={rows:0,models:0,blades:0,lost:0,loss:{},peak:0,clips:[]}
+ function start(){
+  surface.begin();telemetry.rows=0;telemetry.models=telemetry.blades=0;telemetry.clips.length=0
+  for(let batch of stack)batch.count=0
+ }
+ function push(){
+  let max=e.capacity()
+  telemetry.lost+=e.dropped();telemetry.rows+=max;telemetry.peak=Math.max(telemetry.peak,max)
+  for(let j=0;j<max;j++){
+   const x=j*17,k=raw[x],angle=raw[x+10],intensity=raw[x+14],phase=raw[x+16]
+   pivot.fromArray(raw,x+1);aim.fromArray(raw,x+4);rgb.fromArray(raw,x+11)
+   if(k>=60){
+    surface.line(k-60,pivot,aim,raw[x+7],raw[x+8],rgb,intensity,rgb,raw[x+15],phase)
+   }else if(k>=30){
+    surface.sprite(k-30,pivot,raw[x+7],raw[x+8],angle,rgb,intensity,phase)
+   }else{
+    const m=stack[k]
+    if(m.count>=limits[k]){telemetry.lost++;telemetry.loss[k]=(telemetry.loss[k]||0)+1;continue}
+    const i=m.count++,long=shifted.includes(k)?Z:X
+    if(k===26){
+     telemetry.blades++
+     rgb.setRGB(1,1,1)
+    }else{
+     m.geometry.attributes.clockAt.setX(i,phase)
+     telemetry.models++
+     rgb.multiplyScalar(intensity)
+    }
+    mtx.position.copy(pivot);mtx.scale.fromArray(raw,x+7)
+    // Construct an orthonormal basis in the same convention as the native decoder.
+    across.crossVectors(Z,aim)
+    if(across.lengthSq()<1e-7)across.set(0,1,0)
+    else across.normalize()
+    const vertical=axisY.crossVectors(aim,across).normalize()
+    if(long===X)basis.makeBasis(aim,across,vertical)
+    else basis.makeBasis(axisX.crossVectors(across,aim),across,aim)
+    mtx.quaternion.setFromRotationMatrix(basis);mtx.rotateOnAxis(long,angle)
+    mtx.updateMatrix();m.setMatrixAt(i,mtx.matrix);m.setColorAt(i,rgb)
+   }
+  }
+ }
+ const basis=new T.Matrix4(),axisX=v(),axisY=v()
+ function finish(){
+  surface.flush()
+  telemetry.quadLoss=surface.loss
+  for(const mesh of stack){
+   if(mesh.count&&mesh.geometry.attributes.clockAt)mesh.geometry.attributes.clockAt.needsUpdate=true
+   mesh.visible=mesh.count>0
+   if(mesh.count){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}
+  }
+ }
+ return {start,push,finish,surface,telemetry}
+}
+const has=(a,id)=>a.clip.ev.some(([k,t,d,n])=>k==='buff'&&id===n&&a.t>=t&&a.t<t+d)
+const gate=(a,id)=>id===0||id===-800014?!id||![800014,800015,800016,800017].some(k=>has(a,k)):id<0?!has(a,-id):has(a,id)
+const lifespan=(k,d)=>d>.0001?d:k===30?1.76:k===21||k===34?.83:k===20||k===33?.56:k===25||k===27||k===35?.55:k===24?.53:.36
 export async function ornaments(fx){
  const b=all.get('u'),timeline=b.data.timeline
- const surface=layers(fx,b)
- const tap=surface.sprite,band=surface.line
- const whiteCore=new T.Color(1,1,1),rush=new T.Color(.86,.93,1.)
- const curves=b.data.keys.map(k=>b.get(k,Float32Array))
+ const {exports:e}=await WebAssembly.instantiate(await build)
+ const field=resolveField(fx,b,e)
+ const mem=new Float32Array(e.memory.buffer)
  const [normal,white,tile,strength,roughness,metalness,gain,...tint]=b.data.steel
  const [n,em]=await Promise.all([b.tex(normal),b.tex(white)])
  n.repeat.setScalar(tile)
  const metal=fx.steel
  metal.color.fromArray(tint);metal.emissive.setRGB(gain,gain,gain);metal.emissiveMap=em
  metal.normalMap=n;metal.normalScale.set(strength,-strength);metal.roughness=roughness;metal.metalness=metalness
- function key(id,x){
-  const a=curves[id],t=clamp(x)*(a.length/4-1),k=Math.min(a.length-8,Math.floor(t)*4)
-  const get=j=>mix(a[k+j],a[k+j+4],t-k/4)
-  const rgb=new T.Color(get(0),get(1),get(2))
-  rgb.multiplyScalar(1/Math.max(1,rgb.r,rgb.g,rgb.b));rgb.alpha=clamp(get(3));return rgb
+ let bound=false
+ const localFX=fx.s.surge={focus:new T.Vector4(),tone:new T.Vector4(),echo:new T.Vector4(),power:new T.Vector4()}
+ const put=(u,k,x)=>x.toArray(mem,u+k*3)
+ const screen=(p,out,edge)=>{
+  const point=view(p).project(fx.s.camera)
+  out.setComponent(edge,clamp(.5+.5*point.x,-.12,1.12));out.setComponent(edge+1,clamp(.5+.5*point.y,-.12,1.12))
  }
- const marker=new T.Object3D(),tintWork=new T.Color()
- const batches=[]
- function batch(g,m,capacity){
-  const o=new T.InstancedMesh(g,m,capacity)
-  o.frustumCulled=false;o.count=0
-  if(m!==metal)o.setColorAt(0,new T.Color(1,1,1))
-  o.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  fx.root.add(o);batches.push(o)
-  return (color,alpha=1)=>{
-   if(o.count>=capacity||alpha<=.001)return
-   const i=o.count++
-   marker.updateMatrix();o.setMatrixAt(i,marker.matrix)
-   if(color)o.setColorAt(i,tintWork.copy(color).multiplyScalar(alpha))
-  }
- }
- const swords=batch(fx.blade,metal,36)
- const traces=batch(fx.unit,new T.MeshBasicMaterial({depthWrite:false,transparent:true,blending:T.AdditiveBlending}),320)
- const rings=batch(new T.TorusGeometry(1,.012,5,64),new T.MeshBasicMaterial({depthWrite:false,transparent:true,blending:T.AdditiveBlending}),12)
- const flares=batch(new T.PlaneGeometry(),new T.ShaderMaterial({
-  transparent:true,blending:T.AdditiveBlending,depthWrite:false,
-  vertexShader:`varying vec2 st;
-   varying vec3 glow;
-   void main(){
-    st=uv*2.-1.;glow=instanceColor;
-    vec4 eye=modelViewMatrix*instanceMatrix[3];
-    eye.xy+=position.xy*vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
-    gl_Position=projectionMatrix*eye;
-   }`,
-  fragmentShader:`varying vec2 st;varying vec3 glow;
-   void main(){
-    float r=dot(st,st);
-    float a=(exp(-4.5*r)*.51+exp(-38.*r)*1.52)*(1.-smoothstep(.34,1.,r));
-    gl_FragColor=vec4(glow,a);
-   }`
- }),160)
- const flare=(pos,w,h,col,a)=>{marker.position.copy(pos);marker.scale.set(w,h,1);marker.quaternion.identity();flares(col,a)}
- function line(a,b,r,col,k){
-  const dir=b.clone().sub(a),l=dir.length()
-  if(l<.01)return
-  marker.position.lerpVectors(a,b,.5);marker.scale.set(r,l,r)
-  marker.quaternion.setFromUnitVectors(Y,dir.normalize());traces(col,k)
- }
- function circle(pos,axis,r,col,k){
-  marker.position.copy(pos);marker.quaternion.setFromUnitVectors(Z,axis)
-  marker.scale.setScalar(r);rings(col,k)
- }
- function edge(pos,direction,size,col,light){
-  const h=pos.clone().addScaledVector(direction,-82*size),tip=pos.clone().addScaledVector(direction,139*size)
-  line(h,tip,1.2*size,col,1.53*light);line(h,tip,6*size,col,.16*light)
-  flare(tip,34*size,21*size,amber,light*1.7);flare(h,30*size,17*size,col,.7*light)
- }
- function blade(pos,dir,size,spin,col,f){
-  marker.position.copy(pos);marker.scale.setScalar(size)
-  marker.quaternion.setFromUnitVectors(X,dir);marker.rotateX(spin);swords()
-  edge(pos,dir,size,col,f)
- }
- let connected=false
- return function update(c){
-  const {p,e,time}=c,axis=forward(p.yaw),side=forward(p.yaw+Math.PI/2),aim=e.rig.pin('pelvis')
-  surface.begin();fx.charge=0
-  if(fx.hitSpot&&fx.impactAge<.19){
-   const t=fx.impactAge/.19
-   tap(0,fx.hitSpot,91+59*t,83+42*t,.18,amber,1-t)
-   tap(0,fx.hitSpot,214,29,.04,whiteCore,.58*(1-t))
-  }
-  for(let m of batches)m.count=0
-  if(!connected){[p,e].forEach((u,i)=>Object.assign(u.rig.pins,timeline[i][0]));connected=true}
-  for(const [who,u] of [p,e].entries()){
-   const a=u.action
-   if(!a)continue
-   for(const [kind,joint,id,t,duration] of (timeline[who][1][a.name]||[])){
-    const t0=(a.t-t)/duration
-    if(t0<0||t0>=1)continue
-    if(id&&!a.clip.ev.some(([k,o,l,i])=>k==='buff'&&id===i&&a.t>=o&&a.t<o+l))continue
-    const pt=u.rig.pin(joint)
-    if(kind<2){
-     const f=key(4,t0).alpha*Math.min(1,(1-t0)*17),w=kind?21:32+37*t0
-     tap(10,pt,w*1.32,w*1.18,time,amber,f)
-     tap(0,pt,w*2.4,w*.4,0,amber,.9*f)
-     if(!kind){
-      fx.charge=t0
-      circle(pt.clone().addScaledVector(axis,29),axis,73-49*t0,amber,.86*f)
-      tap(12,pt,w*1.7,w*1.7,-time*3.4,amber,.62*f,t0)
-     }
-    }else if(kind<5){
-     const col=key(2,t0)
-     tap(0,pt,52,41,time,col,col.alpha);tap(1,pt,59,67,-time*1.8,col,.36*col.alpha)
-    }else if(kind<=6){
-     const rear=kind===6,count=rear?15:11,r=rear?747:534
-     const f=smooth(t0,0,.135)*(1-smooth(t0,.73,1))
-     if(f<.04)continue
-     const center=p.rig.pin('a4').addScaledVector(axis,rear?289:76)
-     for(let i=0;i<count;i++){
-      const arc=2*(i+.5)/count-1,theta=arc*1.61+.082*Math.sin(time*.82+i*.35)
-      const phase=time*.79+i*1.24,reveal=f*smooth(t0+.047*Math.sin(3*i+.2),0,.23)
-      const size=(rear?.72:.94)*reveal
-      if(size<.04)continue
-      const pos=center.clone().addScaledVector(side,r*Math.sin(theta)).addScaledVector(Z,r*.75*Math.cos(theta)+93+22*Math.sin(phase)).addScaledVector(axis,58*Math.cos(phase)+77*Math.cos(theta))
-      const dir=aim.clone().addScaledVector(axis,178).sub(pos).normalize()
-      const tip=pos.clone().addScaledVector(dir,136*size),hilt=pos.clone().addScaledVector(dir,-78*size)
-      const edgeColor=rear?frost:amber
-      marker.position.copy(pos);marker.scale.setScalar(size)
-      marker.quaternion.setFromUnitVectors(X,dir);marker.rotateX(phase*.24);swords()
-      tap(10,tip,28*size,26*size,phase,edgeColor,reveal)
-      band(11,hilt,tip,9*size,1.65*size,edgeColor,reveal,edgeColor,.85*reveal)
-      band(3,hilt,tip,1.6*size,.38*size,edgeColor,.81*reveal,edgeColor,reveal)
-      if(!rear)band(13,hilt,hilt.clone().addScaledVector(dir,-109*size),24*size,47*size,edgeColor,.56*reveal,edgeColor,0,Math.min(1,t0*.91+.078*(i%3)/2))
-     }
-    }else if(kind<=8){
-     const end=p.rig.pin('a0')
-     band(12,p.rig.pin('a1'),end,39,51,frost,.43,frost,.76,(t0*3)%1)
-     tap(10,end,81,53,-time,frost,.91)
-    }else if(kind<=10){
-     const col=kind===9?red:amber,f=Math.min(1,t0*5,(1-t0)*6),dir=aim.clone().sub(pt).normalize()
-     tap(10,pt,215,158,time,col,f)
-     const arm=dir.clone().cross(Z).normalize(),high=arm.clone().cross(dir)
-     let prev=null
-     for(let j=0;j<=24;j++){
-      const q=time*.64+j*Math.PI/12
-      const pt1=pt.clone().addScaledVector(arm,146*f*Math.cos(q)).addScaledVector(high,146*f*Math.sin(q))
-      if(prev)band(14,prev,pt1,4,4,col,.65*f,col,.65*f,j/24+time*.42)
-      prev=pt1
-     }
-     if(kind===9){
-      blade(pt,dir,1.7*f,time,col,f)
-      band(12,pt.clone().addScaledVector(dir,-276),pt.clone().addScaledVector(dir,228),110,90,col,f,col,.69*f,(t0*2)%1)
-     }
-    }else if(kind===11){
-     const f=Math.min(1,t0*7,(1-t0)*6)
-     for(let i=0;i<3;i++){
-      const a=i*2.0944+time*2.3
-      const dir=v(Math.cos(a),Math.sin(a),.41*Math.sin(2*a))
-      const position=pt.clone().addScaledVector(dir,215)
-      const front=position.clone().sub(p.rig.pin('a4')).normalize().dot(axis)
-      const phase=.74*t0+.115*i,light=.405*f*(.44+.56*smooth(front,-.85,.33))
-      tap(13,position,77+13*t0,94,a,frost,light,phase)
-     }
+ const ranks=connectRanks(fx,b,e,field.telemetry)
+ const seen=new WeakMap()
+ function emit(u,other,foe,c){
+  const a=u.action,t=a?.t||0,name=a?.name||''
+  const rig=u.rig,pin=k=>rig.pin(k),target=other.rig.pin('pelvis')
+  const base=e.stage(c.time,t,a?.skill??-1,+foe)/4
+  const H=u.p
+  put(base,0,H);put(base,1,forward(u.yaw));put(base,2,target);put(base,3,other.p)
+  if(foe){
+   put(base,4,pin('e3'));put(base,5,pin('e4'));put(base,6,pin('e2'));put(base,7,pin('e2'))
+   put(base,8,pin('e1'));put(base,9,pin('e0'));put(base,13,pin('aim'))
+  }else{
+   const eye=pin('a6'),back=pin('a7')
+   put(base,4,pin('a13'));put(base,5,pin('a12'));put(base,6,eye);put(base,7,pin('a11'))
+   put(base,8,pin('a1'));put(base,9,pin('a0'));put(base,10,pin('a10'))
+   put(base,11,back);put(base,12,pin('a8'));put(base,13,pin('a4'));put(base,14,pin('a5'));put(base,15,rig.opticalAxis())
+   const {focus,tone,echo,power}=localFX
+   tone.set(0,0,1,1);echo.set(1,0,0,0);power.set(0,0,0,0)
+   screen(eye,focus,0);screen(back,focus,2)
+   // The authored grade outlives the motion segment. Keep its time advancing
+   // independently, starting only after the discharge was actually reached.
+   if(name==='Storm')fx.afterStorm=t>=8.2586?c.time+11.23351-t:-1000
+   if(name==='Storm'||c.time<fx.afterStorm){
+    const postTime=name==='Storm'?t:11.23351+c.time-fx.afterStorm
+    const o=e.postGrades(postTime)/4
+    tone.fromArray(mem,o);echo.set(mem[o+4],mem[o+5],smooth(postTime,1.26667,2.295)*(1-smooth(postTime,9.64,11.23351)),postTime)
+    if(postTime<7.17659)echo.y=0
+    screen(pin('a5'),focus,0)
+    power.x=smooth(postTime,5.9,7.44)*(1-smooth(postTime,8.43,9.95))
+   }
+   const sh=fx.collapse
+   if(sh&&c.time>=sh.at&&c.time-sh.at<1.76){
+    e.scatterAt(sh.pt.x,sh.pt.y,sh.pt.z,c.time-sh.at,1)
+    power.y=1-smooth(c.time-sh.at,.02,.53)
+    power.z=c.time-sh.at
+    screen(sh.pt,focus,2)
+   }
+   power.w=(name==='Fly'?Math.max(0,...[.84,2.391,4.275,5.907].map(k=>1-smooth(Math.abs(t-k),0,.27))):0)
+   if((name==='Eye'||name==='Ray')&&echo.z===0&&!(c.time<fx.afterStorm)){
+    // The pulse surfaces are refractive only. Attenuate them behind the
+    // skull and tie both pulses to their own launch, even under time warps.
+    const sight=local(fx.s.camera.position).sub(eye).normalize().dot(rig.opticalAxis())
+    let weight=0
+    for(const [kind,start] of a.clip.ev)if(kind==='shot'){
+     weight=Math.max(weight,smooth(t,start-.42,start-.015)*(1-smooth(t,start+.035,start+.184)))
+    }
+    tone.y=-weight*smooth(sight,-.43,.14)
+    power.w=Math.max(power.w,-tone.y*.30)
+   }
+   for(let s of fx.shots){
+    if(s.beam){
+     const end=s.end
+     e.beam(end.x,end.y,end.z,s.age,s.life,+(s.id===80000002))
+     power.w=Math.max(power.w,.69*Math.min(1,s.age*9,(s.life-s.age)*12))
+     fx.charge=1
     }else{
-     const col=key(1,t0),w=kind===13?188:118
-     flare(pt,w,w,col,1.72);flare(pt,w*.69,w*.24,col,1.23)
+     const {src:h,p:z}=s,d=s.dir||s.end.clone().sub(z).normalize()
+     e.flight(s.id,h.x,h.y,h.z,z.x,z.y,z.z,d.x,d.y,d.z,s.age,s.wait,s.life,+!!s.hit)
     }
    }
   }
-  for(const s of fx.shots){
-   const f=clamp((s.life-s.age)*15)
-   if(!s.beam){
-    const dir=s.dir||s.end.clone().sub(s.p).normalize(),size=s.body.scale.x
-    const col=s.final?amber:s.id===80009904?rush:frost
-    const thickness=s.final?34:s.ring?6:s.rain?9:11
-    if(!s.hit){
-     const tip=s.p.clone().addScaledVector(dir,139*size),hilt=s.p.clone().addScaledVector(dir,-82*size)
-     band(3,hilt,tip,1.1*size,.47*size,col,.62*f,amber,f)
-     band(1,hilt,tip,15*size,8*size,col,.46*f,col,.25*f,-time*1.1)
-     tap(0,hilt,34*size,19*size,time*.7,col,.64*f)
-     tap(0,tip,20*size,18*size,-time*.67,amber,.64*f)
-    }
-    if(s.age>s.wait&&!s.ring){
-     const distance=s.src.distanceTo(s.p),offset=Math.min(138*size,distance)
-     const tail=s.p.clone().addScaledVector(dir,-Math.min(780*size,distance))
-     const start=s.p.clone().addScaledVector(dir,-offset)
-     if(distance>2)band(11,s.p,tail,thickness*1.1,thickness*2.6,col,.88*(s.hit?.93:1)*f,col,.1*f)
-     if(distance>offset+2){
-      band(4,start,s.p.clone().addScaledVector(dir,-Math.min(distance,offset+461*size)),thickness*2,.6,col,f,col,0,time*2)
-      band(3,start,s.p.clone().addScaledVector(dir,-Math.min(distance,offset+517*size)),.83,thickness*.21,col,f,col,0)
+  for(const [k,joint,id,start,duration,x,y,z,pitch,yaw,roll,index]of timeline[+foe][1][name]||[]){
+   const age=t-start,span=lifespan(k,duration)
+   if(age<0||age>=span||!gate(a,id))continue
+   let pt=pin(joint)
+   if(k===0)fx.charge=Math.max(fx.charge,clamp(age/span))
+   if(duration<.0001&&(k===20||k===21||k===24||k===25||k===30||k>=33)){
+    const cache=a.still??=new Map()
+    if(!cache.has(index))cache.set(index,pt.clone())
+    pt=cache.get(index)
+   }
+   const before=__TEST__?e.capacity():0
+   e.command(k,pt.x,pt.y,pt.z,x,y,z,pitch,yaw,roll,start,duration,id,index)
+   if(__TEST__){
+    field.telemetry.clips.push(k)
+    if(window.review?.auditing){
+     if(!seen.has(a))seen.set(a,new Map())
+     const reports=seen.get(a)
+     if(!reports.has(index)){
+      const m={name,k,index,id,start,duration,first:t,last:t,frames:0,peak:0,spot:[pt.x,pt.y,pt.z]}
+      reports.set(index,m);(window.review.cueLog??=[]).push(m)
      }
-    }
-    continue
-   }
-   const col=key(0,s.age/s.life),k=Math.min(1,(s.life-s.age)*18,s.age*19)
-   const w=(s.id===80000001?17:24)*(.56+.055*Math.sin(time*93))*k
-   const A=s.p,delta=s.end.clone().sub(A).normalize()
-   const B=s.end.clone().addScaledVector(delta,-Math.min(72,A.distanceTo(s.end)*.30))
-   const right=delta.clone().cross(Z).normalize(),up=right.clone().cross(delta).normalize()
-   band(1,A,B,w*3.3,w*4.1,col,k,col,k,time*2.15)
-   band(11,A,B,w*2.4,w*2.6,col,.41*k,amber,.59*k)
-   band(4,A,B,w*1.05,w*1.51,amber,.79*k,col,.6*k,-time*4.1)
-   band(3,A,B,w*.23,w*.33,whiteCore,k,amber,k)
-   tap(10,A,123,73,-time,col,k);tap(0,A,175,17,.035,whiteCore,.83*k)
-   tap(10,B,148,129,time*2,col,k);tap(0,B,185,28,.24,col,k)
-   for(let i=0;i<2;i++){
-    let prev=A
-    for(let j=1;j<=15;j++){
-     const t=j/15,ang=time*21+t*20+Math.PI*i,amp=w*1.36*Math.sin(Math.PI*t)
-     const next=v().lerpVectors(A,B,t).addScaledVector(right,Math.cos(ang)*amp).addScaledVector(up,Math.sin(ang)*amp)
-     band(3,prev,next,.51,.61,amber,.73*k,col,.62*k);prev=next
+     const q=reports.get(index)
+     q.last=t;q.frames++;q.peak=Math.max(q.peak,e.capacity()-before+([5,6,29].includes(k)?field.telemetry.ranks:0))
     }
    }
   }
-  surface.flush()
-  fx.ribbon.material.opacity=.51*key(3,fx.history.length?(time-fx.history[0].t)/.19:0).alpha
-  for(const m of batches){
-   m.visible=m.count>0
-   if(m.count){m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true}
+  if(!foe)e.filterBody()
+  field.push()
+ }
+ return function update(c){
+  const {p,e:foe}=c
+  if(!bound){[p,foe].forEach((u,i)=>Object.assign(u.rig.pins,timeline[i][0]));bound=true}
+  field.start();fx.charge=0
+  // These four IDs come from the same welded motion table as the skin.
+  const points=e.survey()/4
+  if(p.action||fx.shots.length||fx.collapse){
+   const add=(i,k)=>local(v().setFromMatrixPosition(p.rig.bones[k].matrixWorld)).toArray(mem,points+3*i)
+   add(0,78);add(1,79);add(2,77);add(3,6)
   }
+  const protection=e.sampleSpace()
+  ranks(p,foe)
+  if(fx.hitSpot&&fx.impactAge<.21){
+   const t=fx.impactAge/.21
+   const color=fx.hitTint??new T.Color(1,.67,.214)
+   field.surface.sprite(0,fx.hitSpot,111+79*t,88+61*t,.18,color,1-t)
+   field.surface.sprite(0,fx.hitSpot,210,17,.11,new T.Color(1,.96,.81),.68*(1-t))
+  }
+  if(p.action||fx.shots.length||fx.collapse||c.time<fx.afterStorm)emit(p,foe,false,c)
+  else{
+   localFX.power.set(0,0,0,0);localFX.tone.set(0,0,1,1);localFX.echo.set(1,0,0,0)
+  }
+  if(foe.action)emit(foe,p,true,c)
+  field.finish()
+  if(__TEST__&&window.review?.auditing){
+   const a=new Int32Array(mem.buffer,protection,6)
+   const stats=field.telemetry.clearance??={}
+   const key=p.action?.name||'tail'
+   const x=stats[key]??=[0,0,0,0,0,0,0,0]
+   for(let j=0;j<6;j++)x[j]+=a[j]
+   x[6]++
+   if(a[1]||a[2]||a[5])x[7]++
+   ;(window.review.clearLog??=[]).push([key,p.action?.t||0,...a])
+  }
+  localFX.active=!!(field.telemetry.rows||fx.impactAge<.21||localFX.echo.z>.001||localFX.power.w>.001)
+  fx.ribbon.material.opacity=.28
  }
 }

@@ -78,7 +78,10 @@ float density(vec3 q,float h){
  // Damp high optical depths over grazing rays, where the lower strata
  // receive more diffuse sky light than the upper self-shadowing cores.
  density*=mix(.17,1.,smoothstep(.01,.41,h));
- return max(0.,density)*edge*region.a*gainAB.w*.01*mix(h,altitude,.66);
+ float wetH=h+.21*broad+.154*cell+.087*(n-.532)+.041*lower+.016*curl;
+ float rainBand=smoothstep(.012,.147,wetH)*(1.-smoothstep(.206,.389,wetH));
+ float snowDeck=rainBand*(.0072+.044*clamp(.46+1.41*broad+1.64*cell+.87*(n-.532)+.52*lower+.19*curl,0.,1.));
+ return edge*(max(0.,density)*region.a*gainAB.w*.01*mix(h,altitude,.66)+snowDeck*2.64);
 }
 void main(){
  float phi=6.28318531*(skyUV.x-.5),theta=skyUV.y*1.57079633;
@@ -125,9 +128,9 @@ void main(){
     edge=travel;
    }
    float lift=smoothstep(.5,5.1,densityHeight);
-   float scattering=.19+.16*lift;
-   vec3 source=vec3(.76,.82,1.)*scattering;
-   source+=mix(albedo,vec3(1.),.21)*(.22+.57*softSun)*exp(-9.5*occlusion-.063*amount);
+   float scattering=.216+.162*lift;
+   vec3 source=vec3(.605,.859,1.221)*scattering;
+   source+=mix(albedo,vec3(1.,.836,.559),.85)*(.154+.616*softSun)*exp(-9.5*occlusion-.063*amount);
    vec3 absorbed=exp(-extinct*amount*stepLength*29./max(h,.14));
    vec3 local=transmit*(1.-absorbed);
    flux+=local*source;
@@ -135,8 +138,8 @@ void main(){
    column+=local.g;weight+=local.g*densityHeight;
   }
   altitude=5.+weight/max(.00001,column);
-  float horizon=smoothstep(.046,.291,h);
-  c=mix(air,flux*vec3(.94,1.,1.026)+air*transmit,horizon*.78);
+  float horizon=smoothstep(.041,.241,h);
+  c=mix(air,flux*vec3(.923,1.,1.092)+air*transmit,horizon*.94);
  }
  gl_FragColor=vec4(c,altitude/16.);
 }

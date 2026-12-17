@@ -10,7 +10,7 @@ import {powder,heightField,stampField} from './powder.js'
 export function stage(canvas){
  const memory=storage(canvas.getContext('webgl2'))
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false})
- renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.96
+ renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.026
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
  const scene=new T.Scene(),world=new T.Group(),camera=new T.PerspectiveCamera(51,1,5,640000)
  scene.background=new T.Color(0xadbfcb)
@@ -18,16 +18,16 @@ export function stage(canvas){
  world.matrixAutoUpdate=false
  world.matrix.set(0,1,0,0, 0,0,1,0, -1,0,0,0, 0,0,0,1)
  scene.add(world)
- const sky=new T.HemisphereLight(0xd7e6fb,0xb9c2ce,1.68)
- const sun=new T.DirectionalLight(new T.Color(.988,.928,.871),4.82)
+ const sky=new T.HemisphereLight(0xb3d7fe,0xc6deff,2.77)
+ const sun=new T.DirectionalLight(new T.Color(1.,.826,.575),4.16)
  const origin=view(v(5200,0,1550)),offset=view(v(-.51,.75,.44)).multiplyScalar(24000)
  sun.target.position.copy(origin);sun.position.copy(origin).add(offset)
  sun.castShadow=true;sun.shadow.mapSize.set(4096,4096)
  Object.assign(sun.shadow.camera,{left:-11600,right:11600,top:10200,bottom:-10200,near:100,far:52000})
  sun.shadow.camera.updateProjectionMatrix()
- sun.shadow.bias=-.000037;sun.shadow.normalBias=3.4;sun.shadow.radius=2.45
+ sun.shadow.bias=-.000037;sun.shadow.normalBias=3.4;sun.shadow.radius=3.85
  sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true
- const fill=new T.DirectionalLight(0xd5dff2,.49)
+ const fill=new T.DirectionalLight(0xcadffb,.617)
  const portrait=new T.PointLight(0xfff8f2,0,730,2)
  scene.add(sky,sun,sun.target,fill,fill.target,portrait)
  const sunvec=offset.clone().normalize()
@@ -50,13 +50,13 @@ export function stage(canvas){
   quality=q;density=q===0?.72:q===2?1:.92;resize()
   sAdjust(q)
  }
- function sAdjust(q){renderer.toneMappingExposure=.96}
+ function sAdjust(q){renderer.toneMappingExposure=1.026}
  function light(h,t,close){
   const to=view(h.p)
   fill.target.position.copy(to);fill.position.copy(to).add(v(-3700,5100,-1250))
   portrait.position.copy(view(h.p.clone().addScaledVector(forward(h.yaw+.47),191).add(v(0,0,393))))
   portrait.intensity=4300+22000*close
-  dome.position.copy(camera.position);dome.userData.cloudTime?.(t)
+  dome.position.copy(camera.position);dome.material.uniforms.t.value=t;dome.userData.cloudTime?.(t)
  }
  return {memory,renderer,scene,camera,world,light,sun,tune,dome,get quality(){return quality}}
 }
@@ -208,6 +208,14 @@ export async function architecture(s,status){
  const originals=[]
  for(let group of [g,addition,outer])if(group)for(let entry of group.data.g){
   const geo=entry.reuse!=null?originals[entry.reuse]:geometry(group,entry)
+  if(entry.reuse==null){
+   const a=entry.anchor?group.get(entry.anchor,Uint32Array).slice():null
+   const n=geo.attributes.position.count
+   geo.userData.anchors=a
+   const r=a?Float32Array.from(group.get(entry.relay,a.length<=65535?Uint16Array:Uint32Array)):Float32Array.from({length:n},(_,i)=>i)
+   if(r.length!==n)throw Error('几何光照索引数量不匹配')
+   geo.setAttribute('referencePoint',new T.BufferAttribute(r,1))
+  }
   geo.clearGroups()
   originals.push(geo)
   for(let [mat,mir,pack] of entry.inst){
@@ -219,7 +227,9 @@ export async function architecture(s,status){
    for(let i=0;i<len;i++)offsets[i]=base+i*stride
    geom.setAttribute('sampleIndex',new T.InstancedBufferAttribute(offsets,1))
    const o=new T.InstancedMesh(geom,mats[mat],len)
-   o.userData={part:entry.reuse??part,mat,base,stride,mir,outer:group===outer}
+   const anchors=geo.userData.anchors
+   if((anchors?.length??geo.attributes.position.count)!==stride)throw Error('光照采样与网格不匹配')
+   o.userData={part:entry.reuse??part,mat,base,stride,mir,anchors,outer:group===outer}
    o.matrixAutoUpdate=false
    if(mir)o.matrix.copy(R)
    for(let i=0;i<len;i++){

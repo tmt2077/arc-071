@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import {build} from 'esbuild'
 const debug=process.argv.includes('--test')
-const decoder=await build({entryPoints:['src/decode.js'],bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
+const decoder=await build({entryPoints:['src/decode.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
 // Supply the optional indexed, instanced multi-draw that the regular backend lacks.
 // Use individual WebGL 2 draws for the same index ranges without the extension.
 const blockDraw={name:'block-submission',setup(builder){

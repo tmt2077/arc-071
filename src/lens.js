@@ -17,6 +17,32 @@ export function optics(s){
  const buffers=[0,1].map(()=>new T.WebGLRenderTarget(16,16,{type:T.HalfFloatType,
   format:T.RGBAFormat,depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter}))
  let current=0,lastTime=0
+ // Downsample only transient highlights. A half-resolution HDR pyramid avoids
+ // a full-resolution multi-tap glare pass and remains independent of exposure.
+ const fireMap=new T.WebGLRenderTarget(8,8,{type:T.HalfFloatType,
+  format:T.RGBAFormat,depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
+ const firePass=new T.ShaderMaterial({
+  depthWrite:false,depthTest:false,toneMapped:false,
+  uniforms:{src:{value:target.texture},pitch:{value:new T.Vector2()}},
+  vertexShader:`varying vec2 at;
+    void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+  fragmentShader:`
+   varying vec2 at;
+   uniform sampler2D src;
+   uniform vec2 pitch;
+   vec3 brightTap(vec2 delta){
+    vec3 raw=textureLod(src,at+pitch*delta,0.).rgb;
+    float peak=max(raw.r,max(raw.g,raw.b));
+    if(!(peak>1.06&&peak<7000.))return vec3(0.);
+    return max(raw,vec3(0.))*(min(12.,max(0.,peak-1.06))/peak);
+   }
+   void main(){
+    vec3 v=brightTap(vec2(-.50,.50))+brightTap(vec2(.50,.50))
+          +brightTap(vec2(.50,-.50))+brightTap(vec2(-.50,-.50));
+    gl_FragColor=vec4(v*.25,1.);
+   }
+  `
+ })
  const meter=new T.ShaderMaterial({
   depthWrite:false,depthTest:false,toneMapped:false,
   uniforms:{frame:{value:target.texture},history:{value:buffers[1].texture},dt:{value:0}},
@@ -61,7 +87,9 @@ export function optics(s){
  }
  const mat=new T.ShaderMaterial({
   depthTest:false,depthWrite:false,
-  uniforms:{exposureStats:{value:buffers[0].texture},lensY:{value:1},passId:{value:0},radiance:{value:target.texture},zAtlas:{value:target.depthTexture},
+  uniforms:{scatterMap:{value:fireMap.texture},burst:{value:0},
+   cuePosition:{value:new T.Vector4()},cueCurve:{value:new T.Vector4()},cueGrade:{value:new T.Vector4()},cueStrike:{value:new T.Vector4()},
+   exposureStats:{value:buffers[0].texture},lensY:{value:1},passId:{value:0},radiance:{value:target.texture},zAtlas:{value:target.depthTexture},
    station:{value:new T.Vector3()},airGrid:{value:s.air},viewBasis:{value:new T.Matrix3()},eyeLevel:{value:0},sunAxis:{value:s.dome.material.uniforms.dir.value},
    invSize:{value:new T.Vector2()},portrait:{value:0},subject:{value:420},planes:{value:new T.Vector2()}},
   vertexShader:`
@@ -157,6 +185,73 @@ export function optics(s){
      if(invalidColor(c))c=vec3(.095,.09,.085);
     }
     return clamp(c,vec3(0.),vec3(34.));
+   }
+   uniform sampler2D scatterMap;
+   uniform float burst;
+   uniform vec4 cuePosition,cueCurve,cueGrade,cueStrike;
+   vec3 bloom(vec2 p,float lod){
+    vec2 d=exp2(lod)*invSize*1.29;
+    vec3 h=textureLod(scatterMap,p+vec2(d.x,d.y),lod).rgb;
+    h+=textureLod(scatterMap,p+vec2(-d.x,d.y),lod).rgb;
+    h+=textureLod(scatterMap,p-vec2(d.x,d.y),lod).rgb;
+    h+=textureLod(scatterMap,p+vec2(d.x,-d.y),lod).rgb;
+    return h*.25;
+   }
+   vec3 finishCast(vec3 color,float depth){
+    // Source-specific timing drives the eye vignette and the back-socket pulse.
+    // The impact centre is the measured world contact. HUD is painted afterwards.
+    vec2 aspect=vec2(invSize.y/invSize.x,1.);
+    vec2 seed=cuePosition.xy,delta=at-seed;
+    float radial=length(delta*aspect);
+    vec2 wave=at-cuePosition.zw;
+    float r=length(wave*aspect);
+    float weight=cueStrike.y,mag=cueStrike.x;
+    float slope=cueCurve.x;
+    float throb=cueCurve.y;
+    float range=cueCurve.z;
+    float gate=cueGrade.z;
+    float pulse=gate==0.?max(0.,-cueCurve.y):0.;
+    if(pulse>.001&&radial<.052){
+     vec2 bend=delta*pulse*.15*exp(-radial*radial*2180.);
+     color=mix(color,screenSample(at+bend),pulse*.58*(1.-smoothstep(.031,.052,radial)));
+    }
+    float shock=cueGrade.y;
+    float width=exp(-pow(abs(r-(.69-1.58*shock))*17.,2.))*shock;
+    float result=exp(-pow(abs(r-(.08+min(.82,cueStrike.z*2.2)))*19.,2.))*weight;
+    vec2 cursor=mix(delta,wave,weight);
+    float border=smoothstep(.145,.72,radial);
+    float axial=gate*slope*(.25+.75*smoothstep(.075,.43+range*.48,radial));
+    float zoom=axial+weight*.059*smoothstep(.065,.59,r)+cueStrike.w*.015*border;
+    vec2 offset=wave/max(.092,r)*(.041*width+.012*result);
+    if(abs(zoom)>.0009||width+result>.014){
+     vec3 mixColor=vec3(0.);
+     vec3 sum=vec3(0.);
+     // Resolve 32 taps at the peak of the original radial blur. The central
+     // figure is excluded by radius. Small motions require fewer taps.
+     int count=abs(zoom)>.043?32:abs(zoom)>.018?13:6;
+     for(int i=0;i<32;i++){
+      if(i>=count)break;
+      float t=(float(i)+.5)/float(count);
+      vec3 rgb=1.-abs(vec3(.31,.50,.69)-t)*vec3(1.3);
+      mixColor+=rgb*screenSample(at+offset-cursor*zoom*(t-.13));
+      sum+=rgb;
+     }
+     float blending=min(.78,abs(zoom)*18.+(width+result)*.88);
+     color=mix(color,mixColor/sum,blending);
+    }
+    float shadow=gate*(.097+.368*mag+.099*throb);
+    float vignette=(1.-cueCurve.w)*gate*.42;
+    float depthK=smoothstep(925.,4380.,depth);
+    float lum=dot(color,vec3(.2126,.7152,.0722));
+    color=mix(color,vec3(lum)*vec3(.86,.939,1.08),(.23+.21*mag)*gate*depthK);
+    color*=max(.24,1.-shadow*(.58+.42*depthK)-vignette*border);
+    color*=max(.73,1.-gate*(cueGrade.x-1.)*border*.22);
+    float flare=(.15+.094*mag+.11*weight+.048*cueStrike.w);
+    vec3 glare=textureLod(scatterMap,at,1.45).rgb*.41
+              +bloom(at,2.61)*.61+bloom(at,4.22)*.54+bloom(at,5.37)*.44;
+    color+=glare*flare;
+    color+=vec3(1.,.068,.023)*(result*.044+width*.14+exp(-12.*r*r)*weight*.073);
+    return color;
    }
    // The detached subsurface profile stores the diffuse mean free path in centimetres.
    // Evaluate a normalized two-exponential diffusion kernel in linear HDR. The actor
@@ -282,6 +377,7 @@ export function optics(s){
     c*=mix(vec3(.90,.94,1.),vec3(1.),structure);
     c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,mix(.924,.857,max(sky,farLayer)));
     c*=1.-.135*dot(at-.5,at-.5);
+    if(burst>.5)c=finishCast(c,distanceZ);
     }
     gl_FragColor=vec4(c,1.);
     #include <tonemapping_fragment>
@@ -313,6 +409,18 @@ export function optics(s){
   if(!(__TEST__&&window.review?.holdExposure))measure()
   // Scatter and grade the background before sampling the circle of confusion.
   // This keeps the raw mountain edge from bleeding into adjacent sky texels.
+  const surge=s.surge
+  const cast=!!(surge?.active&&s.eye<.01)
+  mat.uniforms.burst.value=cast?1:0
+  if(cast){
+   const u=mat.uniforms
+   u.cuePosition.value.copy(surge.focus);u.cueCurve.value.copy(surge.tone)
+   u.cueGrade.value.copy(surge.echo);u.cueStrike.value.copy(surge.power)
+   if(fireMap.width!==Math.ceil(size.x/2)||fireMap.height!==Math.ceil(size.y/2))fireMap.setSize(Math.ceil(size.x/2),Math.ceil(size.y/2))
+   firePass.uniforms.pitch.value.copy(u.invSize.value)
+   lens.material=firePass
+   r.setRenderTarget(fireMap);r.render(scene,camera);lens.material=mat
+  }
   const layers=accumulate||s.eye>.01
   mat.uniforms.passId.value=layers?1:0
   mat.uniforms.radiance.value=target.texture

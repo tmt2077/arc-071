@@ -12,7 +12,7 @@ const bearing=(a,b)=>Math.atan2(b.p.y-a.p.y,b.p.x-a.p.x)
 const active=(a,type,id)=>a&&a.clip.ev.some(([p,t,d,k])=>p===type&&a.t>=t&&a.t<t+d&&(id===undefined||k===id))
 const dec=(n,dt)=>Math.max(0,n-dt)
 function unit(rig,x,y,yaw,floor){
- const hp=rig.foe?640:240
+ const hp=rig.foe?1920:240
  return {rig,p:v(x,y,floor(x,y)),yaw,max:hp,hp,lag:hp,vel:v(),push:v(),action:null,inv:0,delay:0,flash:0,hurt:0,feet:{},cycle:0}
 }
 function nextTime(a,dt){
@@ -86,7 +86,7 @@ export class Encounter{
   u.action={name,skill,melee,t:0,age:0,scale,dir,aim,spent:new Set(),clip:u.rig.clips[name],past:new Map()}
   if(skill>=0)this.fx.sound?.cue(10+skill,.76)
   else if(name.startsWith('Slip'))this.fx.sound?.cue(6,.72)
-  else if(foe&&melee)this.fx.sound?.cue(9,.74,this,u.p)
+  else if(foe&&melee){this.fx.sound?.cue(9,.65,this,u.p);this.fx.sound?.cue(30,.88,this,u.p)}
   else if(melee)this.fx.sound?.cue(name==='Heavy'?8:7,name==='Heavy'?.83:.56)
   if(aim&&(foe||this.lock||skill>=0))u.yaw=turn(u.yaw,dir,13*rad)
   if(!foe&&aim){
@@ -218,6 +218,10 @@ export class Encounter{
   }else{this.score.received++;t.inv=1.14;this.input.portrait=false}
   const acoustic=typeof kind==='number'?22+kind:kind==='Heavy'||kind==='Riposte'?21:3
   this.fx.sound?.cue(foe?acoustic:4,foe?.92:.83,this,t.p)
+  if(foe){
+   const strong=acoustic===21||acoustic===22||acoustic===25
+   this.fx.sound?.cue(!t.hp?31:strong?29:28,!t.hp?1.06:strong?.98:.88,this,t.p)
+  }
   this.fx.impact(point,power,foe,kind)
   const big=kind==='Heavy'||kind==='Hammer'||kind===2
   const spell=typeof kind==='number'
@@ -243,6 +247,7 @@ export class Encounter{
   const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
     !foe&&a.melee?(a.name==='Heavy'?1.16:1.235):1
   a.age+=dt;a.t=nextTime(a,dt*tempo)
+  if(!foe&&a.name==='Storm'&&prev<5.907&&a.t>=5.907)this.fx.sound?.cue(34,.84)
   if(pivot&&!foe)return
   const gap=this.gap,to=bearing(u,t),aim=a.aim&&t.hp&&gap<3650
   let rate=a.t<.31?430:0,scale=a.scale
@@ -319,8 +324,8 @@ export class Encounter{
   }
   // Both poses must be evaluated for this simulation step before testing
   // the original contact sockets. Secondary motion runs once per display frame.
-  this.p.rig.solve(this.p,this.time,dt)
   this.e.rig.solve(this.e,this.time,dt)
+  this.p.rig.solve(this.p,this.time,dt,false,this.e.rig)
   this.contact(dt)
   this.resolve(this.p);this.resolve(this.e)
   this.fx.step(dt,this)

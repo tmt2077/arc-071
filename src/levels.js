@@ -1,13 +1,24 @@
 import * as T from 'three'
-import {drawTable,insideRanges} from './blocks.js'
+import {clusterBounds,drawTable,insideRanges} from './blocks.js'
 import {visibility} from './visibility.js'
 import levels from './levels.json'
-import {clamp,v,view} from './loader.js'
+import {all,clamp,v,view} from './loader.js'
 
 // Each placed surface keeps its original transform. Only visible instances enter a draw list.
 // Tier 0 is the complete supplied triangle set. Tier 1 is optional. Tier 2 is always resident.
 export function stream(s,key){
  const stats={received:0,bytes:0,pending:0,triangles:[0,0,0],visible:[0,0,0],failed:0,changes:0,active:0,covered:0}
+ // Per-view potential visibility. The mask includes every direction and a
+ // neighbourhood of camera cells. Missing slots and out-of-domain cameras fail open.
+ const bank=all.get('o'),field=bank.data.sight
+ const masks=bank.get(field.bits),slots=bank.get(field.slot,Uint16Array)
+ const watch=stats.watch={tested:0,hidden:0,inside:0,cell:-1}
+ let placement=0
+ function cameraCell(p){
+  const [a,b,c]=field.low,[x,y,z]=field.step,[nx,ny,nz]=field.dims
+  const i=Math.floor((-p.z-a)/x+.5),j=Math.floor((p.x-b)/y+.5),k=Math.floor((p.y-c)/z+.5)
+  return i<0||j<0||k<0||i>=nx||j>=ny||k>=nz?-1:(i*ny+j)*nz+k
+ }
  const blob=URL.createObjectURL(new Blob([__DECODER__],{type:'application/javascript'}))
  const worker=new Worker(blob)
  URL.revokeObjectURL(blob)
@@ -55,7 +66,7 @@ export function stream(s,key){
  const tempMesh=new T.Mesh(),cast=new T.Raycaster(),hits=[],sight=[]
  function group(base){
   let {part,base:offset,stride}=base.userData,entry=levels[part],g=base.geometry
-  const set={base,entry,part,tiers:[null,null,base],list:[],batch:[[],[],[]],count:base.count}
+  const set={base,entry,part,fold:s.summits.byPart.has(part),tiers:[null,null,base],list:[],batch:[[],[],[]],count:base.count}
   const mat=base.material
   const identity=mat.id+'|'+part
   let copy=copies.get(identity)
@@ -82,7 +93,15 @@ export function stream(s,key){
    base.getMatrixAt(i,source);model.multiplyMatrices(base.matrixWorld,source)
    box.copy(bound).applyMatrix4(model)
    let sphere=box.getBoundingSphere(new T.Sphere())
-   let row={set,slot:i,stretch:source.getMaxScaleOnAxis(),matrix:source.clone(),matrixWorld:model.clone(),sample:offset+stride*i,box:box.clone(),sphere,r:sphere.radius,category:entry?.[3]||0,d:1e6,area:0,prev:2,active:2,gpu:base.geometry.index.count/3}
+   let row={mask:slots[placement++],set,slot:i,stretch:source.getMaxScaleOnAxis(),matrix:source.clone(),matrixWorld:model.clone(),sample:offset+stride*i,box:box.clone(),sphere,r:sphere.radius,category:entry?.[3]||0,d:1e6,area:0,prev:2,active:2,gpu:base.geometry.index.count/3}
+   if(set.fold){
+    const e=model.elements
+    const part0=part>=274?274:part>=261?261:part>=215?215:part>=206?206:203
+    row.card=s.summits.cards.find(c=>c.part===part0&&Math.abs(e[12]-c.origin[1])<.5&&Math.abs(e[13]-c.origin[2])<.5&&Math.abs(e[14]+c.origin[0])<.5)
+    if(row.card)row.card.bound++
+    else if(__TEST__)console.warn('unpaired range',part,e.slice(12,15))
+   }
+   if(row.mask!==65535)watch.tested++
    if(row.r>76&&row.r<15000&&box.distanceToPoint(v(0,200,0))<12000&&row.category!==4&&mat.alphaTest<.001){sight.push(row);bvh.setup(row)}
    set.list.push(row)
   }
@@ -92,6 +111,8 @@ export function stream(s,key){
   sets.push(set)
  }
  for(const o of s.staticGroups)group(o)
+ if(s.summits.cards.some(c=>!c.bound))throw Error('山脊与场景索引不一致')
+ if(placement!==slots.length||masks.length!==field.dims.reduce((p,n)=>p*n,field.stride))throw Error('视域索引不完整')
  // One placement per batch does not need an instanced transform. Share
  // geometry even for mirrored copies, with one light buffer per placement.
  const placed=new Map()
@@ -112,6 +133,13 @@ export function stream(s,key){
   }
   set.mat=copy
  }
+ for(const set of sets){
+  const {base,part,entry}=set
+  const replaced=s.illumination.relief(base.material,part)
+  if(!replaced)continue
+  if(entry?.[2])set.middle=s.illumination.relief(base.material,part,set.unique?'placed':'fine',entry[0])
+  base.material=replaced
+ }
  function prime(){
   // One tiny surface per material warms the fine-mesh shaders without loading all the far geometry.
   const shell=new T.Group(),g=new T.BufferGeometry()
@@ -124,11 +152,13 @@ export function stream(s,key){
   g.setIndex([0,1,2])
   const seen=new Set()
   for(const set of sets){
-   if(!set.entry||seen.has(set.mat))continue
-   seen.add(set.mat)
-   const o=set.unique?new T.Mesh(g,set.mat):new T.InstancedMesh(g,set.mat,1)
-   o.frustumCulled=false;o.receiveShadow=true
-   shell.add(o)
+   for(const mat of [set.mat,set.middle]){
+    if(!set.entry||!mat||seen.has(mat))continue
+    seen.add(mat)
+    const o=set.unique?new T.Mesh(g,mat):new T.InstancedMesh(g,mat,1)
+    o.frustumCulled=false;o.receiveShadow=true
+    shell.add(o)
+   }
   }
   s.world.add(shell)
   return ()=>{s.world.remove(shell);for(const o of shell.children)o.dispose?.();g.dispose()}
@@ -179,6 +209,16 @@ export function stream(s,key){
  }
  const gl=s.renderer.getContext(),uploadVAO=gl.createVertexArray()
  const ranges={supported:!!gl.getExtension('WEBGL_multi_draw')?.multiDrawElementsInstancedWEBGL,enabled:true}
+ // Range submission also applies to the low-memory resident shells. Their
+ // vertex positions are unpacked float3 and keep the original material boundaries.
+ const groupedBounds=new Map()
+ for(const {base,part} of sets){
+  const geo=base.geometry,ix=geo.index.array
+  if(ix.length<512*3*14)continue
+  if(!groupedBounds.has(part))groupedBounds.set(part,clusterBounds(geo.attributes.position.array,ix,null,null,512*3))
+  const table=drawTable(groupedBounds.get(part),ix,512*3)
+  if(table){table.multi=ranges.supported;base.userData.blockDraw=table}
+ }
  let uploading=null
  function beginTransfer(job,p){
   const slots=[
@@ -241,7 +281,8 @@ export function stream(s,key){
    geo.attributes={...g.attributes};geo.index=g.index;geo.boundingBox=g.boundingBox;geo.boundingSphere=g.boundingSphere
    if(job.unique&&i)geo.attributes.localLight=current.clones[i-1]
    if(!job.unique)geo.setAttribute('sampleIndex',new T.InstancedBufferAttribute(new Float32Array(set.count),1).setUsage(T.DynamicDrawUsage))
-   const o=job.unique?new T.Mesh(geo,set.mat):new T.InstancedMesh(geo,set.mat,set.count)
+   const mat=job.tier===1&&set.middle?set.middle:set.mat
+   const o=job.unique?new T.Mesh(geo,mat):new T.InstancedMesh(geo,mat,set.count)
    if(helper)o.userData.pick=helper
    o.userData.blockDraw=drawTable(p.boxes,p.ix)
    if(o.userData.blockDraw)o.userData.blockDraw.multi=ranges.supported
@@ -268,7 +309,18 @@ export function stream(s,key){
    const {base,stride}=set.base.userData
    return s.illumination.slice(base,stride)
   }):[]
-  worker.postMessage({ticket,asset,reads,pick:__TEST__&&window.traceSurfaces,meta:job.meta,source:new URL('data/'+id+'.bin?v='+asset[2],document.baseURI).href,inline:window.__archive?.[id]},reads.map(row=>row.buffer))
+  function supportFor(base){
+   const p=base.geometry.attributes.position.array,a=base.userData.anchors
+   if(!a)return p.slice()
+   const q=new Float32Array(a.length*3)
+   for(let j=0;j<a.length;j++){
+    const i=a[j]*3
+    q[j*3]=p[i];q[j*3+1]=p[i+1];q[j*3+2]=p[i+2]
+   }
+   return q
+  }
+  const support=asset[5]===12?supportFor(job.targets[0].base):null
+  worker.postMessage({ticket,asset,reads,support,pick:__TEST__&&window.traceSurfaces,meta:job.meta,source:new URL('data/'+id+'.bin?v='+asset[2],document.baseURI).href,inline:window.__archive?.[id]},[...reads.map(row=>row.buffer),...(support?[support.buffer]:[])])
  }
  worker.onmessage=({data:p})=>{
   const job=wait.get(p.ticket);wait.delete(p.ticket)
@@ -283,7 +335,8 @@ export function stream(s,key){
   const asset=q.set.entry[1+tier]
   if(!asset)return
   const job=map.get(asset[0])
-  priority+=10000*q.band
+  priority+=10000*(q.contour&&q.band===2?1:q.band)
+  if(q.contour)priority=Math.min(priority,10000+priority*.000001)
   if(job.priority===1e9)requests.push(job)
   job.priority=Math.min(job.priority,priority)
  }
@@ -329,7 +382,7 @@ export function stream(s,key){
   job.attributes=n*(16+4*copies)+tris*3*(n<=65535?2:4)
   job.cost=job.attributes+(job.unique?0:job.targets.reduce((sum,g)=>sum+68*g.count,0))
   // Includes packed vertex input, two extra copies of the transfer and worker scratch.
-  job.scratch=job.attributes+16*n+job.file[1]*3+1048576
+  job.scratch=job.attributes+16*n+job.file[1]*3+1048576+(job.file[5]===12?n*16+job.targets[0].base.geometry.attributes.position.count*120:0)
   job.band=2;job.protected=0;job.used=-99;job.seen=0;job.retryAt=0;job.buffers=[]
  }
  for(const job of map.values())bytes(job)
@@ -423,7 +476,7 @@ export function stream(s,key){
   stats.pending=wait.size+inbox.length+(uploading?1:0)
   const cam=s.camera
   eye.copy(cam.position)
-  if(!seed&&!update&&Math.abs(cam.fov-lastLens)<.11&&lastPose.distanceToSquared(eye)<36&&Math.abs(cam.quaternion.dot(lastQ))>.999996&&frame%9!==0&&(!requests.length||wait.size===3||inbox.length>0||!!uploading))return
+  if(!seed&&!update&&Math.abs(cam.fov-lastLens)<.11&&lastPose.distanceToSquared(eye)<36&&Math.abs(cam.quaternion.dot(lastQ))>.999996&&frame%9!==0)return
   update=false;lastLens=cam.fov;lastPose.copy(eye);lastQ.copy(cam.quaternion)
   // Keep a guard band wider than the maximum skipped lens motion.
   expanded.copy(cam.projectionMatrix)
@@ -436,9 +489,31 @@ export function stream(s,key){
   const quality=s.quality,scale=[.51,.78,1][quality]
   for(let r of requests)r.priority=1e9
   requests.length=0;visible.length=0
+  watch.hidden=watch.inside=0;watch.cell=cameraCell(eye)
+  const m0=watch.cell*field.stride
+  watch.terrain=0
+  for(let j=0;j<field.ranges;j++){
+   const i=field.first+j,r=s.highlands[j]
+   const hidden=m0>=0&&!(masks[m0+(i>>3)]&(1<<(i&7)))
+   if(__TEST__)r.userData.excluded=hidden
+   if(hidden)watch.terrain++
+   r.visible=!hidden||(__TEST__&&!!window.review?.viewAll)
+  }
+  for(const c of s.summits.cards)c.mesh.visible=false
   for(let set of sets){
    set.batch[0].length=set.batch[1].length=set.batch[2].length=0
    for(let q of set.list){
+    const index=q.mask
+    const excluded=m0>=0&&index!==65535&&!(masks[m0+(index>>3)]&(1<<(index&7)))
+    if(__TEST__)q.excluded=excluded
+    if(excluded){
+     watch.hidden++
+     if(!(__TEST__&&window.review?.viewAll)){
+      if(__TEST__&&frustum.intersectsBox(q.box))watch.inside++
+      continue
+     }
+    }
+    if(q.card&&!(__TEST__&&window.review?.meshRange)){q.card.mesh.visible=true;continue}
     if(!frustum.intersectsBox(q.box))continue
     const centerDist=eye.distanceTo(q.sphere.center)
     const pixels=q.r*factor/Math.max(40,centerDist)
@@ -457,7 +532,7 @@ export function stream(s,key){
     if(beyond&&set.entry[2]&&pixels>87)tier=1
     if(beyond&&set.part>=203&&set.part<=205&&pixels>133&&centerDist-q.r<95000)tier=1
     if(set.entry[2]&&(set.part>=206&&set.part<=208||set.part===274)&&pixels>23/scale)tier=1
-    if(set.part===18&&set.entry[2]&&main<20500&&pixels>43)tier=1
+
     const score=(weight+156)/(measure+100)+(!beyond&&q.r>1400?1:0)+(beyond?12:0)
     const mountain=beyond&&pixels>23&&tier===1
     q.ridge=mountain
@@ -477,7 +552,36 @@ export function stream(s,key){
      const error=set.entry[4]*q.stretch*factor/Math.max(d,1)
      if(error<(q.active===1?.48:.33))tier=1
     }
-    if(filter<.96&&q.band===2&&!q.steep&&pixels<22/filter&&q.r<12000)tier=2
+    // Preserve thin stacked masonry and the skyline even when the main courtyard
+    // has already spent its triangle allowance. A shaded hole has no depth.
+    const edge=set.part<=5||(set.part>=12&&set.part<=16)||set.part===202||
+      (set.part>=164&&set.part<184)||(set.part>=226&&set.part<=229)||set.part===194
+    const [hasStep,limit,iou,benefit]=set.entry[5]
+    const projected=limit*(q.active===2?1:.77)
+    const needsEdge=!!set.entry[2]&&pixels>=projected&&(iou<.962||benefit>.23)
+    if(!hasStep&&tier!==0){
+     // A few detailed eaves project better at the resident tier than the intermediate.
+     // Skip that tier entirely and reserve dense transfers for larger silhouettes.
+     const visibleEdge=pixels>Math.max(142,projected*1.8)
+     tier=!beyond&&main<6200*remain&&visibleEdge&&main<Math.max(2300,scale*1440000/set.entry[1][4]*1140)?0:2
+    }
+    // A resident silhouette error well under a pixel does not need a streamed
+    // draw. Retain full density close by and preserve the thin skyline.
+    const edgeLimit=projected*(iou>=.993?1.45:iou>=.97?1.09:.95)
+    // On far walls use the measured coverage bound with a hysteresis band.
+    // Only these two closed surfaces pass the silhouette and interior checks.
+    const distantPair=main>9200&&(set.part===2||set.part===6)&&iou>.995&&benefit<.09
+    const extent=distantPair?Math.min(225,.98/(1-iou))*(q.active===2?1:.84):0
+    const stable=!close&&main>2740&&iou>.966&&pixels<Math.max(edgeLimit,extent)
+    const strong=!stable&&!!hasStep&&(edge&&pixels>=(q.active<2?7:9)||cat===4&&pixels>=(q.active<2?23:29)||needsEdge&&pixels>59)
+    if(stable&&tier===1&&!q.steep&&!(set.part>=236&&set.part<=253))tier=2
+    q.contour=!!strong
+    if(strong){
+     if(tier===2)tier=set.entry[2]?1:0
+     if(cat===4&&set.entry[2])tier=1
+     if(tier===1)q.ridge=true
+    }
+    if(!strong&&filter<.96&&q.band===2&&!q.steep&&pixels<22/filter&&q.r<12000)tier=2
     if(tier===2){if(q.active!==2)stats.changes++;q.active=2;set.batch[2].push(q);continue}
     if(tier<2){
      if(set.entry[2]&&set.entry[1][4]>320000&&!set.tiers[0])want(q,1,.12+score*.74)
@@ -500,6 +604,7 @@ export function stream(s,key){
    for(;level<2;level++){
     if(!set.tiers[level])continue
     const cost=set.entry[1+((set.part>=236&&set.part<=253)?0:level)][4]
+    if(q.contour&&(level===1||!set.entry[2]))break
     if(level===1&&(q.steep||set.part===278&&q.d<5000))break
     if(level===1&&q.ridge&&cost<=ridgeBudget){ridgeBudget-=cost;break}
     if(cost>budget*(q.band===0?1:filter)&&q.d>665&&!(q.set.part>=236&&q.set.part<=253&&q.band<2))continue
@@ -528,7 +633,53 @@ export function stream(s,key){
   }
   return res.sort((a,b)=>a[0]-b[0]).slice(0,4)
  }
- return {refresh,stats,sets,ranges,prime,collision,
+ function probeVisibility(hide){
+  const gl=s.renderer,save=gl.getRenderTarget()
+  const w=gl.domElement.width,h=gl.domElement.height
+  const rt=new T.WebGLRenderTarget(w,h,{type:T.UnsignedByteType})
+  const ref=new Uint8Array(w*h*4),test=new Uint8Array(w*h*4)
+  const candidates=[]
+  let removed=0
+  function capture(dst){
+   gl.setRenderTarget(rt);gl.clear()
+   gl.render(s.scene,s.camera)
+   const t=gl.info.render.triangles
+   gl.readRenderTargetPixels(rt,0,0,w,h,dst)
+   gl.setRenderTarget(save)
+   return t
+  }
+  const full=capture(ref)
+  const slots=[]
+  for(const set of sets)for(let i=0;i<3;i++){
+   const rows=set.batch[i],masked=rows.filter(q=>q.excluded&&(!hide||hide.includes(q.mask)))
+   if(!masked.length)continue
+   candidates.push(...masked.map(q=>[q.mask,q.set.part,q.slot,i]))
+   slots.push([set,i,rows]);removed+=masked.length
+   set.batch[i]=rows.filter(q=>!masked.includes(q))
+   flush(set,i)
+  }
+  const terrain=[]
+  for(let j=0;j<field.ranges;j++){
+   const obj=s.highlands[j],i=field.first+j
+   if(obj.visible&&obj.userData.excluded&&(!hide||hide.includes(i))){
+    terrain.push(obj);obj.visible=false;removed++;candidates.push([i,-1,j,2])
+   }
+  }
+  const slim=capture(test)
+  for(const obj of terrain)obj.visible=true
+  for(let [set,i,rows]of slots){set.batch[i]=rows;flush(set,i)}
+  rt.dispose();update=true
+  let changed=0,peak=0,total=0,x0=w,y0=h,x1=0,y1=0
+  for(let j=0;j<ref.length;j+=4){
+   const e=Math.max(Math.abs(test[j]-ref[j]),Math.abs(test[j+1]-ref[j+1]),Math.abs(test[j+2]-ref[j+2]))
+   if(e===0)continue
+   changed++;peak=Math.max(peak,e);total+=e
+   const x=(j>>2)%w,y=h-1-Math.floor((j>>2)/w)
+   x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)
+  }
+  return {w,h,removed,full,slim,changed,total,peak,rect:[x0,y0,x1,y1],candidates}
+ }
+ return {refresh,stats,sets,ranges,prime,collision,probe:__TEST__?probeVisibility:null,
   limit:__TEST__?n=>{forceLimit=n;update=true}:null,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
 }
 

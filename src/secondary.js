@@ -17,14 +17,25 @@ function system(spec,e){
  const solve=e[method]
  return buffer=>{
   mem.set(buffer.subarray(5,5+words),offset)
-  let at=5+words
+  let at=5+words,valid=true
   for(const task of jobs){
    const peak=solve(...task.args,buffer[0],buffer[1],buffer[2],buffer[3],buffer[4])
    if(!(peak>=0&&peak<=task.max)){
+    valid=false
     mem.fill(0,task.state,task.state+task.span)
     mem.fill(0,task.begin,task.begin+task.count)
    }
-   buffer[at++]=peak
+   task.peak=peak
+  }
+  if(valid&&spec.coupling)e.couple(...spec.coupling)
+  for(const task of jobs){
+   if(spec.coupling&&valid){
+    let l=0
+    for(let i=task.begin;i<task.begin+task.count;i+=6)l=Math.max(l,mem[i]*mem[i]+mem[i+1]*mem[i+1]+mem[i+2]*mem[i+2])
+    task.peak=Math.sqrt(l)
+    if(!(task.peak>=0&&task.peak<=task.max))mem.fill(0,task.begin,task.begin+task.count)
+   }
+   buffer[at++]=task.peak
    buffer.set(mem.subarray(task.begin,task.begin+task.count),at)
    at+=task.count
   }
@@ -39,11 +50,11 @@ function worker(build){
  }
 }
 
-export function solver(module,wasm,method,first,end,jobs,finish,stats){
+export function solver(module,wasm,method,first,end,jobs,finish,stats,coupling=null){
  const offset=first.byteOffset/4,words=(end.byteOffset+end.byteLength)/4-offset
  const heap=wasm.memory.buffer,input=new Float32Array(heap,first.byteOffset,words)
  const size=5+words+jobs.reduce((n,j)=>n+1+j.out.length,0)
- const spec={method,offset,words,jobs:jobs.map(j=>({
+ const spec={coupling,method,offset,words,jobs:jobs.map(j=>({
   args:j.args,max:j.max,state:j.state.byteOffset/4,span:j.state.length,
   begin:j.out.byteOffset/4,count:j.out.length
  }))}

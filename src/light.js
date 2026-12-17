@@ -4,6 +4,7 @@ import {all,v,view,clamp,mix} from './loader.js'
 import {polarAir,groundAir} from './air.js'
 import {detailProjection} from './fold.js'
 import {influences} from './skin.js'
+import {etching} from './etching.js'
 import {silhouette} from './caster.js'
 
 // Expand disk positions once when the shader source is assembled. Some
@@ -281,6 +282,7 @@ function connect(mat,key,apply){
 }
 
 export function lighting(s){
+ const plates=etching(all.get('o'))
  const bank=all.get('l'),data=bank.data
  const bytes=bank.get(data.tex),pix=new Uint8Array(Math.ceil(bytes.length/8192)*8192)
  pix.set(bytes)
@@ -375,9 +377,20 @@ export function lighting(s){
    shader.fragmentShader=header+shader.fragmentShader.replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+actorResponse)
   })
  }
- function surface(mat,kind='base',offset=0,extent=null){
-  const placed=kind==='placed'||kind==='ridge',inst=kind==='placed'||kind==='base'||kind==='fine',fine=kind==='fine'||kind==='snow'
-  return connect(mat,kind,shader=>{
+ const copies=new Map()
+ function relief(source,part,kind='base',extent=null){
+  if(!plates.slots[part]||source.alphaTest>.001||(__TEST__&&window.plainLod))return null
+  const key=source.id+'|'+part+'|'+kind
+  if(copies.has(key))return copies.get(key)
+  const mat=source.clone()
+  mat.defines={...source.defines}
+  mat.userData.hook=mat.onBeforeCompile=source.userData.hook||T.Material.prototype.onBeforeCompile
+  surface(mat,kind,0,extent,part);copies.set(key,mat)
+  return mat
+ }
+ function surface(mat,kind='base',offset=0,extent=null,slot=null){
+  const placed=kind==='placed'||kind==='ridge',inst=kind==='placed'||kind==='base'||kind==='fine',fine=kind==='fine'||kind==='snow'||kind==='base'
+  return connect(mat,kind+(slot==null?'':'-carved'),shader=>{
    Object.assign(shader.uniforms,common,{visibilityField:{value:atlas},fieldBase:{value:offset}})
    if(placed){
     shader.vertexShader=projection+'attribute vec4 localLight;\n'+shader.vertexShader.replace('#include <project_vertex>',
@@ -408,9 +421,11 @@ export function lighting(s){
     `)
    if(inst&&!(__TEST__&&window.useLegacyST))compactStatic(shader,mat)
    if(extent)compressedVertex(shader,extent)
+   if(slot!=null)plates.attach(shader,slot,kind!=='base')
    if(s.lens){
     shader.uniforms.airSun=s.dome.material.uniforms.dir
-    shader.fragmentShader='uniform vec3 airSun;\n'+polarAir+shader.fragmentShader.replace('#include <fog_fragment>',atmosphere)
+    shader.uniforms.airSeconds=s.dome.material.uniforms.t
+    shader.fragmentShader='uniform vec3 airSun;uniform float airSeconds;\n'+polarAir+shader.fragmentShader.replace('#include <fog_fragment>',atmosphere)
    }
   })
  }
@@ -437,6 +452,6 @@ export function lighting(s){
   if(s.lens)s.lens.draw(c);else s.renderer.render(s.scene,s.camera)
   s.scene.matrixWorldAutoUpdate=true
  }
- return {data,actor,draw,surface,depth,ortho,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
+ return {data,actor,draw,surface,relief,depth,ortho,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
 }
 

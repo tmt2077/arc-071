@@ -1,17 +1,45 @@
 import * as T from 'three'
 import {v,clamp} from './loader.js'
 
+// Preserve the profile of the supplied trail along the discharge. Coverage is
+// prefiltered only across its width. Adjacent segments share the luminous spine.
+const filament=`
+ vec2 q=abs(2.*st-1.);
+ float x=q.y;
+ float footprint=clamp(fwidth(st.y)*1.32,.006,.84);
+ float core=.108;
+ float gamma=core*inversesqrt(core*core+footprint*footprint*.27);
+ float beam=gamma*exp2(-x*x*gamma*gamma/(core*core));
+ float point=1.-smoothstep(.39,.75,x);
+ float fall=exp2(-5.53*x)*point;
+ float veil=exp2(-2.82*x)*(1.-smoothstep(.52,.99,x));
+ float glint=.73+.4*filigree;
+ vec3 inner=mix(tone,vec3(1.,.672,.439),.53);
+ vec3 radianceProfile=(inner*beam*1.82+(fall*.68+.092*veil)*tone)*glint;
+`
+
 // A single reusable surface per source opacity channel. All coordinates are
 // in centimetres in the same space as the original skeleton and contacts.
 export function layers(fx,bank){
- const entries={}
- for(const [id,[width,height,gain,range]] of Object.entries(bank.data.f)){
+ const entries={},loss={}
+ const book={...bank.data.f,41:bank.data.f[11]}
+ const sheets=bank.data.beamMaps
+ book[42]=[...sheets[0].slice(0,2),1,sheets[0][2]]
+ const aux={}
+ for(const [i,key] of ['partner','distortion','shimmer'].entries()){
+  const [w,h,range]=sheets[i+1]
+  const tex=new T.DataTexture(bank.get(range),w,h,T.RedFormat)
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.unpackAlignment=1
+  tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.needsUpdate=true
+  aux[key]={value:tex}
+ }
+ for(const [id,[width,height,gain,range]] of Object.entries(book)){
   const mask=new T.DataTexture(bank.get(range),width,height,T.RedFormat)
   mask.wrapS=mask.wrapT=T.RepeatWrapping;mask.unpackAlignment=1
   mask.generateMipmaps=true;mask.minFilter=T.LinearMipmapLinearFilter;mask.magFilter=T.LinearFilter;mask.needsUpdate=true
-  const cells=id==='12'?4:id==='13'?8:1
-  const mat=new T.ShaderMaterial({depthTest:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,transparent:true,toneMapped:false,
-   uniforms:{cells:{value:cells},mask:{value:mask},radiance:{value:gain},power:{value:id==='0'?1.26:1}},
+  const cells=id==='12'?4:id==='13'||id==='2'?8:1
+  const mat=new T.ShaderMaterial({depthTest:true,depthWrite:false,blending:id==='2'?T.NormalBlending:T.AdditiveBlending,side:T.DoubleSide,transparent:true,toneMapped:false,
+   uniforms:{...(id==='42'?aux:{}),cells:{value:cells},mask:{value:mask},radiance:{value:gain},power:{value:id==='0'?1.26:1}},
    vertexShader:`attribute vec4 tint;
    attribute vec2 phase;
    varying vec4 energy; varying vec2 st; varying vec2 stepData; varying float along;
@@ -22,6 +50,7 @@ export function layers(fx,bank){
     gl_Position=projectionMatrix*p;
    }`,
    fragmentShader:`uniform sampler2D mask;
+    ${id==='42'?'uniform sampler2D partner,distortion,shimmer;':''}
     uniform float radiance,power,cells;
     varying vec4 energy; varying vec2 st; varying vec2 stepData; varying float along;
     vec2 inside(float frame){
@@ -29,6 +58,28 @@ export function layers(fx,bank){
      return (tile+mix(vec2(.024),vec2(.976),st))/cells;
     }
     void main(){
+     ${id==='42'?`
+     float t=stepData.x;
+     vec2 cell=vec2(st.x*3.,st.y);
+     float slopeA=texture2D(distortion,vec2(st.x-t*2.5,st.y)).r;
+     float slopeB=texture2D(shimmer,vec2(st.x-t*2.,st.y+t*.1)).r;
+     float w=(slopeA+slopeB-.805);
+     float crossSection=st.y+w*.1;
+     float strand=texture2D(mask,vec2(cell.x-t*2.5,crossSection)).r;
+     float trail=texture2D(partner,vec2(cell.x-t*5.,st.y+w*.01)).r;
+     float xy=abs(2.*st.y-1.);
+     float fade=(1.-smoothstep(.51,.97,xy))*smoothstep(0.,.09,st.x)*(1.-smoothstep(.80,1.,st.x));
+     float shine=8.*strand*(.027+.34*slopeB)+2.*trail*trail*(.13+.72*slopeA);
+     vec3 hot=vec3(1.,.757221,.282459)*(.52+.74*energy.rgb);
+     vec3 edge=vec3(.903139,.887809,1.)*energy.rgb;
+     vec3 res=(hot*shine*3.+edge*(slopeA+3.*slopeB)*strand*.52)*fade;
+     gl_FragColor=vec4(max(res,vec3(0.))*1.56,clamp(energy.a,0.,1.)*smoothstep(49.,127.,along));
+     `:id==='41'?`
+     vec3 tone=energy.rgb;
+     float filigree=texture2D(mask,vec2(.186+st.x*.608,.019+.541*abs(st.y*2.-1.))).r;
+     ${filament}
+     gl_FragColor=vec4(radianceProfile*5.3,clamp(energy.a,0.,1.)*smoothstep(50.,121.,along));
+     `:`
      vec2 q=abs(st*2.-1.);
      float f=stepData.x;
      float edge=1.-smoothstep(.73,1.,q.y);
@@ -50,9 +101,10 @@ export function layers(fx,bank){
      `}
      float opacity=pow(clamp(density*energy.a,0.,1.),power);
      gl_FragColor=vec4(energy.rgb*radiance,opacity*edge*smoothstep(36.,103.,along));
+     `}
     }`})
   mat.forceSinglePass=true
-  const n=id==='3'?480:156,geo=new T.BufferGeometry()
+  const n=id==='42'?8:id==='41'?4896:id==='3'?2450:id==='11'?1012:315,geo=new T.BufferGeometry()
   const indices=new Uint16Array(6*n)
   for(let j=0;j<n;j++)indices.set([4*j,4*j+1,4*j+2,4*j,4*j+2,4*j+3],j*6)
   geo.setIndex(new T.BufferAttribute(indices,1))
@@ -70,7 +122,8 @@ export function layers(fx,bank){
  }
  function quad(id,a,b,c,d,colA,fA,colB,fB,t,isSprite=false){
   const batch=entries[id]
-  if(!batch||batch.i>=batch.n||Math.max(fA,fB)<=.001)return
+  if(Math.max(fA,fB)<=.001)return
+  if(!batch||batch.i>=batch.n){loss[id]=(loss[id]||0)+1;return}
   const {position,uv,tint,phase}=batch.geo.attributes,k=4*batch.i++
   position.setXYZ(k,a.x,a.y,a.z);position.setXYZ(k+1,b.x,b.y,b.z)
   position.setXYZ(k+2,c.x,c.y,c.z);position.setXYZ(k+3,d.x,d.y,d.z)
@@ -108,5 +161,5 @@ export function layers(fx,bank){
  }
  fx.surfaces=batches
  if(__TEST__)fx.lightLayers=entries
- return {begin,line,sprite,flush}
+ return {begin,line,sprite,flush,loss}
 }

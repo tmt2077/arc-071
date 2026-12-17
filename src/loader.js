@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {expand} from './expand.js'
 import {rebuild} from './transfer.js'
 import catalogue from './records.json'
 
@@ -84,9 +85,9 @@ export async function load(token,status,raw){
  }
  const unpack=async k=>{
   const list=groups[k]
-  const z=new Blob(list.map(([id])=>parts[id])).stream().pipeThrough(new DecompressionStream('gzip'))
+  const z=expand(list.map(([id])=>parts[id]))
   for(let [id] of list)delete parts[id]
-  all.set(k,await rebuild(new Bank(await new Response(z).arrayBuffer())))
+  all.set(k,await rebuild(new Bank(await z)))
   groupsReady++;progress(true)
  }
  let bad=null

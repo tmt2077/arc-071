@@ -25,10 +25,15 @@ export function enemyBar(c,s,d,portrait){
  if(Math.abs(at.z)>1||at.x<50||at.x>width-50||at.y< -115||at.y>height-48){meter.hidden=true;return}
  const head=project(p,'head',83),waist=project(p,'pelvis',-174)
  if(round!==c.round){round=c.round;clearance=0}
- let raise=0
- if(at.y>head.y-15&&at.y<waist.y+68)raise=Math.max(0,at.y-head.y+33)*(1-smooth(Math.abs(at.x-head.x),125,232))
- clearance+=(raise-clearance)*damp(raise>clearance?16:7,d)
- const x=clamp(at.x,125,width-125),y=Math.max(83,at.y-clearance)
+ // Use the projected silhouette even when a flip puts the head below the
+ // waist. Enter the clear area immediately and ease back after the crossing.
+ const x=clamp(at.x,125,width-125)
+ const top=Math.min(head.y,waist.y)-35,low=Math.max(head.y,waist.y)+82
+ const tx=Math.max(0,Math.min(head.x,waist.x)-x,x-Math.max(head.x,waist.x))
+ const approach=(1-smooth(tx,167,251))*(1-smooth(at.y-low,0,84))
+ const raise=Math.max(0,at.y-top+14)*approach
+ clearance=Math.max(raise,clearance+(raise-clearance)*damp(8,d))
+ const y=Math.max(83,at.y-clearance)
  let danger=0
  if(e.action){
   for(const [type,t,len] of e.action.clip.ev){

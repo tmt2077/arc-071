@@ -1,27 +1,33 @@
 // Conservative submesh culling. The worker builds bounds over consecutive runs
 // of complete triangles. The index stream and all shader inputs are unchanged.
 const STRIDE=1024*3
-export function clusterBounds(pos,ix,lo,size){
- if(ix.length<STRIDE*14)return new Float32Array(0)
- const boxes=new Float32Array(6*Math.ceil(ix.length/STRIDE))
- for(let start=0,j=0;start<ix.length;start+=STRIDE,j+=6){
+export function clusterBounds(pos,ix,lo,size,span=STRIDE){
+ const lanes=lo?4:3
+ if(ix.length<span*14)return new Float32Array(0)
+ const boxes=new Float32Array(6*Math.ceil(ix.length/span))
+ for(let start=0,j=0;start<ix.length;start+=span,j+=6){
   let ax=Infinity,ay=Infinity,az=Infinity,bx=-Infinity,by=-Infinity,bz=-Infinity
-  const end=Math.min(ix.length,start+STRIDE)
+  const end=Math.min(ix.length,start+span)
   for(let h=start;h<end;h++){
-   const k=4*ix[h],x=pos[k],y=pos[k+1],z=pos[k+2]
+   const k=lanes*ix[h],x=pos[k],y=pos[k+1],z=pos[k+2]
    if(x<ax)ax=x;if(x>bx)bx=x
    if(y<ay)ay=y;if(y>by)by=y
    if(z<az)az=z;if(z>bz)bz=z
+  }
+  if(!lo){
+   boxes[j]=(ax+bx)*.5;boxes[j+1]=(ay+by)*.5;boxes[j+2]=(az+bz)*.5
+   boxes[j+3]=(bx-ax)*.5+.14;boxes[j+4]=(by-ay)*.5+.14;boxes[j+5]=(bz-az)*.5+.14
+   continue
   }
   boxes[j]=lo[0]+(ax+bx)*size[0]/131070;boxes[j+1]=lo[1]+(ay+by)*size[1]/131070;boxes[j+2]=lo[2]+(az+bz)*size[2]/131070
   boxes[j+3]=(bx-ax)*size[0]/131070+.14;boxes[j+4]=(by-ay)*size[1]/131070+.14;boxes[j+5]=(bz-az)*size[2]/131070+.14
  }
  return boxes
 }
-export function drawTable(boxes,index){
+export function drawTable(boxes,index,span=STRIDE){
  const n=boxes.length/6
  if(!n)return null
- return {boxes,indexLength:index.length,scalar:index.BYTES_PER_ELEMENT,active:false,n,
+ return {boxes,span,indexLength:index.length,scalar:index.BYTES_PER_ELEMENT,active:false,n,
    offsets:new Int32Array(n),counts:new Int32Array(n),replicas:new Int32Array(n),
    upper:new Int32Array(n),planes:new Float64Array(6*7),size:0,elements:0}
 }
@@ -55,7 +61,7 @@ export function insideRanges(table,frustum,rows){
   const k=i,t=upper[i++]
   while(i<n&&upper[i]===t)i++
   if(t===0)continue
-  const start=k*STRIDE,end=Math.min(i*STRIDE,indexLength)
+  const start=k*table.span,end=Math.min(i*table.span,indexLength)
   offsets[count]=start*scalar;counts[count]=end-start;replicas[count]=t
   elements+=(end-start)*t;count++
  }

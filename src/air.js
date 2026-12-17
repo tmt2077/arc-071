@@ -3,10 +3,10 @@
 export const polarAir=/* glsl */`
 vec3 northSky(float h){
  float f=smoothstep(-.064,.56,max(h,0.));
- return mix(vec3(.578,.717,.885),vec3(.157,.211,.296),pow(f,.785));
+ return mix(vec3(.619,.793,1.032),vec3(.203,.311,.465),pow(f,.785));
 }
 vec3 solarIce(float mu){
- return vec3(1.,.945,.866)*(pow(mu,9.)*.261+pow(mu,117.)*1.04+5.6*pow(mu,2110.));
+ return vec3(1.,.826,.555)*(pow(mu,6.)*.231+pow(mu,41.)*.135);
 }
 `
 export const groundAir=/* glsl */`
@@ -22,20 +22,27 @@ if(vViewPosition.z>2600.){
  float basin=1.-smoothstep(-79.,91.,altitude);
  float ceiling=1.-smoothstep(65.,333.,altitude);
  float lowCloud=1.-smoothstep(-95.,-4.,altitude);
- float slope=mix(.00031,.00091,ceiling);
- float thickness=distanceInAir*(slope+.00049*basin)*mix(.42,1.,smoothstep(29.,235.,path));
+ float slope=mix(.00052,.00147,ceiling);
+ // Project into the valley, independent of the camera. Thin drifting
+ // veils are confined to the lower air and fade out at courtyard range.
+ vec2 local=(cameraPosition.xz*.01+direction.xz*min(470.,path*.83))*.009;
+ float gust=sin(dot(local,vec2(.93,.54))+.026*airSeconds);
+ float veil=sin(dot(local,vec2(-1.68,1.85))+gust+.039*airSeconds);
+ float cold=smoothstep(57.,375.,path)*(1.-smoothstep(-52.,161.,altitude+veil*16.));
+ float thickness=distanceInAir*(slope+.00064*basin)*mix(.39,1.,smoothstep(29.,213.,path))
+   +cold*(.254+.088*gust+.101*veil);
  // Glancing rays pick out two denser ranges. Fade the bottom of the rock
  // sheets into the same air as the snowline rather than adding a flat strip.
  float layer=smoothstep(345.,1180.,path);
  float bank=smoothstep(622.,1690.,path)*lowCloud;
  vec3 air=northSky(h)+solarIce(mu);
- vec3 shadowedAir=mix(vec3(.231,.288,.355),air*.649,smoothstep(130.,715.,path));
- vec3 scatter=mix(shadowedAir,air*.687,layer);
+ vec3 shadowedAir=mix(vec3(.237,.379,.567),air*.751,smoothstep(92.,631.,path));
+ vec3 scatter=mix(shadowedAir,air*.889,layer);
  float pass=exp(-thickness)*(1.-bank);
  vec3 base=gl_FragColor.rgb;
  float underSnow=smoothstep(67.,360.,path)*ceiling;
  float energy=dot(base,vec3(.2126,.7152,.0722));
- base=mix(base,vec3(energy)*vec3(.9,1.,1.096),underSnow*.23);
+ base=mix(base,vec3(energy)*vec3(.732,1.,1.384),underSnow*.37);
  gl_FragColor.rgb=mix(scatter,base,pass);
 }
 `

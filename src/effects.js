@@ -2,6 +2,7 @@ import {flurry} from './flurry.js'
 import {ornaments} from './notify.js'
 import * as T from 'three'
 import {capsule} from './contact.js'
+import {nextContact} from './cadence.js'
 import {all,clamp,v,view,forward,mix,smooth} from './loader.js'
 
 const X=v(1),Y=v(0,1),Z=v(0,0,1),tau=2*Math.PI,rand=()=>Math.random()*2-1
@@ -82,7 +83,7 @@ export class Effects{
   for(let shot of this.shots)for(let o of shot.objs)o.frustumCulled=false
  }
  reset(){
-  this.volley=81791
+  this.volley=81791;this.collapse=null;this.afterStorm=-1000
   for(let shot of this.shots)this.drop(shot)
   this.shots.length=this.labels.length=this.history.length=this.dust.length=0
   this.impactAge=10;this.hitSpot=null;this.glow.intensity=0;this.charge=0;this.spark.count=0;this.spray.length=0
@@ -127,31 +128,33 @@ export class Effects{
   if(id===80009900)this.sound?.cue(16,.62)
   if(id===80000002)this.sound?.cue(17,.87)
   if(id===80008801)this.sound?.cue(4,.83)
-  const beam=id===80000001||id===80000002,ring=id===80003101,rain=id===80009900,final=id===80009998
+  const beam=id===80000001||id===80000002,reverse=id===80009910,rain=id===80009900,final=id===80009998
   if(id===80008801){this.burst(p.p.clone().addScaledVector(forward(p.yaw),195),gold,75,520);return}
-  if([80009902,80009910,80009999].includes(id)){this.burst(rig.pin('pelvis'),blue,53,483);return}
+  // Point formations and the reverse volley are evaluated in the rank pass.
+  // The empty wave carries timing only. Never flash the player's pelvis here.
+  if(id===80003101||id===80009902||id===80009999)return
   let point=e.hp?target(e):p.p.clone().addScaledVector(forward(p.yaw),2070).add(v(0,0,120))
   const origin=beam?(id===80000001?'B_6001':'ray'):id===80009904?'B_Sword_1':'cloud'
-  const from=rig.pin(origin)
+  const from=reverse?e.rig.pin('sternum'):rig.pin(origin)
+  if(reverse)point=rig.pin('cloud')
   let side=v(0,0,1).cross(point.clone().sub(from)).normalize()
-  const count=ring?6:Math.max(1,n)
+  const count=Math.max(1,n)
   for(let i=0;i<count;i++){
-   const src=from.clone(),phi=tau*(i+.5)/count
-   if(ring)src.copy(point).addScaledVector(forward(phi),611).add(v(0,0,687))
+   const src=from.clone()
    if(rain){
     // Reproduce the native volley spread. Random decoration consumes no gameplay samples.
     this.volley=(Math.imul(this.volley,196314165)+907633515)>>>0
     const h=Math.fround((this.volley>>>9)*(800/8388608))-400
     src.addScaledVector(side,((i+.5)*2/count-1)*1000).add(v(0,0,h))
    }
-   const body=beam?null:new T.Mesh(this.blade,this.steel)
-   const objs=body?[body]:[]
-   if(body){this.root.add(body);body.visible=false}
-   this.shots.push({id,beam,ring,rain,final,phi,objs,body,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
-    wait:rain?event[5]+len*i/count:0,life:beam?len:ring?6.55:rain?1.32:1.15,next:.2,owner:p.action})
+   // Geometry is submitted by arcFlight, the same source as native.
+   const objs=[],body=null
+   this.shots.push({id,beam,born:event[1]||0,reverse,rain,final,objs,body,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
+    wait:rain?event[5]+len*i/count:0,life:beam?len:reverse?1.46:rain?1.32:1.15,next:.2,owner:p.action})
   }
  }
  step(dt,c){
+  if(this.collapse&&c.time-this.collapse.at>1.77)this.collapse=null
   this.impactAge+=dt;this.red=Math.max(0,(this.red||0)-dt)
   for(let f of this.labels){f.age+=dt;f.p.z+=dt*126}
   while(this.labels.length&&this.labels[0].age>.8)this.labels.shift()
@@ -163,23 +166,48 @@ export class Effects{
   const {e,p}=c
   let touch
   for(let i=this.shots.length-1;i>=0;i--){
-   let s=this.shots[i];s.age+=dt
-   if(s.age>=s.life||!p.hp||((s.beam||s.ring)&&s.owner!==p.action)){
+   let s=this.shots[i];const before=s.age
+   const sweep=s.id===80000002
+   s.age=sweep&&s.owner===p.action&&p.action?Math.max(0,p.action.t-s.born):s.age+dt
+   if(s.age>=s.life||!p.hp||(s.beam&&s.owner!==p.action)){
     this.drop(s);this.shots.splice(i,1);continue
    }
    if(s.beam){
-    s.p.copy(p.rig.pin('eye_m_01'));s.end.copy(target(e))
-    if(s.age>=s.next&&e.hp&&(!s.hit||s.id===80000002)){
-     const from=p.rig.pin(s.origin),to=s.end.clone().sub(from).setLength(3850).add(from)
-     touch??=capsule(e)
-     const impact=touch(from,to,35)
-     if(impact){
-      c.hit(p,s.id===80000001?92:17,impact,s.id===80000001?0:3)
-      s.hit=true;s.next=s.age+.292
+    s.p.copy(p.rig.pin('eye_m_01'))
+    const from=p.rig.pin(s.origin),dir=sweep?p.rig.opticalAxis():target(e).sub(from).normalize()
+    const to=from.clone().addScaledVector(dir,3850)
+    // The first flash tracks the selected target. The second spell sweeps
+    // across the snow and may miss. The same finite segment drives both.
+    if(sweep){
+     let last=0
+     for(let d=80;d<=3920;d+=80){
+      let hi=Math.min(d,3850),lo=last
+      if(from.z+dir.z*hi<c.ground.floor(from.x+dir.x*hi,from.y+dir.y*hi)){
+       for(let j=0;j<7;j++){
+        const k=(lo+hi)*.5
+        if(from.z+dir.z*k<c.ground.floor(from.x+dir.x*k,from.y+dir.y*k))hi=k
+        else lo=k
+       }
+       to.copy(from).addScaledVector(dir,lo);break
+      }
+      last=d
      }
     }
-   }else if(s.ring){
-    s.p.copy(s.end).addScaledVector(forward(s.phi+s.age*.41),611).add(v(0,0,687+17*Math.sin(s.age*2.4+i)))
+    touch??=capsule(e)
+    const impact=e.hp?touch(from,to,35):null
+    if(sweep){
+     s.end.copy(to)
+     if(impact)s.end.copy(from).addScaledVector(dir,Math.max(0,impact.clone().sub(from).dot(dir)))
+    }else s.end.copy(target(e))
+    if(impact&&s.age>=s.next&&(!s.hit||sweep)){
+     c.hit(p,sweep?17:92,impact,sweep?3:0)
+     s.hit=true;s.next=nextContact(s.next,before,s.age)
+    }
+   }else if(s.reverse){
+    const d=150*Math.min(s.age,1.2)+24000*Math.max(0,s.age-1.2)
+    s.dir??=s.src.clone().sub(s.end).normalize()
+    s.p.copy(s.src).addScaledVector(s.dir,d)
+    if(s.p.z<c.ground.floor(s.p.x,s.p.y)-9)s.life=s.age
    }else if(!s.hit){
     const pt=target(e)
     if(s.age<s.wait){s.end.copy(pt);continue}
@@ -189,6 +217,15 @@ export class Effects{
     touch??=capsule(e)
     const near=e.hp?touch(s.p,end,39):null
     if(near){
+     if(s.final){
+      this.sound?.cue(35,.96)
+      const pt=near.clone();pt.z=c.ground.floor(pt.x,pt.y)
+      this.collapse={pt,at:c.time}
+      for(let j=0;j<10;j++){
+       let dir=forward(j*.62831853)
+       this.puff(pt.clone().addScaledVector(dir,83),true,dir.multiplyScalar(-1290),false)
+      }
+     }
      s.hit=true;s.p.copy(near);s.life=Math.min(s.life,s.age+.13)
      c.hit(p,s.rain?11:s.final?82:76,near,s.id===80009904?1:2)
     }else{
@@ -217,14 +254,6 @@ export class Effects{
   geo.setDrawRange(0,particles.length)
   const sky=this.snow.material.uniforms
   sky.t.value=time;sky.playerX.value=p.p.x
-  for(const s of this.shots){
-   if(!s.beam){
-    const dir=s.dir||s.end.clone().sub(s.p).normalize()
-    const size=s.ring?.92:s.final?2.2:s.rain?.75:1.25
-    s.body.position.copy(s.p);s.body.scale.setScalar(size)
-    s.body.quaternion.setFromUnitVectors(X,dir);s.body.rotateX(time*2.3);s.body.visible=!s.hit
-   }
-  }
   const h=this.history
   if(a?.melee&&a.clip.ev.some(([k,t,l])=>k==='sweep'&&a.t>=t-.17&&a.t<t+l+.14)){
    const hand=p.rig.pin(a.name==='Heavy'?'a3':'a1'),tip=p.rig.pin(a.name==='Heavy'?'a2':'a0')
@@ -259,13 +288,23 @@ export class Effects{
    light.color.setRGB(1,.777,.361)
    if(pulse===light.intensity)light.position.copy(this.hitSpot)
    else if(focus===light.intensity){
-    light.position.copy(storm?p.rig.pin('a4'):eye).addScaledVector(forward(p.yaw),70)
+    light.position.copy(storm?p.rig.pin('a4'):eye).addScaledVector(storm?forward(p.yaw):p.rig.opticalAxis(),70)
     if(storm)light.color.setRGB(.52,.78,1)
    }else{
     light.position.copy(e.rig.pin('aim'))
     light.color.setRGB(1,.385,.08)
    }
   }
+  const surge=this.s.surge
+  if(surge&&this.collapse&&surge.power.y>.001){
+   light.intensity=91830*surge.power.y
+   light.position.copy(this.collapse.pt).add(v(0,0,184));light.distance=1080
+   light.color.setRGB(1,.053,.014)
+  }else if(surge&&storm&&surge.power.x>.01){
+   light.intensity=117000*surge.power.x
+   light.color.setRGB(1,.055,.025);light.distance=2050
+   light.position.copy(p.rig.pin('a8')).add(v(0,0,-260))
+  }else light.distance=760
   const count=Math.min(this.dust.length,820)
   this.spark.count=count
   for(let i=0;i<count;i++){

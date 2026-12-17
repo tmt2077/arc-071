@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {$,all,load,clamp,v,view,forward,mix,damp,smooth,angle,rad} from './loader.js'
+import {summits} from './summits.js'
 import {ambience} from './weather.js'
 import {rawSupport} from './palette.js'
 import {stage,architecture,terrain} from './world.js'
@@ -23,7 +24,7 @@ const slots=arts.map((name,i)=>{
  $('arts').append(a);return a
 })
 let s,c,fx,ground,running=false,paused=false,clean=false,info=false,fps=0,last=0,frames=0,timer=0,ready=false
-let orbit=0,arm=1120,focus=v(),eye=0,boomLimit=Infinity
+let orbit=0,arm=1120,focus=v(),eye=0,boomLimit=Infinity,clearance=0
 const audio=new AudioBed()
 const keys=new Set(),input={
  down:k=>keys.has(k),get sprint(){return keys.has('ShiftLeft')||keys.has('ShiftRight')},
@@ -139,16 +140,20 @@ function camera(dt){
  eye=mix(eye,close?1:0,damp(6,dt))
  const high=clamp(p.rig.pin('pelvis').z-p.p.z-195,0,620)
  const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&(!p.action||p.action.to!==undefined)&&!c.winded)
+ const combo=p.action?.name==='Storm'?p.action.t:-1
+ const array=smooth(combo,1.266667,2.29)*(1-smooth(combo,8.31,9.47))
+ const gather=smooth(combo,4.95,6.41)*(1-smooth(combo,8.14,9.09))
  let d=c.intro?1120:930+airborne*350+(runningFast?102:0)
  if(aim){
   let cast=p.action?.name
   const ray=cast==='Eye'||cast==='Ray',rain=cast==='Storm'
-  const offset=ray?40:rain?23:cast==='Fly'?24:12.5
+  const offset=ray?40:rain?19-array*10+gather*14:cast==='Fly'?24:12.5
   const target=Math.atan2(e.p.y-p.p.y,e.p.x-p.p.x)-offset*rad
   const turnLimit=dt*(c.lock?194:152)*rad
   input.yaw=angle(input.yaw+clamp(angle(target-input.yaw),-turnLimit,turnLimit))
-  input.pitch=mix(input.pitch,(ray?-8:rain?-9.3-airborne*7.6:-12.5-airborne*7.5)*rad,clamp(5*dt))
+  input.pitch=mix(input.pitch,(ray?-8:rain?mix(-9.3-airborne*7.6,40.8-gather*10.4-29.5*smooth(combo,7.81,8.51),array):-12.5-airborne*7.5)*rad,clamp(5*dt))
   d+=clamp(260-.18*gap,55,240)+(rain?90:ray?-139:0)
+  if(array)d=mix(d,1165+gather*135-211*smooth(combo,7.97,8.42),array)
   if(gap>3450)c.lock=false
  }else if(!input.mouse&&!c.intro&&input.settling>0)input.pitch=mix(input.pitch,(close?-2:-6)*rad,clamp(5.1*dt))
  if(!input.mouse||!close)orbit+=angle((close?p.yaw+169*rad-input.yaw:0)-orbit)*damp(7,dt)
@@ -159,6 +164,10 @@ function camera(dt){
  let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
  target.addScaledVector(forward(input.yaw+Math.PI/2),(aim?121:c.intro?131:103)*(1-eye))
  if(aim)target.addScaledVector(e.p.clone().sub(p.p).setZ(0).normalize(),Math.min(gap*.105,170))
+ if(array){
+  target.z=mix(target.z,p.p.z+1068-gather*111-398*smooth(combo,7.81,8.53),array)
+  target.addScaledVector(forward(input.yaw+Math.PI/2),array*45)
+ }
  if(!p.hp)target.copy(p.p).add(v(0,0,115))
  if(eye>0)target.lerp(p.rig.pin('head').add(v(0,0,-10+17*smooth(.63-input.zoom,.0,.33))),eye)
  focus.lerp(target,clamp(dt*(close?9:p.action?.name==='Dodge'?7:10.5)))
@@ -180,9 +189,27 @@ function camera(dt){
  // The recorded lens angles use a 4:3 horizontal gate with a fixed vertical field.
  // Resolve the vertical angle only once, including the continuous portrait transition.
  const vista=74+10*smooth(pitch/rad,-4,10.5)
- const fov=mix(c.lock?74:runningFast?79:vista,51,eye)
+ const fov=mix(mix(c.lock?74:runningFast?79:vista,99.4-5.2*gather,array),51,eye)
  cam.fov=2*Math.atan(Math.tan(rad*fov*.5)/Math.min(4/3,cam.aspect))/rad
+ // Leave room for both soles during lift and recoil. Adjust the optical
+ // axis about the camera only, without driving the collision arm or aim.
+ let floorTrim=0
+ if(array&&aim&&!close){
+  const low=Math.atan(.856*Math.tan(cam.fov*rad*.5))
+  const optical=Math.atan2(focus.z-end.z,Math.hypot(focus.x-end.x,focus.y-end.y))
+  const cs=Math.cos(yaw),sn=Math.sin(yaw)
+  for(const k of ['ball_l','ball_r','foot_l','foot_r']){
+   const foot=p.rig.pin(k)
+   const along=(foot.x-end.x)*cs+(foot.y-end.y)*sn
+   if(along>45)floorTrim=Math.min(floorTrim,Math.atan2(foot.z-end.z-7,along)+low-optical)
+  }
+  floorTrim=Math.max(-16*rad,floorTrim)*smooth(array,.01,.48)
+ }
+ clearance=Math.min(floorTrim,mix(clearance,floorTrim,damp(5.8,dt)))
+ if(!array||close)clearance=0
+ if(clearance<0)cam.rotateX(clearance)
  cam.updateProjectionMatrix();cam.updateMatrixWorld()
+ if(__TEST__)window.review?.auditView?.(cam)
  s.eye=eye;s.distance=cam.position.distanceTo(view(p.rig.pin('head')))
  s.light(p,c.time,eye)
 }
@@ -269,6 +296,8 @@ async function frame(now){
  s.levels.refresh(c,dt)
  s.sheets?.refresh(dt)
  if(pending)await pending
+ // Register the next frame before GL submission can fill the driver queue.
+ requestAnimationFrame(frame)
  if(probe)marks.push(performance.now())
  s.imageIndex=((s.imageIndex||0)+1)>>>0
  s.illumination.draw(c)
@@ -279,7 +308,6 @@ async function frame(now){
   fps=Math.round(frames/timer);frames=timer=0
 
  }
- requestAnimationFrame(frame)
 }
 // Warm the same font faces, alpha masks, glyphs and ring path used by the overlay.
 // This happens under the loading screen, before combat input is accepted.
@@ -349,7 +377,7 @@ async function boot(token){
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
   await Promise.all([fx.init(),ground.loading,architecture(s,progress)])
-  await ambience(s,[a,b])
+  await ambience(s,[a,b]);await summits(s)
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)
   c.pose(.016);camera(.016);fx.render(c,.016)

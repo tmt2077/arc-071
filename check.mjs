@@ -1,6 +1,29 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
+import {nextContact} from './src/cadence.js'
+function sustained(length, hz, offset, fp) {
+ let t=0, due=fp(.2), count=0
+ for(let i=0;t<length;i++){
+  const before=t
+  const dt=i===0 ? (offset||1)/hz : 1/hz
+  t=fp(t+dt)
+  if(t<length && t>=due){
+   count++
+   due=fp(nextContact(due,before,t))
+  }
+ }
+ return count
+}
+for(const period of [60,72,75,80,90,96,99,100,108,120,144,165,240]){
+ for(const offset of [0,.1,.32,.6,.84,.95]){
+  for(const fp of [Math.fround,Number]){
+   assert.equal(sustained(1.9333332,period,offset,fp),6)
+   assert.equal(sustained(2,period,offset,fp),7)
+  }
+ }
+}
+assert.ok(Math.abs(nextContact(.492,.76,.77)-1.062)<1e-7)
 const read=name=>JSON.parse(fs.readFileSync(name,'utf8'))
 const groups=read('src/records.json'),tiles=read('src/levels.json')
 const blocks=new Map()

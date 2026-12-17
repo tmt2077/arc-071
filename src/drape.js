@@ -28,6 +28,14 @@ export async function wardrobe(rig){
   data.set(source)
   return {start,size,n,data,state:alloc(n*24),out:alloc(size*6)}
  })
+ let coupling=null
+ if(!rig.foe){
+  const data=bank.get(bank.data.lining,Float32Array),guide=alloc(data.length)
+  if(guide.length!==6694||data[0]!==875||data[1]!==613||records.map(q=>q.n).join('/')!=='1075/333/224/544/531')throw Error('衣摆约束数据异常')
+  guide.set(data)
+  const [,a,b,c,d]=records
+  coupling=[inv,guide,a.data,a.state,a.out,b.data,b.state,b.out,c.state,d.state].map(view=>view.byteOffset)
+ }
  const bufferAttr=rig.body.geometry.attributes.weave.data
  const inverse=new T.Matrix4()
  let first=true
@@ -46,7 +54,7 @@ export async function wardrobe(rig){
    offset+=size*6
   }
   bufferAttr.needsUpdate=true
- },rig.fabricTiming={})
+ },rig.fabricTiming={},coupling)
  rig.fabric=(u,t,dt,reset)=>{
   if(dt<=0){first=true;return}
   const body=rig.body

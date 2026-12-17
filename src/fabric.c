@@ -149,3 +149,56 @@ float advance(const Mat *skin,const Mat *pose,const Mat *inv,const Header *h,Poi
  for(int i=0;i<n;i++)p[i].x=add(p[i].x,p[i].goal);
  return __builtin_sqrtf(peak);
 }
+
+#include "lining.h"
+static void clothFrame(const Mat *inv,const Point *p,FP *body,int n){
+ for(int i=0;i<n;++i){
+  V a=transform(inv,p[i].x);
+  body[i]=fp(a.x,a.y,a.z);
+ }
+}
+static inline V fvec(FP a){return (V){a.x,a.y,a.z};}
+static void newFold(const Mat *inv,const Header *h,const Point *points,FP *body,FP *diff,Delta *out){
+ int n=(int)h->n;
+ const Vertex *verts=(const Vertex*)(h+1);
+ const Link *edges=(const Link*)(verts+n);
+ const Face *tris=(const Face*)(edges+(int)h->links);
+ const Shape *bounds=(const Shape*)(tris+(int)h->faces);
+ const Bind *mapping=(const Bind*)(bounds+(int)h->shapes);
+ // The layer solve must share the motion constraint with the Verlet solve.
+ // Corrections are measured from this step's skinned goal, not a second
+ // unconstrained motion relative to the already displaced cloth. Reserve
+ // only the two thickness margins and a little room for the lift at the knee.
+ for(int i=0;i<n;i++){
+  if(verts[i].inv<=0.f||verts[i].reach<=0.f){diff[i]=fp(0.f,0.f,0.f);continue;}
+  V old=rot(inv,sub(points[i].x,points[i].goal));
+  V delta=add(old,fvec(diff[i]));
+  float pad=13.f*unit(verts[i].reach*.08f);
+  V correction=sub(capped(delta,verts[i].reach+pad),old);
+  diff[i]=fp(correction.x,correction.y,correction.z);
+ }
+ V nn[FoldCount];
+ for(int i=0;i<n;i++){nn[i]=(V){0,0,0};body[i]=fsum(body[i],diff[i]);}
+ for(int j=0;j<(int)h->faces;j++){
+  int a=(int)tris[j].a,b=(int)tris[j].b,c=(int)tris[j].c;
+  V delta=fvec(fcross(fsub(body[b],body[a]),fsub(body[c],body[a])));
+  nn[a]=add(nn[a],delta);nn[b]=add(nn[b],delta);nn[c]=add(nn[c],delta);
+ }
+ for(int i=0;i<n;i++)nn[i]=sm(norm(nn[i]),h->orientation);
+ for(int j=0;j<(int)h->binds;j++){
+  const Bind *m=mapping+j;
+  int a=(int)m->a,b=(int)m->b,c=(int)m->c;
+  V off=mix3(fvec(diff[a]),fvec(diff[b]),fvec(diff[c]),m->weights);
+  V before=rot(inv,norm(mix3(points[a].normal,points[b].normal,points[c].normal,m->weights)));
+  V shift=capped(sub(norm(mix3(nn[a],nn[b],nn[c],m->weights)),before),1.19f);
+  out[j].position=add(out[j].position,sm(sub(off,sm(shift,m->d)),m->mix));
+  out[j].normal=add(out[j].normal,sm(shift,.75f*m->mix));
+ }
+}
+void couple(const Mat *inv,const float *guide,const Header *h1,const Point *p1,Delta *o1,const Header *h2,const Point *p2,Delta *o2,const Point *p3,const Point *p4){
+ FP a[FoldCount],b[FoldFront],c[FoldRight],d[FoldLeft],da[FoldCount],db[FoldFront];
+ clothFrame(inv,p1,a,FoldCount);clothFrame(inv,p2,b,FoldFront);
+ clothFrame(inv,p3,c,FoldRight);clothFrame(inv,p4,d,FoldLeft);
+ drapeLayers(guide,a,b,c,d,da,db);
+ newFold(inv,h1,p1,a,da,o1);newFold(inv,h2,p2,b,db,o2);
+}

@@ -4,7 +4,7 @@
 
 ## 试玩
 
-用桌面版 Chrome 或 Edge 打开收到的完整审阅链接。支持 BC1、BC3、BC5 和对应 sRGB 采样的电脑会优先加载原始材质，基础下载约 461 MiB。缺少所需格式时自动使用约 187 MiB 的兼容数据。初始视野还会加载约 63 MiB 的几何细节，其余区域按需读取。请保持标签页在前台，并开启浏览器硬件加速。点击「入殿」后可按 H 查看操作。选择「近观角色」可以直接检查发丝和面部。
+用桌面版 Chrome 或 Edge 打开收到的完整审阅链接。支持 BC1、BC3、BC5 和对应 sRGB 采样的电脑会优先加载原始材质，基础下载约 529 MiB。缺少所需格式时自动使用约 269 MiB 的兼容数据。初始视野还会加载约 51 MiB 的几何细节，其余区域按需读取。请保持标签页在前台，并开启浏览器硬件加速。点击「入殿」后可按 H 查看操作。选择「近观角色」可以直接检查发丝和面部。
 
 | 操作 | 按键 |
 | --- | --- |
@@ -20,21 +20,23 @@
 | 胜后在殿门调息 | E |
 | 重试、静音 | R、M |
 
-默认选择精细画质。切出页面会自动暂停。首次到达新位置时，高精度物件会逐步载入。浏览器性能取决于 GPU、分辨率、内存与网络。
+守卫初始气血为 1,920。重试时双方恢复全部气血，技能计时重置。默认选择精细画质。切出页面会自动暂停。首次到达新位置时，高精度物件会逐步载入。浏览器性能取决于 GPU、分辨率、内存与网络。
 
 ## 技术说明
 
-角色载入 44 张带原始多级纹理的压缩贴图，最大边长 4096 像素。兼容模式使用浏览器解码的贴图。场景按视锥、距离与屏幕上的几何误差调度。近景优先调入完整几何，常规物体和大物体的近景范围分别约为 14 米和 20 米。纹理以 16 米和 92 米为分界，中景保留可辨细节，远景优先使用常驻的基础网格。大型地标、树枝遮罩和贴近镜头的部件单独判断。物体按包围盒离相机最近的位置归类。缓存会为待传输的数据预留空间，先回收视野外的远景。几何缓冲使用 16 位位置与纹理坐标，法线使用八面体编码，集中到绘制时解码。站点文件大小、缓存预算与浏览器实际占用分别统计。离线预计算的光照数据与动态角色深度阴影、脚底接触和雪层形变结合。网页运行时没有调用 DLSS、DXR 或 Nanite。
+角色载入 44 张带原始多级纹理的压缩贴图，最大边长 4096 像素。兼容模式使用浏览器解码的贴图。场景按视锥、距离与屏幕上的几何误差调度。近景优先调入完整几何，常规物体和大物体的近景范围分别约为 14 米和 20 米。纹理以 16 米和 92 米为分界，中景保留可辨细节，远景优先使用常驻的基础网格。大型地标、树枝遮罩和贴近镜头的部件单独判断。物体按包围盒离相机最近的位置归类。缓存会为待传输的数据预留空间，先回收视野外的远景。几何缓冲使用 16 位位置与纹理坐标，法线使用八面体编码，集中到绘制时解码。站点文件大小、缓存预算与浏览器实际占用分别统计。离线预计算的光照数据与动态角色深度阴影、脚底接触和雪层形变结合。远处山体由预先烘焙的多层遮罩构成。飞剑沿预计算轨迹飞行，眉心光束、散射火星和战斗时的光晕采用独立的深度遮挡与角色避让。网页运行时没有调用 DLSS、DXR 或 Nanite。
 
-战斗配乐《倚雪鸣金》为本演示创作。立体声混音包含风声、踩雪、石阶脚步、格挡、四种法术和命中反馈，声像随方位变化。首次光束施法会用到所提供录音中的一句人声。法术音效重新设计，乐器与环境采样包括 [VSCO 2 Community](https://versilian-studios.com/vsco-community/)、[VCSL](https://github.com/sgossner/VCSL)、[xkeril](https://freesound.org/people/xkeril/sounds/611277/) 和 [Vrymaa](https://freesound.org/people/Vrymaa/sounds/773736/) 的 CC0 素材。
+战斗配乐《倚雪鸣金》为本演示创作。立体声混音包含风声、踩雪、石阶脚步、格挡、四种法术和命中反馈，声像随方位变化。首次光束施法会用到所提供录音中的一句人声。法术音效重新设计，乐器与环境采样包括 [VSCO 2 Community](https://versilian-studios.com/vsco-community/)、[VCSL](https://github.com/sgossner/VCSL)、[xkeril](https://freesound.org/people/xkeril/sounds/611277/)、[SketchMan3](https://opengameart.org/content/wind-whoosh-loop) 和 [Vrymaa](https://freesound.org/people/Vrymaa/sounds/773736/) 的 CC0 素材。
 
 安装 Node.js 22 或更高版本。执行 `npm ci`、`npm run build`、`npm test`。将 `docs` 作为静态站点根目录，通过 HTTPS 或 localhost 访问。GitHub Pages 的发布源为 main 分支的 /docs 目录。构建和文件完整性检查不需要访问码。
 
-混音、布料和发束模拟的 WebAssembly 模块已随项目提供。如需重编译，在仓库根目录中用带 wasm-ld 的 Clang 执行以下命令。
+轨迹计算、混音、布料和发束模拟的 WebAssembly 模块已随项目提供。如需重编译，在仓库根目录中用带 wasm-ld 的 Clang 执行以下命令。
 
 ```sh
+clang --target=wasm32 -O3 -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=closest -Wl,--export=__heap_base -Wl,--initial-memory=262144 -Wl,--strip-all -o src/probes.wasm src/probes.c
 clang --target=wasm32 -O3 -ffp-contract=off -mbulk-memory -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=begin -Wl,--export=cue -Wl,--export=render -Wl,--export=bind -Wl,--export=__heap_base -Wl,--export=battle -Wl,--export=silence -Wl,--initial-memory=262144 -Wl,--strip-all -o src/acoustic.wasm src/acoustic.c
-clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=advance -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/fabric.wasm src/fabric.c
+clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=advance -Wl,--export=couple -Wl,-z,stack-size=131072 -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/fabric.wasm src/fabric.c
+clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=stage -Wl,--export=command -Wl,--export=beam -Wl,--export=scatterAt -Wl,--export=flight -Wl,--export=readMarks -Wl,--export=capacity -Wl,--export=dropped -Wl,--export=colorTable -Wl,--export=postGrades -Wl,--export=survey -Wl,--export=sampleSpace -Wl,--export=filterBody -Wl,--export=orderView -Wl,--export=orderRows -Wl,--export=orderCount -Wl,--export=orderCheck -Wl,--export=orders -Wl,--export=__heap_base -Wl,--initial-memory=8388608 -Wl,--max-memory=8388608 -Wl,--strip-all -o src/arcs.wasm src/arcs.c
 clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=sweep -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/tresses.wasm src/tresses.c
 ```
 

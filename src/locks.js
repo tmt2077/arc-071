@@ -8,7 +8,7 @@ export function guides(bank,head,rig){
  const carry=rig.pins.weapon_root_ji??65
  if(carry!==65||rig.bones.length!==199)throw Error('挂点与源骨架不符')
  const turn=new T.Quaternion(),rot=new T.Quaternion()
- const travel={Idle:[16,0],Sprint:[16,7.4],Step0:[16,1],Step1:[14,0],Step2:[14,0],Step3:[14,0],Step4:[18,0],Step5:[14,0],Step6:[18,3],Step7:[14,0],
+ const travel={Idle:[16,0],Sprint:[32,7],Jog:[32,7],Step0:[39,4],Step1:[14,0],Step2:[14,0],Step3:[14,0],Step4:[18,0],Step5:[14,0],Step6:[18,3],Step7:[14,0],
   Left:[18,0],Right:[14,0],LeftBig:[16,3],RightBig:[16,0]}
  for(const [key,[a,b]]of Object.entries(travel)){
   const clip=rig.clips[key]
