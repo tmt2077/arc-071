@@ -16,6 +16,7 @@ export async function weather(s){
   weatherShape:new T.Vector4(...d.shape),sizeAB:new T.Vector4(...d.detail.slice(0,4)),gainAB:new T.Vector4(...d.detail.slice(4)),
   windA:v(...d.wind[0]),windB:v(...d.wind[1]),albedo:v(...d.color),extinct:v(...d.extinction)}
  for(const [k,value] of Object.entries(params))s.dome.material.uniforms[k]={value}
+ prepareSky(s)
 }
 // The original winter environment is kept byte-for-byte. Convert its long-lat
 // projection to a roughness-prefiltered cubemap once, outside the game loop.
@@ -40,8 +41,8 @@ export async function ambience(s,actors){
   m.envMapIntensity=(i===1||i===5)?.108:.54
  }
 }
-export const skyShader=/* glsl */`
-varying vec3 d;
+const cloudVolume=/* glsl */`
+varying vec2 skyUV;
 uniform vec3 dir,shift,windA,windB,albedo,extinct;
 uniform float t;
 uniform vec4 worldMatrix,span,weatherShape,sizeAB,gainAB;
@@ -61,41 +62,87 @@ float density(vec3 q,float h){
  return max(0.,max(layers.r,max(layers.g,layers.b))-weatherShape.z+detail)*region.a*gainAB.w*.01*h;
 }
 void main(){
- vec3 ray=normalize(d);
+ float phi=6.28318531*(skyUV.x-.5),theta=skyUV.y*1.57079633;
+ vec3 ray=vec3(sin(phi)*cos(theta),sin(theta),-cos(phi)*cos(theta));
+ float altitude=7.5;
  float h=max(0.,ray.y),mu=max(0.,dot(ray,dir));
  vec3 air=mix(vec3(.55,.699,.984),vec3(.097,.132,.205),smoothstep(-.04,.39,h));
  vec3 c=air;
  if(h>.022){
-  vec3 q=vec3(-cameraPosition.z,cameraPosition.x,cameraPosition.y)*.00001-shift;
+  vec3 q=-shift;
   vec3 D=vec3(-ray.z,ray.x,h);
   float bound=min(1.,weatherShape.w+.48);
-  const int steps=32;
+  const int steps=160;
   float stepLength=10.*bound/float(steps);
-  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
-  float column=0.,weight=0.;
-  for(int i=0;i<steps;i++){
-   float z=stepLength*(float(i)+.5+(jitter-.5)*.42);
-   float path=(z+5.-cameraPosition.y*.00001)/h;
-   float rho=density(q+D*path,z*.1);
-   column+=rho;weight+=rho*z;
-  }
-  vec3 transmission=exp(-extinct*column*stepLength*43./max(h,.14));
-  float meanHeight=weight/max(.001,column);
-  float occlusion=0.;
-  if(column>.00008){
-   vec3 lightward=vec3(-dir.z,dir.x,dir.y);
-   vec3 center=q+D*((meanHeight+5.-cameraPosition.y*.00001)/h);
-   for(int j=0;j<4;j++){
-    float travel=.21*exp2(float(j));
-    float alt=meanHeight+lightward.z*travel;
-    if(alt>7.4)break;
-    occlusion+=density(center+travel*lightward,alt*.1)*travel;
+  // Integrate the source profiles front-to-back. Keep separate optical
+  // depths for the near and far portions of a bank, including its penumbra.
+  const float planet=6360.;
+  float along=planet*h;
+  vec3 lightward=vec3(-dir.z,dir.x,dir.y);
+  vec3 flux=vec3(0.),transmit=vec3(1.);
+  float weight=0.,column=0.;
+  float softSun=pow(mu,6.);
+  for(int chunk=0;chunk<8;chunk++){
+   float amount=0.,zTotal=0.;
+   for(int j=0;j<20;j++){
+    float z=stepLength*(float(20*chunk+j)+.5);
+    float dz=5.+z;
+    float path=sqrt(along*along+dz*(2.*planet+dz))-along;
+    float rho=density(q+D*path,z*.1);
+    amount+=rho;zTotal+=rho*z;
    }
+   if(amount<.000001)continue;
+   float densityHeight=zTotal/amount;
+   float dz=5.+densityHeight;
+   float distanceAlong=sqrt(along*along+dz*(2.*planet+dz))-along;
+   vec3 center=q+D*distanceAlong;
+   float occlusion=0.;
+   float edge=0.;
+   for(int j=0;j<5;j++){
+    float travel=.073*exp2(1.14*float(j));
+    float alt=densityHeight+lightward.z*travel;
+    if(alt>7.4)break;
+    occlusion+=density(center+travel*lightward,alt*.1)*(travel-edge);
+    edge=travel;
+   }
+   float lift=smoothstep(.5,5.1,densityHeight);
+   float scattering=.127+.19*lift;
+   vec3 source=vec3(.76,.82,1.)*scattering;
+   source+=mix(albedo,vec3(1.),.21)*(.22+.57*softSun)*exp(-9.5*occlusion-.063*amount);
+   vec3 absorbed=exp(-extinct*amount*stepLength*29./max(h,.14));
+   vec3 local=transmit*(1.-absorbed);
+   flux+=local*source;
+   transmit*=absorbed;
+   column+=local.g;weight+=local.g*densityHeight;
   }
-  float scatter=.169+.431*smoothstep(.6,4.2,meanHeight);
-  vec3 illumination=mix(albedo,vec3(1.),.49)*(.41+.86*pow(mu,6.))*exp(-23.*occlusion);
-  vec3 illuminated=mix(air,vec3(.69,.79,1.02)*scatter+illumination,.81);
-  c=mix(air,mix(illuminated,air,transmission),smoothstep(.022,.219,h));
+  altitude=5.+weight/max(.00001,column);
+  float horizon=smoothstep(.033,.244,h);
+  c=mix(air,flux+air*transmit,horizon*.79);
+ }
+ gl_FragColor=vec4(c,altitude/16.);
+}
+`
+export const skyShader=/* glsl */`
+varying vec3 d;
+uniform vec3 dir;
+uniform sampler2D weatherA,weatherB;
+uniform float weatherMix;
+vec2 hemisphere(vec3 ray){
+ return vec2(atan(ray.x,-ray.z)*.159154943+.5,asin(clamp(ray.y,0.,1.))*.63661977);
+}
+void main(){
+ vec3 ray=normalize(d);
+ float h=max(0.,ray.y),mu=max(0.,dot(ray,dir));
+ vec3 air=mix(vec3(.55,.699,.984),vec3(.097,.132,.205),smoothstep(-.04,.39,h));
+ vec3 c=air;
+ if(h>.021){
+  // Reproject from the eye to the cached layer using the optical centroid.
+  vec2 uv=hemisphere(ray);
+  float ceiling=16.*mix(textureLod(weatherA,uv,0.).a,textureLod(weatherB,uv,0.).a,weatherMix);
+  vec3 p=normalize(ray*(ceiling-cameraPosition.y*.00001)+cameraPosition*.00001*h);
+  uv=hemisphere(p);
+  c=mix(textureLod(weatherA,uv,0.).rgb,textureLod(weatherB,uv,0.).rgb,weatherMix);
+  c=mix(air,c,smoothstep(.021,.052,h));
  }
  c+=vec3(1.,.91,.76)*(pow(mu,10.)*.32+pow(mu,155.)*1.36+7.*pow(mu,3200.));
  gl_FragColor=vec4(c,1.);
@@ -103,3 +150,50 @@ void main(){
  #include <colorspace_fragment>
 }
 `
+// Integrate a future sky in independent bands. Disjoint textures prevent
+// incomplete work, a sheared horizon and samples taken from the render target.
+function prepareSky(s){
+ const r=s.renderer,u=s.dome.material.uniforms
+ const width=Math.min(4096,r.capabilities.maxTextureSize),height=width/4,interval=1.4
+ const floatColor=r.extensions.has('EXT_color_buffer_float')
+ // Store optical height in normalized units on both float and RGBA8 targets.
+ const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ const mat=new T.ShaderMaterial({uniforms:{...u,t:{value:0}},toneMapped:false,depthTest:false,depthWrite:false,
+  vertexShader:'varying vec2 skyUV; void main(){ skyUV=uv; gl_Position=vec4(position.xy,0.,1.); }',
+  fragmentShader:cloudVolume})
+ const plane=new T.Mesh(new T.PlaneGeometry(2,2),mat)
+ plane.frustumCulled=false;scene.add(plane)
+ const allocate=()=>{
+  const x=new T.WebGLRenderTarget(width,height,{type:floatColor?T.HalfFloatType:T.UnsignedByteType,depthBuffer:false,stencilBuffer:false,generateMipmaps:false})
+  x.texture.wrapS=T.RepeatWrapping
+  x.texture.minFilter=x.texture.magFilter=T.LinearFilter
+  x.scissorTest=true;return x
+ }
+ let current=allocate(),next=allocate(),building=allocate(),stripe=0,elapsed=0,stamp=0,phase=0
+ function section(target,t,offset,rows){
+  const last=r.getRenderTarget()
+  target.scissor.set(0,offset,width,rows)
+  mat.uniforms.t.value=t
+  r.setRenderTarget(target);r.render(scene,cam);r.setRenderTarget(last)
+ }
+ section(current,0,0,height);section(next,interval,0,height)
+ u.weatherA={value:current.texture};u.weatherB={value:next.texture};u.weatherMix={value:0}
+ s.dome.userData.cloudTime=t=>{
+  const dt=Math.min(.1,Math.max(0,t-stamp));stamp=t
+  if(!dt)return
+  if(stripe<height){
+   // Spread the full set of rays over its update interval. A faster display
+   // should issue smaller strips, without cutting resolution or samples.
+   const goal=Math.ceil(height*Math.min(1,(elapsed+dt)/interval))
+   const rows=Math.min(16,height-stripe,Math.max(1,goal-stripe))
+   section(building,(phase+2)*interval,stripe,rows);stripe+=rows
+  }
+  elapsed+=dt
+  if(elapsed>=interval&&stripe===height){
+   const spare=current;current=next;next=building;building=spare
+   stripe=0;elapsed=Math.min(elapsed-interval,.05);phase++
+   u.weatherA.value=current.texture;u.weatherB.value=next.texture
+  }
+  u.weatherMix.value=Math.min(1,elapsed/interval)
+ }
+}

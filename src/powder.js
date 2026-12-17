@@ -96,7 +96,7 @@ export function stampField(f,heel,toe,foe,power){
  const {values,rows,cols,pitch,texture}=f.pressure
  const dx=toe.x-heel.x,dy=toe.y-heel.y,len=Math.max(2,Math.hypot(dx,dy))
  const rx=dx/len,ry=dy/len,r=foe?21.72:12.25
- const pad=r*1.78,left=Math.min(heel.x,toe.x)-x0-pad,right=Math.max(heel.x,toe.x)-x0+pad
+ const pad=r*1.8,left=Math.min(heel.x,toe.x)-x0-pad,right=Math.max(heel.x,toe.x)-x0+pad
  const bottom=Math.min(heel.y,toe.y)-y0-pad,top=Math.max(heel.y,toe.y)-y0+pad
  const u=clamp(Math.floor(left/pitch),1,cols-2),v0=clamp(Math.floor(bottom/pitch),1,rows-2)
  const u2=clamp(Math.ceil(right/pitch),1,cols-2),v2=clamp(Math.ceil(top/pitch),1,rows-2)

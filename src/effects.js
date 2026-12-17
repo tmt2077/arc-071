@@ -1,3 +1,4 @@
+import {flurry} from './flurry.js'
 import {ornaments} from './notify.js'
 import * as T from 'three'
 import {capsule} from './contact.js'
@@ -6,12 +7,6 @@ import {all,clamp,v,view,forward,mix,smooth} from './loader.js'
 const X=v(1),Y=v(0,1),Z=v(0,0,1),tau=2*Math.PI,rand=()=>Math.random()*2-1
 const gold=0xffc26d,blue=0x82d8ff
 const target=e=>e.rig.pin('pelvis')
-function segment(mesh,a,b,w){
- const d=b.clone().sub(a)
- mesh.position.lerpVectors(a,b,.5)
- mesh.scale.set(w,d.length(),w)
- mesh.quaternion.setFromUnitVectors(Y,d.normalize())
-}
 export class Effects{
  constructor(stage,blade){
   this.s=stage;this.blade=blade;this.root=new T.Group()
@@ -32,7 +27,7 @@ export class Effects{
  }
  async init(){
   this.decorate=await ornaments(this)
-  const b=all.get('s'),[light,flake,halo,trail]=await Promise.all(b.data.fx.map(k=>b.tex(k)))
+  const b=all.get('s'),[flake,trail]=await Promise.all([1,3].map(i=>b.tex(b.data.fx[i])))
   const mist=await b.tex(b.data.powder)
   const powderGeo=new T.BufferGeometry()
   this.spray=[];this.maxPowder=420
@@ -65,18 +60,8 @@ export class Effects{
     }`
   }))
   this.mist.frustumCulled=false;this.root.add(this.mist)
-  this.flare=new T.Sprite(new T.SpriteMaterial({map:light,color:0xffd388,depthWrite:false,blending:T.AdditiveBlending,transparent:true,toneMapped:false}))
-  this.root.add(this.flare)
-  this.halo=halo;this.ribbon.material.map=trail
-  const g=new T.BufferGeometry(),count=7200,positions=new Float32Array(count*3)
-  for(let i=0;i<positions.length;i++)positions[i]=Math.random()
-  g.setAttribute('position',new T.BufferAttribute(positions,3))
-  const snow=new T.Points(g,new T.ShaderMaterial({
-   transparent:true,depthWrite:false,uniforms:{t:{value:0},tex:{value:flake}},
-   vertexShader:'uniform float t;varying float op;void main(){vec3 a=position;float s=.55+a.x;a.z=fract(a.z-t*.078*s);a.x=fract(a.x+t*.007+sin(t*.86+a.y*47.)*.011);a.y=fract(a.y+cos(t*.61+a.z*5.)*.009);vec4 p=modelViewMatrix*vec4((a-.5)*vec3(7600.,7400.,2100.),1.);op=smoothstep(85.,570.,-p.z)*(.24+position.y*.47);gl_Position=projectionMatrix*p;gl_PointSize=clamp(4700.*s/max(1.,-p.z),1.4,19.);}',
-   fragmentShader:'varying float op;uniform sampler2D tex;void main(){vec2 p=gl_PointCoord-.5;float d=length(p);float a=texture2D(tex,gl_PointCoord).r;gl_FragColor=vec4(.95,.975,1.,op*max(a,.5)*(1.-smoothstep(.13,.5,d)));}'
-  }))
-  snow.frustumCulled=false;this.root.add(snow);this.snow=snow
+  this.ribbon.material.map=trail
+  this.snow=flurry(flake);this.root.add(this.snow)
  }
  prime(c){
   // Seed the actual effect materials and vertex layouts before accepting a first input.
@@ -92,14 +77,14 @@ export class Effects{
     o.instanceMatrix.needsUpdate=true;o.visible=true;o.count=1
    }
   }
-  this.ribbon.visible=this.flare.visible=true
-  this.flare.position.copy(c.p.rig.pin('head'))
+  this.ribbon.visible=true
+  for(let m of this.surfaces){m.mesh.visible=true;m.geo.setDrawRange(0,Math.max(6,m.i*6))}
   for(let shot of this.shots)for(let o of shot.objs)o.frustumCulled=false
  }
  reset(){
   for(let shot of this.shots)this.drop(shot)
   this.shots.length=this.labels.length=this.history.length=this.dust.length=0
-  this.glow.intensity=0;this.flash=0;this.spark.count=0;this.spray.length=0
+  this.impactAge=10;this.hitSpot=null;this.glow.intensity=0;this.charge=0;this.spark.count=0;this.spray.length=0
  }
  drop(s){
   for(const o of s.objs){
@@ -130,8 +115,7 @@ export class Effects{
  impact(point,count,foe,k){
   const color=k===1||k===2?blue:gold
   this.burst(point,color,count>40?47:17,390)
-  this.glow.position.copy(point);this.glow.color.setHex(color)
-  this.flash=82000+count*2400
+  this.hitSpot=point.clone();this.impactAge=0
   this.labels.push({p:point.clone().add(v(0,rand()*48,70)),count,foe,age:0})
   this.sound?.strike(count);if(!foe)this.red=.5
  }
@@ -149,23 +133,15 @@ export class Effects{
    const src=from.clone(),phi=tau*(i+.5)/count
    if(ring)src.copy(point).addScaledVector(forward(phi),611).add(v(0,0,687))
    if(rain)src.addScaledVector(side,((i+.5)*2/count-1)*1000).add(v(0,0,rand()*400))
-   const objs=[]
-   function bar(unit,col,opacity){
-    const o=new T.Mesh(unit,new T.MeshBasicMaterial({transparent:true,opacity,depthWrite:false,color:col,blending:T.AdditiveBlending,toneMapped:false}))
-    objs.push(o);return o
-   }
-   const body=beam?bar(this.unit,0xfff3b1,.97):new T.Mesh(this.blade,this.steel)
-   if(!beam)objs.push(body)
-   const line=bar(this.unit,beam?0xffa04b:0x6cb4ff,beam?.21:.31)
-   const spr=new T.Sprite(new T.SpriteMaterial({map:this.halo,color:beam?gold:blue,blending:T.AdditiveBlending,toneMapped:false,opacity:.91,depthWrite:false}))
-   objs.push(spr);this.root.add(...objs)
-   for(let o of objs)o.visible=false
-   this.shots.push({id,beam,ring,rain,final,phi,objs,body,line,spr,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
+   const body=beam?null:new T.Mesh(this.blade,this.steel)
+   const objs=body?[body]:[]
+   if(body){this.root.add(body);body.visible=false}
+   this.shots.push({id,beam,ring,rain,final,phi,objs,body,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
     wait:rain?event[5]+len*i/count:0,life:beam?len:ring?6.55:rain?1.32:1.15,next:.2,owner:p.action})
   }
  }
  step(dt,c){
-  this.flash*=Math.exp(-dt*14);this.red=Math.max(0,(this.red||0)-dt)
+  this.impactAge+=dt;this.red=Math.max(0,(this.red||0)-dt)
   for(let f of this.labels){f.age+=dt;f.p.z+=dt*126}
   while(this.labels.length&&this.labels[0].age>.8)this.labels.shift()
   for(let i=this.dust.length-1;i>=0;i--){
@@ -228,33 +204,14 @@ export class Effects{
   })
   geo.attributes.position.needsUpdate=geo.attributes.billow.needsUpdate=true
   geo.setDrawRange(0,particles.length)
-  this.snow.position.copy(p.p).add(v(0,0,400));this.snow.material.uniforms.t.value=time
-  this.glow.intensity=this.flash
-  const on=a?.name==='Eye'&&a.t>.36&&a.t<1.31||a?.name==='Ray'&&a.t>1.1&&a.t<6.75
-  this.flare.visible=!!on
-  if(on){
-   this.flare.position.copy(eye).addScaledVector(forward(p.yaw),17)
-   this.flare.scale.setScalar(186+Math.sin(time*52)*46)
-   this.glow.position.copy(eye).addScaledVector(forward(p.yaw),54);this.glow.color.setHex(gold)
-   this.glow.intensity=Math.max(37500,this.flash)
-  }
+  const sky=this.snow.material.uniforms
+  sky.t.value=time;sky.playerX.value=p.p.x
   for(const s of this.shots){
-   for(let o of s.objs)o.visible=true
-   const dir=s.dir||s.end.clone().sub(s.p).normalize()
-   if(s.beam){
-    const w=(s.id===80000001?17:24)*(.56+.055*Math.sin(time*93))*Math.min(1,s.age*19,(s.life-s.age)*18)
-    segment(s.body,s.p,s.end,w*.59);segment(s.line,s.p,s.end,w*1.8)
-    s.spr.position.copy(s.end);s.spr.scale.setScalar(235+rand()*30)
-   }else{
+   if(!s.beam){
+    const dir=s.dir||s.end.clone().sub(s.p).normalize()
     const size=s.ring?.92:s.final?2.2:s.rain?.75:1.25
     s.body.position.copy(s.p);s.body.scale.setScalar(size)
     s.body.quaternion.setFromUnitVectors(X,dir);s.body.rotateX(time*2.3);s.body.visible=!s.hit
-    s.line.visible=s.age>s.wait&&!s.ring
-    const tail=s.p.clone().addScaledVector(dir,-Math.min(780*size,s.src.distanceTo(s.p)))
-    s.line.material.color.setRGB(.42,.76,1.58)
-    s.line.material.opacity=.45*clamp((s.life-s.age)*15)
-    segment(s.line,tail,s.p,s.final?27:9*size)
-    s.spr.position.copy(s.p);s.spr.scale.setScalar(size*101)
    }
   }
   const h=this.history
@@ -275,6 +232,29 @@ export class Effects{
    attr.needsUpdate=true;g.setDrawRange(0,(h.length-1)*6)
   }
   this.decorate(c)
+  // Reserve one point light in the forward pass and keep the strongest
+  // event. Strikes illuminate their contact, never the full material.
+  const light=this.glow,storm=a?.name==='Storm'
+  const focus=storm?480:this.shots.some(s=>s.beam)?1650:780*this.charge
+  let warning=0
+  if(e.hp&&e.action)for(let [k,t,l] of e.action.clip.ev){
+   let d=t-e.action.t
+   if(k==='warn'&&d<=0&&d> -l)warning=1290
+   if(k==='sweep'&&d>=0&&d<.47)warning=Math.max(warning,1290*(1-d/.47))
+  }
+  const pulse=this.hitSpot?1980*clamp(1-this.impactAge/.23)**2:0
+  light.intensity=Math.max(pulse,focus,warning)
+  if(light.intensity>0){
+   light.color.setRGB(1,.777,.361)
+   if(pulse===light.intensity)light.position.copy(this.hitSpot)
+   else if(focus===light.intensity){
+    light.position.copy(storm?p.rig.pin('a4'):eye).addScaledVector(forward(p.yaw),70)
+    if(storm)light.color.setRGB(.52,.78,1)
+   }else{
+    light.position.copy(e.rig.pin('aim'))
+    light.color.setRGB(1,.385,.08)
+   }
+  }
   const count=Math.min(this.dust.length,820)
   this.spark.count=count
   for(let i=0;i<count;i++){

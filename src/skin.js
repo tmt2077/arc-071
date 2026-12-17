@@ -76,8 +76,8 @@ function iris(shader){
   vec3 irisSample=texture2D(map,clamp(sampleAt,vec2(.001),vec2(.999))).rgb;
   float rim=1.-smoothstep(.012,.075,abs(irisR-.419));
   vec3 irisColor=irisSample*(1.-.53*rim)*vec3(1.18,1.158,1.093);
-  vec3 sclera=mix(irisSample,vec3(.163,.150,.152),.177)*.55;
-  float exposure=mix(.58,1.,smoothstep(.24,.66,vMapUv.y));
+  vec3 sclera=mix(irisSample,vec3(.166,.156,.152),.214)*.625;
+  float exposure=mix(.63,1.03,smoothstep(.24,.66,vMapUv.y));
   diffuseColor.rgb*=mix(vec3(1.),vec3(.187,.16,.134),middleEye);
   diffuseColor.rgb*=mix(irisColor,sclera,smoothstep(.412,.456,irisR))*exposure;
   `)
@@ -93,6 +93,18 @@ function iris(shader){
  `)
  .replace('#include <lights_fragment_end>',`
   #include <lights_fragment_end>
+  // Corneal reflections follow the camera and eye normal. Use the same
+  // two distant sources as the courtyard so catchlights roll off in profile.
+  vec3 viewRay=normalize(vViewPosition);
+  vec3 mirrorRay=reflect(-viewRay,normal)*mat3(viewMatrix);
+  float skyReflection=smoothstep(.115,.80,mirrorRay.y);
+  float whiteDot=pow(max(0.,dot(mirrorRay,normalize(vec3(.75,.44,.51)))),212.);
+  float silkDot=pow(max(0.,dot(mirrorRay,normalize(vec3(-.37,.51,-.125)))),116.);
+  float lidMask=smoothstep(.145,.321,vMapUv.y);
+  float softEdge=pow(1.-clamp(dot(normal,viewRay),0.,1.),4.);
+  totalEmissiveRadiance+=(1.-middleEye)*lidMask*(vec3(.006,.007,.009)+
+    vec3(.64,.727,.88)*skyReflection*(.036+.068*softEdge)+
+    vec3(1.,.92,.79)*.24*whiteDot+vec3(.75,.82,.92)*.052*silkDot);
   reflectedLight.directSpecular*=mix(.24,.108,middleEye);
   reflectedLight.indirectSpecular*=mix(.16,.072,middleEye);
  `)
@@ -114,6 +126,7 @@ export function materials(rig,mats,wrinkles){
      #include <lights_fragment_end>
      reflectedLight.directSpecular*=.085;
      reflectedLight.indirectSpecular*=.145;
+     totalEmissiveRadiance+=vec3(.0084,.0088,.0102);
     `)
    }
    if(index===17){
@@ -168,6 +181,13 @@ export function materials(rig,mats,wrinkles){
       outgoingLight+=max(diffuseOnly,vec3(0.))*vec3(.71,1.02,1.18)*bounce;
       outgoingLight+=diffuseColor.rgb*(warmth+vec3(.051,.061,.083)*detailView)*recessed;
       outgoingLight+=diffuseColor.rgb*vec3(.138,.040,.021)*grazing*grazing*mix(.47,1.,1.-thickness);
+      // Upward facing skin sees the bright winter dome even in facial shadow.
+      vec3 cap=mat3(viewMatrix)*vec3(0.,1.,0.);
+      float dome=smoothstep(-.18,.76,dot(normal,cap));
+      outgoingLight+=diffuseColor.rgb*vec3(.202,.189,.171)*dome*recessed*detailView;
+      float skinDepth=smoothstep(.12,.48,packedSurface.b);
+      float thinFill=(1.-smoothstep(.024,.162,dot(outgoingLight,vec3(.21,.72,.07))))*skinDepth;
+      outgoingLight+=vec3(.007,.0082,.0112)*detailView*thinFill;
       float fresnel=pow(grazing,4.)*.1;
       outgoingLight+=vec3(.085,.10,.122)*fresnel*recessed*packedSurface.g;
       #include <opaque_fragment>

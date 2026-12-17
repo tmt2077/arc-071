@@ -3,7 +3,7 @@ import {all,$,v,view,clamp,damp,smooth} from './loader.js'
 let clearance=0,round=0
 export function frames(){
  const s=all.get('s'),u=all.get('u')
- const assets={disc:[u,0],trim:[s,1],field:[s,2],active:[s,3],under:[s,4],heart:[u,2],timer:[u,3]}
+ const assets={cornice:[s,0],disc:[u,0],trim:[s,1],field:[s,2],active:[s,3],under:[s,4],heart:[u,2],timer:[u,3]}
  for(const [name,[bank,index]] of Object.entries(assets)){
   const bytes=bank.get((bank===u?u.data.frames:s.data.ui)[index])
   const ref=URL.createObjectURL(new Blob([bytes],{type:'image/webp'}))
@@ -37,7 +37,7 @@ export function enemyBar(c,s,d,portrait){
    if(type==='sweep'&&delta>=0&&delta<.47)danger=Math.max(danger,1-delta/.47)
   }
  }
- meter.style.transform='translate3d('+Math.round(x*u)+'px,'+Math.round(y*u)+'px,0) translate(-50%,-100%)'
+ meter.style.transform='translate3d('+Math.round(x*u)+'px,'+Math.round(y*u)+'px,0) translate(-50%,0)'
  meter.style.width=Math.round(clamp(209-.04*gap,131,204)*u)+'px'
  meter.style.setProperty('--danger',danger>.15?danger:0)
  meter.classList.toggle('warn',danger>.15)

@@ -3,7 +3,7 @@ import {build} from 'esbuild'
 const debug=process.argv.includes('--test')
 const decoder=await build({entryPoints:['src/decode.js'],bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
 // Supply the optional indexed, instanced multi-draw that the regular backend lacks.
-// Unmodified draw submission remains the fallback on browsers without the extension.
+// Use individual WebGL 2 draws for the same index ranges without the extension.
 const blockDraw={name:'block-submission',setup(builder){
  builder.onLoad({filter:/three\.module\.js$/},({path})=>{
   let code=fs.readFileSync(path,'utf8')
@@ -12,9 +12,19 @@ const blockDraw={name:'block-submission',setup(builder){
   code=code.replace(anchor,match=>`const table=object.userData.blockDraw;
    if(table && table.active && !material.wireframe){
     if(table.size){
-     const ext=extensions.get('WEBGL_multi_draw');
-     ext.multiDrawElementsInstancedWEBGL(_gl.TRIANGLES,table.counts,0,table.scalar===2?_gl.UNSIGNED_SHORT:_gl.UNSIGNED_INT,table.offsets,0,table.replicas,0,table.size);
-     info.update(table.elements,_gl.TRIANGLES,1);
+     const type=table.scalar===2?_gl.UNSIGNED_SHORT:_gl.UNSIGNED_INT;
+     if(table.multi){
+      const ext=extensions.get('WEBGL_multi_draw');
+      ext.multiDrawElementsInstancedWEBGL(_gl.TRIANGLES,table.counts,0,type,table.offsets,0,table.replicas,0,table.size);
+      info.update(table.elements,_gl.TRIANGLES,1);
+     }else{
+      for(let i=0;i<table.size;i++){
+       const count=table.counts[i],replicas=table.replicas[i];
+       if(replicas===1&&!object.isInstancedMesh)_gl.drawElements(_gl.TRIANGLES,count,type,table.offsets[i]);
+       else _gl.drawElementsInstanced(_gl.TRIANGLES,count,type,table.offsets[i],replicas);
+       info.update(count,_gl.TRIANGLES,replicas);
+      }
+     }
     }
    }else `+match)
   return {contents:code,loader:'js'}

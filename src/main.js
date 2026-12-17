@@ -28,7 +28,7 @@ const keys=new Set(),input={
  down:k=>keys.has(k),get sprint(){return keys.has('ShiftLeft')||keys.has('ShiftRight')},
  reset(){
   keys.clear();this.yaw=.0803;this.pitch=.20333;this.zoom=1;this.portrait=false;this.mouse=false
-  this.hasMoved=false;orbit=0;arm=1120;eye=0;boomLimit=Infinity;focus.copy(v(-544,-693,422))
+  this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=1120;eye=0;boomLimit=Infinity;focus.copy(v(-544,-693,422))
  },
  direction(){
   const x=+keys.has('KeyW')-keys.has('KeyS'),y=+keys.has('KeyD')-keys.has('KeyA')
@@ -90,7 +90,7 @@ addEventListener('keydown',e=>{
   }else c.note('沿中阶登殿，在殿门前按 E 调息')
  }
  if(k==='KeyV'&&c.p.hp){
-  input.portrait=!input.portrait;c.intro=false;c.lock=false;c.auto=0;input.mouse=false;input.zoom=1
+  input.portrait=!input.portrait;c.intro=false;input.settling=.96;c.lock=false;c.auto=0;input.mouse=false;input.zoom=1
   if(!input.portrait){input.pitch=-.09;input.yaw=c.p.yaw}
  }
  if(k==='Tab')c.toggleLock()
@@ -128,6 +128,11 @@ function camera(dt){
  const {p,e,gap,aim}=c
  const move=p.vel.length()>12
  if(move){input.hasMoved=true;input.portrait=false;c.intro=false}
+ // Let the view settle briefly when leaving the opening pose. Once a
+ // lock ends, keep its last pitch, including the final combat composition.
+ if((input.vista&&!c.intro)&&!input.mouse)input.settling=.96
+ input.vista=c.intro
+ input.settling=Math.max(0,input.settling-dt)
  const close=input.portrait
  if(!close&&input.zoom<.66)input.zoom=1
  eye=mix(eye,close?1:0,damp(6,dt))
@@ -144,7 +149,7 @@ function camera(dt){
   input.pitch=mix(input.pitch,(ray?-8:rain?-9.3-airborne*7.6:-12.5-airborne*7.5)*rad,clamp(5*dt))
   d+=clamp(260-.18*gap,55,240)+(rain?90:ray?-139:0)
   if(gap>3450)c.lock=false
- }else if(!input.mouse&&!c.intro)input.pitch=mix(input.pitch,(close?-2:-6)*rad,clamp(5.1*dt))
+ }else if(!input.mouse&&!c.intro&&input.settling>0)input.pitch=mix(input.pitch,(close?-2:-6)*rad,clamp(5.1*dt))
  if(!input.mouse||!close)orbit+=angle((close?p.yaw+169*rad-input.yaw:0)-orbit)*damp(7,dt)
  if(!close&&Math.abs(orbit)<.001)orbit=0
  let yaw=input.yaw+orbit+Math.sin(c.time*75)*c.shake*.005,pitch=input.pitch+Math.sin(c.time*93)*c.shake*.0035
@@ -202,6 +207,9 @@ function hud(dt){
  $('inspect').hidden=!input.portrait
  caption($('lifeText'),Math.ceil(p.hp)+' / '+p.max)
  caption($('flask'),'◆'.repeat(c.hpTonic)+'◇'.repeat(2-c.hpTonic))
+ $('stats').classList.toggle('faint',p.hp/p.max<.25)
+ $('stats').classList.toggle('spent',c.winded)
+ $('stats').classList.toggle('measured',info)
  bar(document.querySelector('.hp'),p.hp/p.max,p.lag/p.max)
  bar(document.querySelector('.mp'),c.mana/100)
  bar(document.querySelector('.sp'),c.stam/100)
@@ -219,10 +227,12 @@ function hud(dt){
  }
  caption($('notice'),c.noticeTime?c.notice:c.outcome==='won'&&!c.rested&&p.p.x>=6500&&Math.abs(p.p.y)<670?'E　殿前调息':'')
  const res=$('result'),win=c.outcome==='won'
- res.hidden=!c.outcome||c.endTime<1.28||(win&&c.endTime>6)
+ res.hidden=!c.outcome||c.endTime<.26||(win&&c.endTime>=5)
+ $('again').hidden=!win||c.endTime<5
  if(!res.hidden){
+  res.classList.toggle('defeat',!win)
   caption(res.querySelector('h2'),win?'伏　诛':'身　陨')
-  caption(res.querySelector('p'),win?'登殿按 E 调息　·　R 再战':'按 R 或回车重试')
+  caption(res.querySelector('p'),win?'登殿按 E 调息　　 R  再战':'R  再战')
  }
  const dmg=$('damage')
  while(dmg.children.length>fx.labels.length)dmg.lastElementChild.remove()
@@ -234,12 +244,15 @@ function hud(dt){
 async function frame(now){
  const elapsed=(now-last)/1000;last=now
  if(paused){requestAnimationFrame(frame);return}
+ const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
- const dt=clamp(elapsed,.0001,.1)
+ const dt=auditStep||clamp(elapsed,.0001,.1)
  const probe=__TEST__&&running&&window.review?.collect,marks=probe?[performance.now()]:null
  if(running){
-  const n=Math.ceil(dt*60)
-  for(let i=0;i<n;i++)c.step(dt/n)
+  const freeze=Math.min(c.stun,dt),gameDelta=dt-freeze*.86
+  c.stun-=freeze
+  const n=Math.ceil(gameDelta*60)
+  for(let i=0;i<n;i++)c.step(gameDelta/n)
   if(c.score.received>0&&input.portrait&&c.p.hurt>0)input.portrait=false
  }else{c.time+=dt}
  if(probe)marks.push(performance.now())
@@ -274,7 +287,7 @@ async function prepareOverlay(){
  outcome.style.animation='none'
  enemy.className='warn';enemy.style.setProperty('--danger','.83')
  damage.textContent='0123456789';damage.style.transform='translate3d(50vw,50vh,0)'
- heading.textContent='伏　诛';hint.textContent='登殿按 E 调息　·　R 再战'
+ heading.textContent='伏　诛';hint.textContent='登殿按 E 调息　　 R  再战'
  note.textContent='闪身　格挡　回元　法术尚未冷却　气力不足'
  $('lifeText').textContent='0123456789 / 240';$('flask').textContent='◇◆'
  for(const [i,a] of slots.entries()){
@@ -286,7 +299,7 @@ async function prepareOverlay(){
  }
  try{
   await frame();await frame()
-  heading.textContent='身　陨';hint.textContent='按 R 或回车重试'
+  heading.textContent='身　陨';hint.textContent='R  再战'
   note.textContent='E　殿前调息　灵露已尽　声音已开　声音已关'
   for(let a of slots){a.className='sig busy lit';a.timer.textContent='3'}
   await frame();await frame()
@@ -299,10 +312,13 @@ async function prepareOverlay(){
   for(let a of slots){a.className='sig';a.timer.textContent='';a.ring.setAttribute('stroke-dashoffset','0')}
  }
 }
+let lastRatio=0
 function progress(f,s){
- $('status').textContent=s;$('ratio').textContent=Math.floor(100*f)+'%';$('progress').style.width=(100*f)+'%'
+ const n=Math.min(1,Math.max(lastRatio,f));lastRatio=n
+ caption($('status'),s);caption($('ratio'),Math.floor(100*n)+'%');$('progress').style.width=(100*n).toFixed(2)+'%'
 }
 function fail(error){
+ paused=true;$('cover').hidden=false
  $('loading').hidden=true;$('choose').hidden=true;$('error').hidden=false;$('reload').hidden=false
  $('error').textContent=error.message||String(error)
  console.error(error)
@@ -310,8 +326,14 @@ function fail(error){
 async function boot(token){
  try{
   $('loading').hidden=false;$('access').hidden=true
-  if(!canvas.getContext('webgl2',{antialias:true,powerPreference:'high-performance'}))throw Error('请在支持 WebGL 2 的桌面浏览器开启硬件加速。')
+  if(!canvas.getContext('webgl2',{antialias:false,powerPreference:'high-performance'}))throw Error('请在支持 WebGL 2 的桌面浏览器开启硬件加速。')
   s=stage(canvas)
+  s.renderer.debug.onShaderError=(gl,program,vert,frag)=>{
+   console.error(gl.getProgramInfoLog(program),gl.getShaderInfoLog(vert),gl.getShaderInfoLog(frag))
+   const error=Error('图形驱动没有编译通过。请更新桌面浏览器和显卡驱动并重载。')
+   if(ready)fail(error)
+   throw error
+  }
   const key=await load(token,progress)
   loadPlates()
   const uiReady=prepareOverlay()

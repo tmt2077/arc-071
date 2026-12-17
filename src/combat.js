@@ -5,7 +5,7 @@ import {rootAt,rootYaw} from './rig.js'
 const skills=['Eye','Fly','Storm','Ray'], mp=[19,23,42,32], delays=[4.8,7.5,18,14]
 const moveKeys=['KeyW','KeyS','KeyA','KeyD']
 const cancel={Light:3.1,Heavy:2.5,Chain:4.1,Eye:1.58,Fly:6.44,Storm:9.56,Ray:7.63,
- Flinch:.59,FlinchR:.59,Stagger:.79,SlipL:1.27,SlipR:.97,SlipB:1.27,Block:.72,Riposte:.82}
+ Flinch:.58,FlinchR:.58,Stagger:.58,Block:.72,Riposte:.72}
 const axes=v(0,0,1),rad=Math.PI/180
 const turn=(a,b,max)=>angle(a+clamp(angle(b-a),-max,max))
 const bearing=(a,b)=>Math.atan2(b.p.y-a.p.y,b.p.x-a.p.x)
@@ -44,7 +44,7 @@ export class Encounter{
   this.ground.reset();this.fx.reset();this.input.reset()
   for(let u of [this.p,this.e]){u.rig.phase=0;u.rig.update(u,0,0,true)}
  }
- get gap(){return this.p.p.distanceTo(this.e.p)}
+ get gap(){return Math.hypot(this.p.p.x-this.e.p.x,this.p.p.y-this.e.p.y)}
  get aim(){return this.e.hp>0&&this.p.hp>0&&(this.lock||this.p.action?.skill>=0||this.auto>0)}
  note(str,d=1.3){this.notice=str;this.noticeTime=d}
  toggleLock(){
@@ -193,7 +193,7 @@ export class Encounter{
   let a=t.action
   if(!foe&&a?.name==='Block'&&a.t<.69){
    this.start(p,'Riposte');this.start(e,'FlinchR');p.inv=1.02;e.delay=.75
-   this.score.parry++;this.note('格挡');this.fx.burst(point,0xffc149,68);this.shake=.85;this.stun=.07
+   e.action.scale=.32;this.score.parry++;this.note('格挡');this.fx.burst(point,0xffc149,68);this.shake=.92;this.stun=.07
    return
   }
   if(!foe&&a?.name.startsWith('Slip')&&active(a,'buff',800013)){
@@ -203,7 +203,7 @@ export class Encounter{
   if(t.inv>0)return
   const shield=!foe&&(active(a,'armor')||a?.skill>=0&&active(a,'buff',800013))
   power=shield?Math.round(power*.24):power
-  t.hp=Math.max(0,t.hp-power);t.hurt=.43;t.flash=1
+  t.hp=Math.max(0,t.hp-power);t.hurt=.48;t.flash=1
   if(foe){
    this.score.hits++
    if(typeof kind==='number')this.score.skills[kind]++
@@ -212,13 +212,15 @@ export class Encounter{
    if(kind==='Light'||kind==='Chain')this.score.light++
   }else{this.score.received++;t.inv=1.14;this.input.portrait=false}
   this.fx.impact(point,power,foe,kind)
-  this.shake=Math.max(this.shake,power>50?.91:.38);this.stun=Math.max(this.stun,power>50?.052:power>26?.025:.004)
+  const big=kind==='Heavy'||kind==='Hammer'||kind===2
+  const spell=typeof kind==='number'
+  this.shake=Math.max(this.shake,big?1.16:spell?.43:.68)
+  if(!spell)this.stun=Math.max(this.stun,big?.061:.036)
   if(!t.hp){
    this.outcome=foe?'won':'lost';this.lock=false;this.buffer=null
    this.start(t,'Fall');t.push.set(0,0,0);this.fx.burst(point,0xffd39b,62)
    return
   }
-  const big=kind==='Heavy'||kind==='Hammer'||kind===2
   const armor=a?.skill>=0||active(a,'armor')||a?.melee&&active(a,'buff',800013)
   if(foe?(!a||big&&!armor&&a.t<.45)&&!active(a,'armor'):!armor){
    this.start(t,!foe&&big?'Stagger':(this.score.received+this.score.hits)%2?'Flinch':'FlinchR')
@@ -279,7 +281,6 @@ export class Encounter{
   else a.past.clear()
  }
  step(dt){
-  if(this.stun>0){this.stun=dec(this.stun,dt);return}
   this.time+=dt;if(this.outcome)this.endTime+=dt
   for(let k of ['noticeTime','rest','auto','shake'])this[k]=dec(this[k]||0,k==='shake'?dt*4:dt)
   this.sinceAttack+=dt
@@ -290,10 +291,10 @@ export class Encounter{
   if(this.stam<=1)this.winded=true
   if(this.stam>24)this.winded=false
   for(const u of [this.p,this.e]){
+   u.delay=dec(u.delay,dt);u.hurt=dec(u.hurt,dt);u.flash=dec(u.flash,dt*6.4);u.inv=dec(u.inv,dt)
+   u.lag=u.hurt?Math.max(u.lag,u.hp):mix(u.lag,u.hp,clamp(dt*5))
+   if(Math.abs(u.push.x)>1||Math.abs(u.push.y)>1){this.move(u,u.push.clone().multiplyScalar(dt));u.push.multiplyScalar(Math.exp(-7.9*dt))}
    if(u.action&&u.action.t>=u.action.clip.duration-1.e-5)this.finish(u)
-   u.delay=dec(u.delay,dt);u.hurt=dec(u.hurt,dt);u.flash=dec(u.flash,dt*6.8);u.inv=dec(u.inv,dt)
-   u.lag=u.hurt?Math.max(u.lag,u.hp):mix(u.lag,u.hp,damp(6,dt))
-   this.move(u,u.push.clone().multiplyScalar(dt));u.push.multiplyScalar(Math.exp(-8*dt))
   }
   this.player(dt);this.ai(dt)
   for(let u of [this.p,this.e])this.stepAction(u,dt)
@@ -305,33 +306,53 @@ export class Encounter{
   // the original contact sockets. Secondary motion runs once per display frame.
   this.p.rig.solve(this.p,this.time,dt)
   this.e.rig.solve(this.e,this.time,dt)
+  this.contact(dt)
   this.resolve(this.p);this.resolve(this.e)
   this.fx.step(dt,this)
  }
  pose(dt){
+  this.p.rig.update(this.p,this.time,dt)
+  this.e.rig.update(this.e,this.time,dt)
+  if(!this.p.feet.ball_l)this.contact(dt)
+ }
+ contact(dt){
   for(let u of [this.p,this.e]){
-   u.rig.update(u,this.time,dt)
    if(!u.hp)continue
    const foe=u===this.e
    for(let pin of foe?['foot_l_1','foot_l_2','foot_r_1','foot_r_2']:['ball_l','ball_r']){
-    const toe=u.rig.pin(pin),h=toe.z-this.ground.floor(toe.x,toe.y)-(foe?27.6:2.25)
-    let f=u.feet[pin]??={contact:false,last:null,time:-1}
-    const heel=foe?toe.clone().addScaledVector(forward(u.yaw),-22.8):u.rig.pin(pin.replace('ball','foot'))
-    const floor=this.ground.floor(toe.x,toe.y)
-    const down=f.prev?(f.prev-toe.z)/Math.max(.001,dt):0
-    f.prev=toe.z
-    f.a=heel.clone();f.a.z=this.ground.floor(heel.x,heel.y)
-    f.b=toe.clone();f.b.z=floor;f.gain=clamp(1-Math.max(0,h-3)/40)
-    if(h>7.5)f.contact=false
-    const slide=u.action?.name?.startsWith('Slip')
-    const gap=f.last?f.last.distanceTo(toe):1e5
-    if(h<(foe?5.2:4.7)&&h>-28&&down>=-45&&(!f.contact||gap>(slide?22:foe?72:78))&&gap>13&&this.time-f.time>(slide?.042:foe?.12:.095)){
+    const joint=u.rig.pin(pin)
+    const heel=foe?joint.clone():u.rig.pin(pin.replace('ball','foot'))
+    const toe=foe?joint.clone().addScaledVector(forward(u.yaw),22.8):joint
+    const floor=this.ground.floor(toe.x,toe.y),elevation=toe.z-floor-(foe?27.6:2.25)
+    const f=u.feet[pin]??={contact:false,prev:null,last:null,cool:0}
+    const snap=!f.prev
+    const down=snap?0:(f.prev.z-toe.z)/Math.max(.0001,dt)
+    const lateral=snap?0:Math.hypot(f.prev.x-toe.x,f.prev.y-toe.y)/Math.max(.0001,dt)
+    const planted=elevation<(foe?5.2:4.7)&&elevation>-28&&(down>=-45||snap)
+    const gap=f.last?Math.hypot(f.last.x-toe.x,f.last.y-toe.y):1e5
+    const skid=u.action?.name?.startsWith('Slip')&&gap>22
+    const replant=gap>(foe?72:78)&&lateral<(foe?133:115)
+    f.cool=Math.max(0,f.cool-dt)
+    f.prev=joint
+    f.a=heel;f.a.z=this.ground.floor(heel.x,heel.y)
+    f.b=toe.clone();f.b.z=floor
+    f.gain=clamp(1-Math.max(0,elevation-3)/40)
+    if((snap||!f.contact||skid||replant)&&planted&&f.cool<=0&&(snap||gap>13)){
      const mid=toe.clone().lerp(heel,.43);mid.z=floor
-     if(this.ground.stamp(heel,toe,foe,foe?6.45:down>175?7.6:slide?4.2:6.25)){
-      if(!foe){this.score.tracks++;if(mid.x>1800)this.score.upper++}
-      if(this.time>.2&&(u.vel.length()>50||u.action))this.fx.puff(mid,u.vel.length()>315||down>175||slide,u.vel,foe)
+     const power=foe?6.45:down>175?7.6:skid?4.2:6.25
+     const layer=this.ground.stamp(heel,toe,foe,power)
+     if(layer){
+      f.last=toe;f.cool=skid?.042:foe?.12:.095
+      if(!snap){
+       if(!foe){this.score.tracks++;if(layer===2)this.score.upper++}
+       if(lateral>62||down>175||skid||u.vel.length()>75)this.fx.puff(mid,u.vel.length()>315||down>175||skid,u.vel,foe)
+      }
      }
-     f.last=toe;f.time=this.time;f.contact=true
+    }
+    if(elevation>7.5)f.contact=false
+    else if(planted)f.contact=true
+    if(__TEST__&&window.review?.contactLog){
+     window.review.contactLog({time:this.time,foot:pin,ground:floor,height:elevation,x:toe.x,y:toe.y,lateral,down,planted,depth:f.last===toe?1:0})
     }
    }
   }

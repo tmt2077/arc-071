@@ -2,7 +2,7 @@ import {clusterBounds} from './blocks.js'
 import {MeshoptDecoder as codec} from 'meshoptimizer/decoder'
 let key
 onmessage=async event=>{
- let {ticket,source,asset,inline,meta}=event.data
+ let {ticket,source,asset,inline,meta,reads}=event.data
  if(event.data.key){key=event.data.key;return}
  try{
   let bytes
@@ -21,7 +21,10 @@ onmessage=async event=>{
   let packed=new Uint16Array(8*count),ix=count<=65535?new Uint16Array(indices):new Uint32Array(indices)
   codec.decodeVertexBuffer(new Uint8Array(packed.buffer),count,16,new Uint8Array(data,16,a))
   codec.decodeIndexBuffer(new Uint8Array(ix.buffer),indices,ix.BYTES_PER_ELEMENT,new Uint8Array(data,16+a,b))
-  const pos=new Float32Array(count*3),norm=new Int8Array(count*4),uv=new Float32Array(count*2),ref=new Float32Array(count)
+  const [exposure,...extra]=reads,clones=extra.map(()=>new Uint32Array(count))
+  if(extra.some(a=>a.length!==exposure.length))throw Error('probe stride')
+  const pos=new Float32Array(count*3),norm=new Int8Array(count*4),uv=new Float32Array(count*2),ref=exposure?new Uint8Array(count*4):new Float32Array(count)
+  const tones=exposure?new Uint32Array(ref.buffer):null
   const [low,size,base,extent]=meta
   for(let i=0;i<count;i++){
    let k=8*i
@@ -33,10 +36,16 @@ onmessage=async event=>{
    let r=127/(Math.hypot(x,y,z)||1)
    norm[i*4]=Math.round(x*r);norm[i*4+1]=Math.round(y*r);norm[i*4+2]=Math.round(z*r)
    uv[i*2]=base[0]+extent[0]*packed[k+4]/65535;uv[i*2+1]=base[1]+extent[1]*packed[k+5]/65535
-   ref[i]=packed[k+6]+65536*packed[k+7]
+   const id=packed[k+6]+65536*packed[k+7]
+   if(tones){
+    if(id>=exposure.length)throw Error('probe range')
+    tones[i]=exposure[id]
+    for(let k=0;k<extra.length;k++)clones[k][i]=extra[k][id]
+   }else ref[i]=id
   }
   const boxes=clusterBounds(pos,ix)
-  postMessage({ticket,pos,norm,uv,ref,ix,boxes},[pos,norm,uv,ref,ix,boxes].map(a=>a.buffer))
+  const msg={ticket,pos,norm,uv,ref,ix,boxes,clones:clones.map(a=>new Uint8Array(a.buffer))},send=[pos,norm,uv,ref,ix,boxes,...clones]
+  postMessage(msg,send.map(a=>a.buffer))
  }catch(e){postMessage({ticket,error:e.message})}
 }
 

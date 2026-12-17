@@ -27,7 +27,7 @@ export function stage(canvas){
  const portrait=new T.PointLight(0xfff8f2,0,730,2)
  scene.add(sky,sun,sun.target,fill,fill.target,portrait)
  const sunvec=offset.clone().normalize()
- // A sky dome follows the camera. Noise is evaluated only on sky pixels.
+ // The sky receives completed ranges from a separate radiance integration.
  const dome=new T.Mesh(new T.SphereGeometry(448000,48,24),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,uniforms:{dir:{value:sunvec},t:{value:0}},
   vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -52,7 +52,7 @@ export function stage(canvas){
   fill.target.position.copy(to);fill.position.copy(to).add(v(-3700,5100,-1250))
   portrait.position.copy(view(h.p.clone().addScaledVector(forward(h.yaw+.47),191).add(v(0,0,393))))
   portrait.intensity=4300+22000*close
-  dome.position.copy(camera.position);dome.material.uniforms.t.value=t
+  dome.position.copy(camera.position);dome.userData.cloudTime?.(t)
  }
  return {renderer,scene,camera,world,light,sun,tune,dome,get quality(){return quality}}
 }
@@ -114,7 +114,17 @@ export async function architecture(s,status){
   if(steps||i===52||i===67||i===68)mat.defines={...mat.defines,STONE_DECK:1}
   if(steps)mat.defines={...mat.defines,STONE_RISER:1}
   if(i===111||i===112||i===113||i===114)mat.defines={...mat.defines,CARVED_BASE:1}
+  if(i===204||i===205||i===201||i===203)mat.defines={...mat.defines,SNOW_STATUE:1}
   if(i===12)mat.defines={...mat.defines,DEEP_LEDGE:1}
+  if(i===64||i===65)mat.defines={...mat.defines,FRONT_STONE:1}
+  if(i===201)mat.defines={...mat.defines,PIERCED_RELIEF:1}
+  if(i===202||i===206)mat.defines={...mat.defines,CARVED_SHAFT:1}
+  if(i===205)mat.defines={...mat.defines,SCULPTED_TRIM:1}
+  if(i===204)mat.defines={...mat.defines,STATUE_FIGURE:1}
+  if(i===97||i===99||i===75)mat.color.setRGB(1.56,1.537,1.48)
+  if(i===98)mat.color.setRGB(1.24,1.19,1.12)
+  if(i===158)mat.color.multiplyScalar(1.36)
+  if(i===39)mat.color.setScalar(.81)
   if(relief)mat.defines={...mat.defines,HIGH_SLOPE:1}
   const flurry=snow&&!white&&mask<0
   if(flurry)mat.defines={...mat.defines,WINTER:1}
@@ -145,9 +155,28 @@ export async function architecture(s,status){
       frost=smoothstep(.19,.81,.19*slope+.81*dot(normal,vertical));
       winter=mix(vec3(.286,.314,.361),vec3(.88,.885,.907),smoothstep(.025,.30,age));
      #endif
-     #ifdef DEEP_LEDGE
-      frost=smoothstep(.30,.62,slope*.94+dot(normal,vertical)*.06);
-      winter=vec3(.703,.738,.791);
+     #ifdef SNOW_STATUE
+      float upward=.8*slope+.2*dot(normal,vertical);
+      frost=smoothstep(.43,.63,upward);
+      winter=vec3(.86,.89,.935);
+      #ifdef SCULPTED_TRIM
+       // Vertical relief keeps a thin dusting in upward-facing scale pits.
+       frost=smoothstep(.693,.989,.56*slope+.44*dot(normal,vertical));
+       winter=vec3(.123,.139,.159);
+       diffuseColor.rgb*=1.42;
+      #endif
+      #ifdef PIERCED_RELIEF
+       frost=smoothstep(.785,.974,.52*slope+.48*dot(normal,vertical));
+       winter=vec3(.25,.27,.295);
+      #endif
+      #ifdef STATUE_FIGURE
+       frost=smoothstep(.245,.548,.56*slope+.44*dot(normal,vertical));
+       diffuseColor.rgb*=1.24;
+      #endif
+      diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.98);
+     #elif defined(DEEP_LEDGE)
+      frost=smoothstep(.205,.49,slope*.95+dot(normal,vertical)*.05);
+      winter=vec3(.778,.8,.844);
       diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.98);
      #else
       diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.72);
@@ -233,13 +262,12 @@ export function terrain(s){
  }
  const touched=new Set()
  function stamp(heel,toe,foe,power){
-  const f=fields[toe.x>1500?1:0]
+  const upper=fields[1].height(toe.x,toe.y)
+  const f=fields[upper>484&&upper>=floor(toe.x,toe.y)-.35?1:0]
   if(!f.pressure||f.x0<0&&Math.max(heel.x,toe.x)>685)return false
   for(let p of [heel,toe])if(p.x<f.x0||p.y<f.y0||p.x>=f.x0+f.step*f.nx||p.y>=f.y0+f.step*f.ny)return false
-  const high=f.height(toe.x,toe.y)
-  if(high<floor(toe.x,toe.y)-1)return false
   const depth=stampField(f,heel,toe,foe,power*(f.x0>0?.8:1))
-  touched.add(f);return depth>.1
+  touched.add(f);return depth>.1?(f===fields[1]?2:1):0
  }
  function reset(){
   for(let f of touched){

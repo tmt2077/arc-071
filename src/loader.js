@@ -40,7 +40,16 @@ export async function load(token,status){
  if(!/^[\w-]{43}$/.test(token))throw Error('请打开完整的审阅链接')
  let key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0)),'AES-GCM',false,['decrypt'])
  let arr=Object.values(groups).flat(),total=arr.reduce((a,b)=>a+b[1],0),loaded={},parts={}
- const progress=()=>status(.78*Object.values(loaded).reduce((a,b)=>a+b,0)/total,'载入场景')
+ let lastPaint=-100,groupsReady=0
+ const progress=(force=false)=>{
+  const time=performance.now()
+  if(!force&&time-lastPaint<78)return
+  lastPaint=time
+  const got=Object.values(loaded).reduce((a,b)=>a+b,0)
+  const portion=got/total
+  const label=portion>=1?'正在还原光影':'载入场景 · '+Math.floor(got/1048576)+' / '+Math.ceil(total/1048576)+' MiB'
+  status(.78*portion+.07*groupsReady/Object.keys(groups).length,label)
+ }
  async function fetchOne([id,n,revision]){
   let raw
   if(window.__archive){
@@ -62,14 +71,32 @@ export async function load(token,status){
   }catch{throw Error('无法解锁，请核对审阅链接。')}
   loaded[id]=n;progress()
  }
- await fetchOne(arr[0]);await queue(arr.slice(1),4,fetchOne)
- let j=0
- for(let [k,list] of Object.entries(groups)){
-  const z=new Blob(list.map(([id])=>parts[id])).stream().pipeThrough(new DecompressionStream('gzip'))
-  all.set(k,new Bank(await new Response(z).arrayBuffer()))
-  for(let [id] of list)delete parts[id]
-  status(.78+.07*++j/Object.keys(groups).length,'正在还原光影')
+ // Verify the link on the smallest record, then overlap inflation and I/O.
+ const gate=arr.reduce((a,b)=>b[1]<a[1]?b:a)
+ await fetchOne(gate)
+ const jobs=[],remaining={},owners={}
+ for(const [k,list] of Object.entries(groups)){
+  remaining[k]=list.length
+  for(const [id] of list)owners[id]=k
  }
+ const unpack=async k=>{
+  const list=groups[k]
+  const z=new Blob(list.map(([id])=>parts[id])).stream().pipeThrough(new DecompressionStream('gzip'))
+  for(let [id] of list)delete parts[id]
+  all.set(k,new Bank(await new Response(z).arrayBuffer()))
+  groupsReady++;progress(true)
+ }
+ let bad=null
+ function submit(id){
+  const group=owners[id]
+  if(--remaining[group]===0)jobs.push(unpack(group).catch(e=>{bad=e}))
+ }
+ submit(gate[0])
+ const todo=arr.filter(x=>x!==gate)
+ await queue(todo,5,async entry=>{if(bad)throw bad;await fetchOne(entry);submit(entry[0])})
+ await Promise.all(jobs)
+ if(bad)throw bad
+ if(groupsReady!==Object.keys(groups).length)throw Error('场景数据未齐，请重新载入。')
  return key
 }
 export function geometry(b,o,skin=false){

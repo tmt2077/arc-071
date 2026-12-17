@@ -101,7 +101,7 @@ export function optics(s){
      float interior=smoothstep(7630.,8440.,pos.x);
      float weight=entry*(.000046+.000192*interior)*stride;
      float hit=1.-exp(-weight);
-     vec3 glow=mix(vec3(.067,.046,.033),vec3(.091,.061,.039),interior)+vis.x*vec3(.19,.128,.081)+vis.y*vec3(.034,.041,.05);
+     vec3 glow=mix(vec3(.045,.030,.019),vec3(.053,.033,.018),interior)+vis.x*vec3(.124,.078,.043)+vis.y*vec3(.018,.016,.014);
      inscattered+=trans*glow*hit;
      trans*=1.-hit;
     }
@@ -113,6 +113,37 @@ export function optics(s){
    float distanceAt(vec2 coord){
     float depth=textureLod(zAtlas,coord,0.).r;
     return planes.x*planes.y/max(planes.x,planes.y*(1.-depth)+planes.x*depth);
+   }
+   // Recover the tangent plane from same-side depth neighbours. Each tap
+   // subtends a physical disk around the surface, bounded in screen space.
+   // Keep the sample pattern stationary to avoid shimmer in motion.
+   float nearOcclusion(float z,float material){
+    if(z>10800.||material<.94||z<73.)return 1.;
+    vec2 axis=(at*2.-1.)*vec2(invSize.y/invSize.x,1.)/lensY;
+    vec3 P=vec3(axis,-1.);
+    float scale=2.*invSize.y/lensY,cm=scale*z;
+    vec2 u=vec2(invSize.x,0.),v=vec2(0.,invSize.y);
+    vec2 za=vec2(distanceAt(at+u),distanceAt(at+v))-z;
+    vec2 zb=z-vec2(distanceAt(at-u),distanceAt(at-v));
+    vec2 dz=mix(za,zb,lessThan(abs(zb),abs(za)));
+    vec3 normal0=cross(vec3(cm,0.,0.)+P*dz.x,vec3(0.,cm,0.)+P*dz.y);
+    vec3 N=normal0*inversesqrt(max(dot(normal0,normal0),1e-10));
+    float R=clamp(12.+z*.016,17.,62.);
+    float pixels=min(R/cm,46.);
+    float occ=0.;
+    vec2 delta=vec2(.551,.835);
+    for(int i=0;i<12;i++){
+     float t=(float(i)+1.)*.0833333;
+     vec2 offset=round(delta*max(1.62,pixels*t*t));
+     float sampleZ=distanceAt(at+invSize*offset);
+     vec3 hit=vec3(offset*(scale*sampleZ),0.)+(sampleZ-z)*P;
+     float len=dot(hit,hit);
+     float weight=1.-smoothstep(.014,1.,len/(R*R));
+     float horizon=(dot(hit,N)-.026*cm)*inversesqrt(max(.0001,len));
+     occ+=weight*max(0.,horizon-.078);
+     delta=mat2(-.73737,-.67549,.67549,-.73737)*delta;
+    }
+    return 1.-min(.49,occ*.151)*(1.-smoothstep(5900.,10800.,z));
    }
    bool invalidColor(vec3 c){return any(equal(floatBitsToUint(c)&uvec3(0x7f800000u),uvec3(0x7f800000u)))||any(greaterThan(abs(c),vec3(3200.)));}
    vec3 screenSample(vec2 coord){
@@ -153,28 +184,38 @@ export function optics(s){
      dir=(i==3||i==7)?mat2(.73737,-.67549,.67549,.73737)*dir:vec2(dir.y,-dir.x);
     }
     vec3 result=sum/norm;
-    return mix(source,result,vec3(.84,.75,.64)*strength);
+    return mix(source,result,vec3(.95,.857,.748)*strength);
    }
    vec3 fibreEdge(vec3 source,float depth,float a){
     if(depth>812.||a<.32||a>.94)return source;
-    vec2 d=invSize*.69;
-    vec3 sum=source*1.46;
-    float weight=1.46;
-    for(int i=0;i<4;i++){
-     vec2 off=vec2(i<2?1.:-1.,(i==0||i==2)?1.:-1.);
-     vec4 tap=textureLod(radiance,at+d*off,0.);
-     float scale=.66*(1.-.9*smoothstep(.128,.309,abs(tap.a-a)));
-     scale/=1.+9.*abs(dot(tap.rgb-source,vec3(.22,.68,.1)));
+    float angle=clamp((a-.58)*11.21997376,-1.5708,1.5708);
+    vec2 along=vec2(sin(angle),cos(angle));
+    vec2 across=vec2(along.y,-along.x);
+    vec3 sum=source*1.32;
+    float weight=1.32;
+    // Resolve fine glints preferentially along the fibre. Reject skin,
+    // scenery and large discontinuities in depth before accumulating.
+    for(int i=0;i<8;i++){
+     float side=(i%2==0)?1.:-1.;
+     vec2 offset=i<2?along*1.08:i<4?along*2.24:
+      i<6?.70*across+.39*along:.70*across-.39*along;
+     vec2 uv=at+side*offset*invSize;
+     vec4 tap=textureLod(radiance,uv,0.);
+     float discontinuity=abs(distanceAt(uv)-depth);
+     float keep=step(.315,tap.a)*step(tap.a,.94)*(1.-smoothstep(2.6,10.7,discontinuity));
+     float coherence=max(.41,abs(cos((a-tap.a)*11.21997376)));
+     float scale=keep*coherence*(i<2?1.:i<4?.53:.55);
+     scale/=1.+1.67*abs(dot(tap.rgb-source,vec3(.22,.68,.1)));
      sum+=tap.rgb*scale;weight+=scale;
     }
-    return mix(source,sum/weight,.76);
+    return mix(source,sum/weight,.92);
    }
    vec3 focusColor(vec3 source,float depth){
     if(portrait<.01)return source;
     float c=clamp(abs(subject-depth)/max(depth,1.),0.,1.);
     float blur=portrait*smoothstep(.12,.94,c);
     if(blur<.045)return source;
-    vec2 radius=mix(1.13,2.29,clamp((425.-subject)/142.,0.,1.))*invSize*blur;
+    vec2 radius=mix(.79,1.42,clamp((425.-subject)/142.,0.,1.))*invSize*blur;
     vec2 d=vec2(.25,.177);
     vec3 sum=source;
     float total=1.;
@@ -195,8 +236,10 @@ export function optics(s){
     if(passId==2){
      c=focusColor(c,distanceZ);
     }else{
+    float materialAlpha=textureLod(radiance,at,0.).a;
+    float structure=nearOcclusion(distanceZ,materialAlpha);
+    c*=structure;
     if(distanceZ<812.){
-     float materialAlpha=textureLod(radiance,at,0.).a;
      c=skinScatter(c,distanceZ,materialAlpha);
      c=fibreEdge(c,distanceZ,materialAlpha);
     }
@@ -229,7 +272,7 @@ export function optics(s){
     vec3 readings=textureLod(exposureStats,vec2(.5),4.).rgb;
     float ev=clamp(-.922*(readings.r+3.31)-.365*(readings.g-.14),-1.49,1.52);
     float ascend=smoothstep(2470.,5820.,station.x);
-    if(ev>0.)ev=min(mix(.16,1.46,ascend),ev*mix(.69,.96,ascend));
+    if(ev>0.)ev=min(mix(.16,1.235,ascend),ev*mix(.69,.96,ascend));
     float exposure=mix(1.265,.89,sky);
     float portraitEV=clamp(-.16-.855*(readings.r+3.16),-.36,.253);
     c*=grade*exposure;
@@ -248,6 +291,7 @@ export function optics(s){
     }
     float envBoost=portrait*(.435*smoothstep(650.,2700.,distanceZ)+.04*smoothstep(4200.,12800.,distanceZ)+.102*sky);
     c*=exp2(mix(ev,portraitEV,portrait)+envBoost);
+    c*=mix(vec3(.90,.94,1.),vec3(1.),structure);
     c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,mix(.91,.975,sky));
     c*=1.-.135*dot(at-.5,at-.5);
     }
@@ -290,5 +334,5 @@ export function optics(s){
   }
   r.setRenderTarget(null);r.render(scene,camera)
  }
- return {draw,inspect}
+ return {draw,inspect,get samples(){return target.samples}}
 }

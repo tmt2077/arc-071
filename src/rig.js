@@ -114,7 +114,6 @@ export class Rig {
    }
   }
   if(this.gear)for(let i=0;i<2;i++)this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
-  for(let m of this.mat)m.emissive.setRGB(.28*u.flash,.083*u.flash,.021*u.flash)
   this.body.updateMatrixWorld(true)
  }
  update(u,time,dt,reset=false){
@@ -139,7 +138,7 @@ export async function actors(world){
  const mask=await bank.tex(bank.data.lashes,true)
  const detail=(color,roughness,extra={})=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide,...extra})
  const invisible=detail(0,.5);invisible.visible=false
- mats.push(detail(0x21130e,.54,{transparent:true,opacity:.79,depthWrite:false}),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x271611,.92,{transparent:true,opacity:.33,depthWrite:false}),detail(0x331e13,.54,{map:mask,alphaTest:.036,transparent:true,depthWrite:false}),invisible)
+ mats.push(detail(0x21130e,.54,{transparent:true,opacity:.71,depthWrite:false}),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x271611,.92,{transparent:true,opacity:.33,depthWrite:false}),detail(0x331e13,.54,{map:mask,alphaTest:.018,opacity:.76,transparent:true,depthWrite:false}),invisible)
  const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
  world.add(a.body,e.body);world.updateMatrixWorld(true)
  await Promise.all([wardrobe(a),wardrobe(e),a.hair.userData.ready])
