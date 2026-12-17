@@ -26,11 +26,12 @@ export class BattleSound {
  }
  connect(ctx,root){
   this.ctx=ctx
+  this.output=root
   const bus=this.bus=ctx.createDynamicsCompressor()
   bus.threshold.value=-9;bus.knee.value=6;bus.ratio.value=5
   bus.attack.value=.003;bus.release.value=.16;bus.connect(root)
  }
- play(id,level=.57,owner=null){
+ play(id,level=.57,owner=null,output=this.bus){
   if(!this.ctx||!this.routes?.[id])return
   const now=this.ctx.currentTime
   this.stats.events++
@@ -42,7 +43,7 @@ export class BattleSound {
    const v=this.ctx.createBufferSource(),gain=this.ctx.createGain()
    v.buffer=this.clips[choices[i]]
    gain.gain.value=level
-   v.connect(gain);gain.connect(this.bus)
+   v.connect(gain);gain.connect(output)
    v.onended=()=>{this.voices.delete(v);gain.disconnect()}
    v.owner=owner;v.level=gain.gain
    this.voices.add(v);v.start(now+ms/1000)
@@ -66,7 +67,11 @@ export class BattleSound {
   const now=this.ctx.currentTime
   if(now<(this.last.get('step')??0))return
   const fast=speed>=this.threshold
-  this.play(fast?'snow1':'snow0',fast?.18:.28)
+  // Median projection of 15 reference transients onto the decoded takes
+  // (700–8000 Hz). Preserve the bank's +1 / -5 dB layer difference.
+  // Route directly to master so combat compressor makeup cannot boost steps.
+  const level=.0231
+  this.play(fast?'snow1':'snow0',level*(fast?10**(-6/20):1),null,this.output)
   this.last.set('step',now+.115);this.stats.steps++
  }
  hit(foe,kind,damage,alive){
