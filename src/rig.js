@@ -168,7 +168,7 @@ export async function actors(world){
  const invisible=detail(0,.5);invisible.visible=false
  mats.push(detail(0x21130e,.54,{transparent:true,opacity:.71,depthWrite:false}),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x271611,.92,{transparent:true,opacity:.33,depthWrite:false}),detail(0x331e13,.54,{map:mask,alphaTest:.018,opacity:.76,transparent:true,depthWrite:false}),invisible)
  const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
- a.storage=library.summary()
+ a.storage=library.summary();a.promote=library.promote
  world.add(a.body,e.body);world.updateMatrixWorld(true)
  await Promise.all([wardrobe(a),wardrobe(e),a.hair.userData.ready])
  const blade=geometry(b,b.data.e)

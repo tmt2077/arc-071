@@ -22,6 +22,9 @@ output{font:12px Arial;letter-spacing:.1em}
 .track{height:1px;background:#c3d1e533;margin-top:1.2em}.track b{width:0;height:2px;background:#f8d596;box-shadow:0 0 9px #f5c484bb;transition:width .25s}
 #access{font-size:.86em;line-height:2em}#access>div{margin-top:.75em;border-bottom:1px solid #e5cb8d88}
 input{background:#121c2373;border:0;outline:0;padding:.7em;user-select:text;width:min(60vw,19em)}#access button{color:var(--gold)}
+#detailStatus,#detailPlay{pointer-events:none;position:absolute;letter-spacing:.15em;white-space:nowrap;font-variant-numeric:tabular-nums}
+#detailStatus{bottom:-2.9em;color:#d9dfdfcc;font-size:.69em}
+#detailPlay{top:4.4%;left:3.4%;color:#f3eee0;font-size:.76em}
 #choose,.actions{gap:1em}.primary{background:linear-gradient(95deg,#d6b983,#f8e9c8 44%,#ddc497);color:#231d16;min-width:8.4em;padding:.74em 1.48em;letter-spacing:.2em;font-weight:600;clip-path:polygon(0 4%,95% 0,100% 12%,99% 97%,4% 100%,0 91%)}
 .primary:hover,.primary:focus-visible{background:#ffefd2;color:#44321b}.primary span{font:15px Arial;margin-left:1.4em}
 #error{max-width:60vw;color:#ffbe9c}

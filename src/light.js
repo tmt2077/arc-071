@@ -123,18 +123,18 @@ vec4 fRadiance=radianceField;
               *(1.-smoothstep(5.,25.,abs(level-stonePoint.z)))*smoothstep(.12,.62,stoneUp);
  fRadiance.rgb=mix(fRadiance.rgb,trace.rgb,useDeck);
  fRadiance.a*=1.-useDeck;
- #ifdef STONE_RISER
+ if((frostBits & 2048)!=0){ // STONE_RISER
    float edge=mix(.32,1.23,smoothstep(.08,.81,stoneUp));
    reflectedLight.indirectDiffuse*=edge;
    reflectedLight.indirectSpecular*=edge;
    reflectedLight.directDiffuse*=edge;
- #else
+ }else{
    vec3 plate=mix(vec3(1.),vec3(1.395,1.293,1.154),useDeck);
    float daylight=useDeck*(trace.b-1.);
    reflectedLight.indirectDiffuse*=plate*(1.+.33*daylight);
    reflectedLight.directDiffuse*=plate*(1.08+.77*daylight);
    reflectedLight.directSpecular*=mix(1.,1.29,useDeck);
- #endif
+ }
 #endif
 float fSky=fRadiance.g;
 float fAo=fRadiance.r;
@@ -158,7 +158,7 @@ reflectedLight.directSpecular*=fVis*fSolar*fFloor;
  reflectedLight.indirectDiffuse*=vec3(1.085,1.08,1.076)+indirectSnow*vec3(.30,.33,.38);
  reflectedLight.directDiffuse*=1.016;
  #endif
-#ifdef FRONT_STONE
+if((frostBits & 256)!=0){ // FRONT_STONE
  // The lateral stone facings see the snow-covered court through a large
  // solid angle. Keep crevice occlusion while adding diffuse ground bounce.
  float exposure=1.-smoothstep(.4,.96,dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.)));
@@ -166,22 +166,22 @@ reflectedLight.directSpecular*=fVis*fSolar*fFloor;
  reflectedLight.indirectDiffuse+=bounce*(.43+.57*exposure);
  reflectedLight.indirectDiffuse*=1.56;
  reflectedLight.directDiffuse*=1.51;
-#endif
-#ifdef SCULPTED_TRIM
+}
+if((frostBits & 8)!=0){ // SCULPTED_TRIM
  // Diffuse light from the snow also reaches the underside of the carvings.
  float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
  reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.53,.516,.49)*(.48+.52*fAo);
  reflectedLight.indirectSpecular+=vec3(.015,.017,.022)*(.4+.6*fSky)*(.29+rim*rim);
-#endif
-#ifdef CARVED_SHAFT
+}
+if((frostBits & 512)!=0){ // CARVED_SHAFT
  reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.189,.17,.159)*(.61+.39*fAo);
-#endif
-#ifdef CARVED_BASE
+}
+if((frostBits & 1024)!=0){ // CARVED_BASE
  // Bounce off the snow banks immediately below the carved platform.
  float fromGround=1.-.6*dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
  reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.46,.45,.42)*fromGround*(.41+.59*fAo);
  reflectedLight.indirectSpecular*=1.22;
-#endif
+}
 `
 const actorResponse=`
 float fVis=visibilityNow();
@@ -391,6 +391,8 @@ export function lighting(s){
  function surface(mat,kind='base',offset=0,extent=null,slot=null){
   const placed=kind==='placed'||kind==='ridge',inst=kind==='placed'||kind==='base'||kind==='fine',fine=kind==='fine'||kind==='snow'||kind==='base'
   return connect(mat,kind+(slot==null?'':'-carved'),shader=>{
+   shader.uniforms.frostBits??={value:0}
+   shader.fragmentShader='uniform int frostBits;\n'+shader.fragmentShader
    Object.assign(shader.uniforms,common,{visibilityField:{value:atlas},fieldBase:{value:offset}})
    if(placed){
     shader.vertexShader=projection+'attribute vec4 localLight;\n'+shader.vertexShader.replace('#include <project_vertex>',
@@ -452,6 +454,6 @@ export function lighting(s){
   if(s.lens)s.lens.draw(c);else s.renderer.render(s.scene,s.camera)
   s.scene.matrixWorldAutoUpdate=true
  }
- return {data,actor,draw,surface,relief,depth,ortho,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
+ return {data,actor,draw,surface,relief,depth,ortho,promote:plates.promote,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
 }
 

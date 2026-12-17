@@ -12,47 +12,71 @@ export function rawSupport(renderer){
 }
 
 export function surfaces(bank,collections){
- const active=collections.has('q0'),pool=new Map()
- let bytes=0
+ const initial=collections.get('aq'),active=!!initial,pool=new Map()
+ const stats={count:0,bytes:0,active}
+ const applied=new Set()
+ function chain(bytes,codec,side,stop=0){
+  const levels=[]
+  let begin=0
+  for(let d=side;d>stop;d>>=1){
+   const n=Math.max(1,d>>2)**2*(codec===1?8:16)
+   levels.push({data:bytes.subarray(begin,begin+n),width:d,height:d})
+   begin+=n
+  }
+  if(begin!==bytes.byteLength)throw Error('贴图细节层缺失。')
+  return levels
+ }
  function direct(id,channel){
   const key=id+'/'+channel
   if(pool.has(key))return pool.get(key)
-  const b=collections.get(id)
-  if(!b)throw Error('材质数据不完整，请重新载入。')
-  const [side,codec,ref]=b.data.t[channel]
+  const [side,codec,ref]=initial.data.slots[id][channel]
   if(side==='ref')return direct(codec,ref)
   const format=codec===5?T.RED_GREEN_RGTC2_Format:codec===3?T.RGBA_S3TC_DXT5_Format:T.RGB_S3TC_DXT1_Format
   if((codec===5)!==(channel===1))throw Error('贴图通道不匹配。')
-  const source=b.get(ref),levels=[]
-  let begin=0
-  for(let d=side;d>=1;d>>=1){
-   const n=Math.max(1,d>>2)**2*(codec===1?8:16)
-   levels.push({data:source.subarray(begin,begin+n),width:d,height:d})
-   begin+=n
-  }
-  if(begin!==source.byteLength)throw Error('贴图细节层缺失。')
+  const source=initial.get(ref),levels=chain(source,codec,side)
   const t=new T.CompressedTexture(levels,side,side,format,T.UnsignedByteType)
   t.colorSpace=channel===0?T.SRGBColorSpace:T.NoColorSpace
   t.wrapS=t.wrapT=T.RepeatWrapping
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter
   t.generateMipmaps=false;t.flipY=false;t.anisotropy=8;t.needsUpdate=true
-  // A bank may serve more than one section. Retire it only after every
-  // associated texture has been uploaded into this renderer. Context loss
-  // restarts the encrypted load, so no CPU mip copy is needed for recovery.
-  b.waiting=(b.waiting||0)+1
-  t.onUpdate=()=>{
-   t.onUpdate=null
-   if(--b.waiting===0){b.buf.transfer?.(0);b.buf=null}
-  }
-  bytes+=source.byteLength
-  pool.set(key,t)
+  stats.bytes+=source.byteLength
+  pool.set(key,t);stats.count=pool.size
   return t
+ }
+ async function promote(id,b,renderer){
+  // These are the omitted upper mip levels. Keep the original object shared by
+  // skin, gear and effect uniforms, replacing its entire GPU allocation at once.
+  for(const [i,[size,codec,ref,sum]] of b.data.t.entries()){
+   const key=id+'/'+i
+   if(size==='ref'||applied.has(key))continue
+   const t=pool.get(key),low=initial.data.slots[id][i]
+   if(!t||t.image.width!==low[0]||codec!==low[1]||size!==low[3])throw Error('贴图层与模型不匹配。')
+   const source=b.get(ref),levels=chain(source,codec,size,low[0]).concat(t.mipmaps)
+   if(__TEST__&&window.checkMips){
+    const all=await new Blob(levels.map(l=>l.data)).arrayBuffer()
+    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',all)).subarray(0,8)
+    if(Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')!==sum)throw Error('贴图层校验失败。')
+    stats.verified=(stats.verified||0)+1
+   }
+   await new Promise(requestAnimationFrame)
+   if(source.byteLength){
+    t.dispose();t.image={width:size,height:size};t.mipmaps=levels
+    t.needsUpdate=true;renderer.initTexture(t)
+    stats.bytes+=source.byteLength
+   }
+   applied.add(key)
+  }
+  // WebGL has copied the mip ranges. A lost graphics context reloads from
+  // authenticated storage. The shared resident tail is retained until last.
+  b.buf.transfer?.(0)
+  if(applied.size===pool.size)initial.buf.transfer?.(0)
  }
  return {
   async layer(id,refs){
    if(active&&id!==null)return refs.map((_,k)=>direct('q'+id,k))
    return Promise.all(refs.map((ref,k)=>bank.tex(ref,k===0)))
   },
-  summary(){return {count:pool.size,bytes,active}}
+  promote,
+  summary(){return stats}
  }
 }

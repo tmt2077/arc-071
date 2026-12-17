@@ -55,14 +55,17 @@ void highSurface(inout vec3 n){
 }
 `
 export function etching(bank){
- const {tex,height,slots}=bank.data,atlas=new T.DataTexture(bank.get(tex),4096,height,T.RGBAFormat)
+ const {tex,height,slots}=bank.data
+ const initial=bank.data.first||[4096,height]
+ const atlas=new T.DataTexture(bank.get(tex),...initial,T.RGBAFormat)
+ const uniform={value:atlas}
  atlas.minFilter=atlas.magFilter=T.LinearFilter
  atlas.generateMipmaps=false;atlas.needsUpdate=true
  const size=new T.Vector2(1/4096,1/height)
  function attach(shader,id,middle){
   const [lo,range,offset,fine]=slots[id]
   Object.assign(shader.uniforms,{
-   etched:{value:atlas},plateTexel:{value:size},
+   etched:uniform,plateTexel:{value:size},
    plateOrigin:{value:new T.Vector4(...offset,fine?(middle?.63:.875):(middle?.46:.76))},
    plateLow:{value:new T.Vector3(...lo)},
    plateScale:{value:new T.Vector3(...range.map(e=>1/Math.max(.001,e)))}
@@ -72,5 +75,28 @@ export function etching(bank){
    .replace('#include <normal_fragment_maps>','highSurface(normal);\n#include <normal_fragment_maps>')
    .replace('#include <aomap_fragment>','#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=surfaceOpenness;reflectedLight.directDiffuse*=mix(1.,surfaceOpenness,.38);')
  }
- return {slots,attach}
+ async function promote(full,renderer){
+  // Keep the small atlas bound until every strip has been uploaded.
+  const {w,h,tex}=full.data,pixels=full.get(tex)
+  if(w!==4096||h!==height||w*h*4!==pixels.length)throw Error('远景光照尺寸不符。')
+  const t=new T.DataTexture(null,w,h,T.RGBAFormat)
+  t.minFilter=t.magFilter=T.LinearFilter
+  t.generateMipmaps=false;t.source.dataReady=false;t.needsUpdate=true
+  renderer.initTexture(t)
+  const gl=renderer.getContext(),handle=renderer.properties.get(t).__webglTexture
+  for(let y=0;y<h;y+=192){
+   await new Promise(requestAnimationFrame)
+   const lines=Math.min(192,h-y)
+   renderer.state.bindTexture(gl.TEXTURE_2D,handle,gl.TEXTURE0)
+   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)
+   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false)
+   gl.pixelStorei(gl.UNPACK_ALIGNMENT,1)
+   gl.texSubImage2D(gl.TEXTURE_2D,0,0,y,w,lines,gl.RGBA,gl.UNSIGNED_BYTE,pixels,y*w*4)
+   renderer.state.unbindTexture()
+  }
+  uniform.value=t
+  atlas.dispose()
+  full.buf.transfer?.(0)
+ }
+ return {slots,attach,promote}
 }

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {$,all,load,clamp,v,view,forward,mix,damp,smooth,angle,rad} from './loader.js'
+import {startPrograms} from './preheat.js'
 import {summits} from './summits.js'
 import {ambience} from './weather.js'
 import {rawSupport} from './palette.js'
@@ -274,7 +275,7 @@ function hud(dt){
 }
 async function frame(now){
  const elapsed=(now-last)/1000;last=now
- if(paused){requestAnimationFrame(frame);return}
+ if(paused){if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
  const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
  const dt=auditStep||clamp(elapsed,.0001,.1)
@@ -357,6 +358,20 @@ function fail(error){
  $('error').textContent=error.message||String(error)
  console.error(error)
 }
+function details(d){
+ const percent=Math.floor(100*(.93*d.received/d.late+.07*d.applied/d.count))
+ const failed=d.failed.length>0
+ const text=failed?'部分高清资源未载入，重新打开可续载':d.ready?'高清细节已就绪':'高清细节　'+Math.min(99,percent)+'%'
+ caption($('detailStatus'),text)
+ caption($('detailPlay'),text)
+ $('detailStatus').hidden=false
+ $('detailPlay').hidden=false
+ if(d.ready){
+  document.documentElement.dataset.detail='complete'
+  setTimeout(()=>{$('detailPlay').hidden=true},2100)
+ }else if(failed)document.documentElement.dataset.detail='partial'
+ else document.documentElement.dataset.detail='loading'
+}
 async function boot(token){
  try{
   $('loading').hidden=false;$('access').hidden=true
@@ -368,7 +383,9 @@ async function boot(token){
    if(ready)fail(error)
    throw error
   }
-  const key=await load(token,progress,rawSupport(s.renderer))
+  const linked=startPrograms(s.renderer)
+  const delivery=await load(token,progress,rawSupport(s.renderer))
+  const {key}=delivery;s.delivery=delivery.stats
   loadPlates()
   const uiReady=prepareOverlay()
   s.illumination=lighting(s);s.lens=optics(s)
@@ -389,6 +406,7 @@ async function boot(token){
   a.body.visible=b.body.visible=fx.root.visible=true
   for(let o of s.staticGroups||[])o.castShadow=false
   s.levels=stream(s,key)
+  s.levels.refresh(c,.001,false,true)
   // Render each material family into the same offscreen HDR target used during gameplay.
   const cam=s.camera,pos=cam.position.clone(),rot=cam.quaternion.clone()
   fx.prime(c)
@@ -417,10 +435,10 @@ async function boot(token){
   s.levels.clear()
   s.levels.refresh(c,.016)
   s.illumination.draw(c)
-  // Finish the first view's uploads and shader variants before gameplay begins.
+  // Allow the first few upgrades to land, without gating input on the network.
   const start=performance.now()
   let tail=0,ramp=0
-  while(tail<5&&performance.now()-start<25000){
+  while(tail<3&&performance.now()-start<660){
    await new Promise(requestAnimationFrame)
    const stats=s.levels.stats
    const lastCount=stats.received
@@ -428,10 +446,12 @@ async function boot(token){
    if(stats.pending===0)tail++
    else tail=0
    if(lastCount!==stats.received||!tail||tail===4)s.illumination.draw(c)
-   ramp=Math.max(ramp,Math.min(1,(performance.now()-start)/25000),Math.min(.975,stats.received/83))
+   ramp=Math.max(ramp,Math.min(1,(performance.now()-start)/660),Math.min(.975,stats.received/83))
    progress(.95+.045*ramp,'铺设高精度场景')
   }
   await uiReady
+  linked.finish()
+  if(__TEST__)s.preheat=linked.stats
   s.sheets?.settle()
   qualityLabel();audio.prepare(all.get('k'));all.clear()
   resetAtBoundary();timer=0;frames=0;progress(1,'准备就绪')
@@ -439,6 +459,13 @@ async function boot(token){
   ready=true;last=performance.now()
   $('loading').hidden=true;$('choose').hidden=false
   requestAnimationFrame(frame)
+  details(delivery.stats)
+  delivery.refine(s,a,details).catch(error=>{
+   if(__TEST__)console.warn('detail',error)
+   delivery.stats.failed.push('incomplete')
+   delivery.stats.finish=performance.now()
+   details(delivery.stats)
+  })
  }catch(error){fail(error)}
 }
 const token=window.__pass||location.hash.slice(1)

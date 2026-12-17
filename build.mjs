@@ -1,12 +1,27 @@
 import fs from 'node:fs'
 import {build} from 'esbuild'
 const debug=process.argv.includes('--test')
+const uncork=await build({entryPoints:['src/uncork.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
 const decoder=await build({entryPoints:['src/decode.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline'})
 // Supply the optional indexed, instanced multi-draw that the regular backend lacks.
 // Use individual WebGL 2 draws for the same index ranges without the extension.
 const blockDraw={name:'block-submission',setup(builder){
  builder.onLoad({filter:/three\.module\.js$/},({path})=>{
   let code=fs.readFileSync(path,'utf8')
+  // Allow the renderer to claim an already-linked program. Keep Three's own
+  // uniform setup, link validation, disposal and shader-error callbacks intact.
+  const createLine='const program = gl.createProgram();'
+  const vertexLine='const glVertexShader = WebGLShader( gl, gl.VERTEX_SHADER, vertexGlsl );'
+  const linkLine='gl.linkProgram( program );'
+  const begin=code.indexOf(vertexLine)
+  const end=code.indexOf(linkLine,begin)
+  if(begin<0||end<begin||code.indexOf(createLine)<0||code.split(createLine).length!==2)throw Error('Unsupported program construction')
+  const fresh=code.slice(begin,end+linkLine.length).replace('const glVertexShader =','glVertexShader =').replace('const glFragmentShader =','glFragmentShader =')
+  code=(code.slice(0,begin)+
+   'const hot = renderer.takePrepared?.(vertexGlsl,fragmentGlsl,parameters.index0AttributeName ?? (parameters.hasPositionAttribute ? "position" : ""));\n'+
+   'let glVertexShader, glFragmentShader;\n'+
+   'if(hot){program=hot.program;glVertexShader=hot.vert;glFragmentShader=hot.frag}else{program=gl.createProgram();\n'+
+   fresh+'\n}\n'+code.slice(end+linkLine.length)).replace(createLine,'let program;')
   const anchor=/if \( object\.isBatchedMesh \) \{\s*if \( ! extensions\.get\( 'WEBGL_multi_draw' \) \) \{/
   if(!anchor.test(code))throw Error('Unsupported renderer build')
   code=code.replace(anchor,match=>`const table=object.userData.blockDraw;
@@ -30,7 +45,7 @@ const blockDraw={name:'block-submission',setup(builder){
   return {contents:code,loader:'js'}
  })
 }}
-const result=await build({plugins:[blockDraw],entryPoints:['src/main.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline',define:{__DECODER__:JSON.stringify(decoder.outputFiles[0].text),__TEST__:debug?'true':'false'}})
+const result=await build({plugins:[blockDraw],entryPoints:['src/main.js'],loader:{'.wasm':'binary'},bundle:true,minify:true,target:'es2022',write:false,format:'iife',legalComments:'inline',define:{__UNCORK__:JSON.stringify(uncork.outputFiles[0].text),__DECODER__:JSON.stringify(decoder.outputFiles[0].text),__TEST__:debug?'true':'false'}})
 const html=fs.readFileSync('src/index.html','utf8')
  .replace('/*STYLE*/',()=>fs.readFileSync('src/style.css','utf8'))
  .replace('/*APP*/',()=>result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script'))

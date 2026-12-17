@@ -1,3 +1,4 @@
+import {obtain} from './sealed.js'
 import {expand} from './expand.js'
 import {mapReceivers} from './projection.js'
 import {clusterBounds} from './blocks.js'
@@ -7,15 +8,7 @@ onmessage=async event=>{
  let {ticket,source,asset,inline,meta,reads,pick,support}=event.data
  if(event.data.key){key=event.data.key;return}
  try{
-  let bytes
-  if(inline)bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(inline):Uint8Array.from(atob(inline),c=>c.charCodeAt(0))
-  else{
-   const res=await fetch(source,{signal:AbortSignal.timeout(95000)})
-   if(!res.ok)throw Error('HTTP '+res.status)
-   bytes=new Uint8Array(await res.arrayBuffer())
-  }
-  if(bytes.length!==asset[1])throw Error('length')
-  const gz=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12),additionalData:new TextEncoder().encode(asset[0])},key,bytes.subarray(12))
+  const gz=await obtain(asset,key,source,inline)
   const data=await expand([gz])
   const [count,indices,a,b]=new Uint32Array(data,0,4)
   if(count!==asset[3]||indices!==asset[4]*3||data.byteLength!==16+a+b)throw Error('layout')

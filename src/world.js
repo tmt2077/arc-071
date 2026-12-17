@@ -115,26 +115,29 @@ export async function architecture(s,status){
    mat.roughness=.37;mat.color.setRGB(.68,.822,.92)
    mat.defines={...mat.defines,ICE_TINT:1}
   }
+  // Material-wide switches share one compiled shader across the entire draw.
+  let frostBits=0
   if(steps)mat.color.setRGB(.716,.733,.763)
   if(steps||i===52||i===67||i===68)mat.defines={...mat.defines,STONE_DECK:1}
-  if(steps)mat.defines={...mat.defines,STONE_RISER:1}
-  if(i===111||i===112||i===113||i===114)mat.defines={...mat.defines,CARVED_BASE:1}
-  if(i===204||i===205||i===201||i===203)mat.defines={...mat.defines,SNOW_STATUE:1}
-  if(i===55||i===52||i===56)mat.defines={...mat.defines,COURT_PAVERS:1}
-  if(i===12)mat.defines={...mat.defines,DEEP_LEDGE:1}
-  if(i===64||i===65)mat.defines={...mat.defines,FRONT_STONE:1}
-  if(i===201)mat.defines={...mat.defines,PIERCED_RELIEF:1}
-  if(i===202||i===206)mat.defines={...mat.defines,CARVED_SHAFT:1}
-  if(i===205)mat.defines={...mat.defines,SCULPTED_TRIM:1}
-  if(i===204)mat.defines={...mat.defines,STATUE_FIGURE:1}
+  if(steps)frostBits|=2048 // STONE_RISER
+  if(i===111||i===112||i===113||i===114)frostBits|=1024 // CARVED_BASE
+  if(i===204||i===205||i===201||i===203)frostBits|=4 // SNOW_STATUE
+  if(i===55||i===52||i===56)frostBits|=64 // COURT_PAVERS
+  if(i===12)frostBits|=128 // DEEP_LEDGE
+  if(i===64||i===65)frostBits|=256 // FRONT_STONE
+  if(i===201)frostBits|=16 // PIERCED_RELIEF
+  if(i===202||i===206)frostBits|=512 // CARVED_SHAFT
+  if(i===205)frostBits|=8 // SCULPTED_TRIM
+  if(i===204)frostBits|=32 // STATUE_FIGURE
   if(i===97||i===99||i===75)mat.color.setRGB(1.56,1.537,1.48)
   if(i===98)mat.color.setRGB(1.24,1.19,1.12)
   if(i===158)mat.color.multiplyScalar(1.36)
   if(i===39)mat.color.setScalar(.81)
-  if(relief)mat.defines={...mat.defines,HIGH_SLOPE:1}
+  if(relief)frostBits|=2 // HIGH_SLOPE
   const flurry=snow&&!white&&mask<0
-  if(flurry)mat.defines={...mat.defines,WINTER:1}
+  if(flurry)frostBits|=1 // WINTER
   mat.onBeforeCompile=shader=>{
+   shader.uniforms.frostBits={value:frostBits}
    if(i===155&&glacier){
     shader.uniforms.glossMask={value:glacier}
     shader.fragmentShader='uniform highp sampler2D glossMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
@@ -149,38 +152,39 @@ export async function architecture(s,status){
      diffuseColor.rgb*=mix(.78,1.,surface.b);
     `).replace('#include <metalnessmap_fragment>','float metalnessFactor=surface.g;')
    }
-   if(flurry){
+   {
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`
      vec3 vertical=mat3(viewMatrix)*vec3(0.,1.,0.);
      float slope=dot(normal,vertical);
      #include <normal_fragment_maps>
+     if((frostBits & 1)!=0){
      float frost=smoothstep(.57,.91,slope*.63+dot(normal,vertical)*.37);
      float age=dot(diffuseColor.rgb,vec3(.24,.67,.09));
      vec3 winter=mix(vec3(.21,.229,.256),vec3(.75,.77,.84),smoothstep(.003,.26,age));
-     #ifdef HIGH_SLOPE
+     if((frostBits & 2)!=0){ // HIGH_SLOPE
       frost=smoothstep(.19,.81,.19*slope+.81*dot(normal,vertical));
       winter=mix(vec3(.286,.314,.361),vec3(.88,.885,.907),smoothstep(.025,.30,age));
-     #endif
-     #ifdef SNOW_STATUE
+     }
+     if((frostBits & 4)!=0){ // SNOW_STATUE
       float upward=.8*slope+.2*dot(normal,vertical);
       frost=smoothstep(.43,.63,upward);
       winter=vec3(.86,.89,.935);
-      #ifdef SCULPTED_TRIM
+      if((frostBits & 8)!=0){ // SCULPTED_TRIM
        // Vertical relief keeps a thin dusting in upward-facing scale pits.
        frost=smoothstep(.693,.989,.56*slope+.44*dot(normal,vertical));
        winter=vec3(.123,.139,.159);
        diffuseColor.rgb*=1.42;
-      #endif
-      #ifdef PIERCED_RELIEF
+      }
+      if((frostBits & 16)!=0){ // PIERCED_RELIEF
        frost=smoothstep(.785,.974,.52*slope+.48*dot(normal,vertical));
        winter=vec3(.25,.27,.295);
-      #endif
-      #ifdef STATUE_FIGURE
+      }
+      if((frostBits & 32)!=0){ // STATUE_FIGURE
        frost=smoothstep(.245,.548,.56*slope+.44*dot(normal,vertical));
        diffuseColor.rgb*=1.24;
-      #endif
+      }
       diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.98);
-     #elif defined(COURT_PAVERS)
+     }else if((frostBits & 64)!=0){ // COURT_PAVERS
       // At distance the mineral faces subtend less than a pixel. Average
       // their upward coverage before mixing snow and low-reflectance stone.
       float compressed=smoothstep(4900.,13100.,length(vViewPosition));
@@ -188,14 +192,15 @@ export async function architecture(s,status){
       vec3 patina=mix(vec3(.167,.174,.19),vec3(.38,.41,.453),smoothstep(.008,.32,age));
       vec3 slab=mix(diffuseColor.rgb,winter,frost*.72);
       diffuseColor.rgb=mix(slab,mix(diffuseColor.rgb*.67+vec3(.025),patina,frostCobbles*.65),compressed);
-     #elif defined(DEEP_LEDGE)
+     }else if((frostBits & 128)!=0){ // DEEP_LEDGE
       frost=smoothstep(.205,.49,slope*.95+dot(normal,vertical)*.05);
       winter=vec3(.778,.8,.844);
       diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.98);
-     #else
+     }else{
       diffuseColor.rgb=mix(diffuseColor.rgb,winter,frost*.72);
-     #endif
+     }
      roughnessFactor=mix(roughnessFactor,.92,frost);
+     }
     `)
    }
   }

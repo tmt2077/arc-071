@@ -35,15 +35,15 @@ function span(g){
 export function sheets(s){
  const pages=new Map(),used=[],pending=[],parts=[],needs=[]
  const frustum=new T.Frustum(),projection=new T.Matrix4(),guard=new T.Matrix4()
- const stats={original:0,bytes:0,byBand:[0,0,0],counts:[0,0,0],levels:[0,0,0,0],swaps:0,failures:0,rejected:0,busy:0,encoded:0}
+ const stats={original:0,bytes:0,byBand:[0,0,0],counts:[0,0,0],levels:[0,0,0,0],swaps:0,failures:0,rejected:0,busy:0,encoded:0,delivered:0,upgraded:0,left:0}
  let tick=0,seconds=0,workers=0,settled=false,next=0
  function texture(bank,ref,srgb=false){
   if(!ref)return null
   const t=new T.Texture()
   if(srgb)t.colorSpace=T.SRGBColorSpace
   t.wrapS=t.wrapT=T.RepeatWrapping;t.flipY=false;t.anisotropy=4
-  const a=bank.get(ref),wh=dimensions(a)
-  pages.set(t,{t,a,w:wh?.[0],h:wh?.[1],dim:wh?Math.max(...wh):0,views:[],alpha:false,level:-1,
+  const a=bank.get(ref),wh=ref.length>=6?[ref[3],ref[4]]:dimensions(a)
+  pages.set(t,{t,a,id:ref[2],first:ref[5]||0,version:0,dirty:false,w:wh?.[0],h:wh?.[1],dim:wh?Math.max(...wh):0,views:[],alpha:false,level:-1,
    bytes:0,d:1e8,band:2,last:-10,drop:-1,hold:-1,pending:false})
   return t
  }
@@ -56,7 +56,7 @@ export function sheets(s){
  }
  async function read(page,l){
   const options={colorSpaceConversion:'none',premultiplyAlpha:'none'}
-  if(l>0)Object.assign(options,{resizeWidth:Math.max(1,page.w>>l),resizeHeight:Math.max(1,page.h>>l),resizeQuality:'high'})
+  if(l>page.first)Object.assign(options,{resizeWidth:Math.max(1,page.w>>l),resizeHeight:Math.max(1,page.h>>l),resizeQuality:'high'})
   const bitmap=await createImageBitmap(compressed(page),options)
   if(!page.dim){page.w=bitmap.width;page.h=bitmap.height;page.dim=Math.max(page.w,page.h)}
   return bitmap
@@ -118,7 +118,7 @@ export function sheets(s){
    // the lens keep the face sharp, but a distant texel cannot be resolved at
    // the full portrait magnification. Cap only that extra magnification.
    const bokeh=p.d>1600&&s.eye>0 ? 1-.33*s.eye : 1
-   let l=choose(p,f*bokeh,initial)
+   let l=Math.max(p.first,choose(p,f*bokeh,initial))
    // A turn should not stream a sharper image for a surface behind the lens.
    // Do keep all surrounding close surfaces ready for the next frame.
    if(!initial&&p.d>1700&&!p.ahead&&l<p.level)l=p.level
@@ -130,8 +130,8 @@ export function sheets(s){
     else p.goal=p.level
    }
    if(p.level<0)continue
-   stats.byBand[p.band]+=p.bytes;stats.counts[p.band]++;stats.levels[p.level]++;stats.bytes+=p.bytes
-   if(!initial&&p.goal!==p.level&&!p.pending&&p.hold<seconds)needs.push(p)
+   stats.byBand[p.band]+=p.bytes;stats.counts[p.band]++;stats.levels[p.level]=(stats.levels[p.level]||0)+1;stats.bytes+=p.bytes
+   if(!initial&&(p.goal!==p.level||p.dirty)&&!p.pending&&p.hold<seconds)needs.push(p)
   }
  }
  async function prepare(groups){
@@ -172,6 +172,22 @@ export function sheets(s){
   })
   rate(v(0,224,741),true)
  }
+ function receive(bank){
+  // A material may be shared by many instances. Swap the encoded source once.
+  // A lower-resolution image already in flight must not overwrite its replacement.
+  const table=bank.data.levels
+  for(const p of used){
+   const ref=table[p.id]
+   if(!ref||!p.first)continue
+   if(p.blob)stats.encoded-=p.blob.size
+   p.blob=new Blob([bank.get(ref)],{type:'image/webp'})
+   stats.encoded+=p.blob.size
+   p.first=0;p.version++;p.dirty=true;p.drop=-1;p.hold=-1
+   stats.delivered++;stats.left++
+  }
+  bank.buf.transfer?.(0)
+  next=0
+ }
  function settle(){
   for(const p of used)close(p)
   settled=true;next=0
@@ -182,24 +198,26 @@ export function sheets(s){
   if(seconds>=next){
    needs.length=0
    rate(s.camera.position)
-   needs.sort((a,b)=>(a.goal-a.level)-(b.goal-b.level)||a.d-b.d)
+   needs.sort((a,b)=>Number(b.ahead)-Number(a.ahead)||a.band-b.band||(a.goal-a.level)-(b.goal-b.level)||a.d-b.d)
    next=seconds+.32
   }
-  if(pending.length&&tick%2===0){
-   const [page,l,image]=pending.shift()
+  if(pending.length&&(stats.left||tick%2===0)){
+   const [page,l,image,version]=pending.shift()
    page.pending=false
-   if(l===page.goal)upload(page,l,image,true)
-   else{image.close();stats.rejected++}
+   if(l===page.goal&&version===page.version){
+    upload(page,l,image,true)
+    if(page.dirty){stats.upgraded++;stats.left--;page.dirty=false}
+   }else{image.close();stats.rejected++;next=0}
   }
   while(needs.length&&workers<2&&pending.length+workers<4){
-   const page=needs.shift(),l=page.goal
-   if(page.level===l||page.pending||page.hold>seconds)continue
+   const page=needs.shift(),l=page.goal,version=page.version
+   if(page.level===l&&!page.dirty||page.pending||page.hold>seconds)continue
    page.pending=true;workers++
-   read(page,l).then(img=>pending.push([page,l,img])).catch(()=>{
-    page.pending=false;page.hold=seconds+12;stats.failures++
+   read(page,l).then(img=>pending.push([page,l,img,version])).catch(()=>{
+    page.pending=false;page.hold=seconds+1.5;stats.failures++;page.faults=(page.faults||0)+1
    }).finally(()=>workers--)
   }
   stats.busy=workers+pending.length
  }
- return {texture,stats,prepare,settle,refresh,used:__TEST__?used:null}
+ return {texture,stats,prepare,settle,refresh,receive,settling:()=>stats.left>0&&!used.some(p=>p.dirty&&p.faults>=3),used:__TEST__?used:null}
 }
