@@ -348,11 +348,12 @@ export class Encounter{
   for(let u of [this.p,this.e]){
    if(!u.hp)continue
    const foe=u===this.e
+   let compression=0
    for(let pin of foe?['foot_l_1','foot_l_2','foot_r_1','foot_r_2']:['ball_l','ball_r']){
     const joint=u.rig.pin(pin)
     const heel=foe?joint.clone():u.rig.pin(pin.replace('ball','foot'))
     const toe=foe?joint.clone().addScaledVector(forward(u.yaw),22.8):joint
-    const floor=this.ground.floor(toe.x,toe.y),elevation=toe.z-floor-(foe?27.6:2.25)
+    const floor=this.ground.floor(toe.x,toe.y),elevation=toe.z+(u.sink||0)-floor-(foe?27.6:3.86)
     const f=u.feet[pin]??={contact:false,prev:null,last:null,cool:0}
     const snap=!f.prev
     const down=snap?0:(f.prev.z-toe.z)/Math.max(.0001,dt)
@@ -363,15 +364,19 @@ export class Encounter{
     const replant=gap>(foe?72:78)&&lateral<(foe?133:115)
     f.cool=Math.max(0,f.cool-dt)
     f.prev=joint
+    const side=pin==='ball_r'?1:0
+    const frame={heel:heel.z+(u.sink||0)-this.ground.floor(heel.x,heel.y)-17.89,ball:elevation,radius:17.89,velocity:Math.hypot(lateral,down),dt}
     f.a=heel;f.a.z=this.ground.floor(heel.x,heel.y)
     f.b=toe.clone();f.b.z=floor
     f.gain=clamp(1-Math.max(0,elevation-3)/40)
     if((snap||!f.contact||skid||replant)&&planted&&f.cool<=0&&(snap||gap>13)){
      const mid=toe.clone().lerp(heel,.43);mid.z=floor
      const power=foe?6.45:down>175?7.6:skid?3.1:5.3
-     const layer=this.ground.stamp(heel,toe,foe,power)
-     if(layer&&!foe&&!snap&&(!f.contact||replant)&&!skid&&(u.vel.length()>25||down>175))this.fx.sound?.live?.step(u.vel.length())
-     if(layer&&!snap)this.fx.sound?.cue(foe?1:0,(foe?.47:.65)*clamp(power*(layer===2?.8:1)/5.8,.54,1.3),this,toe)
+     const layer=this.ground.stamp(heel,toe,foe,power,side,frame)
+     if(layer&&!snap){
+      // Snow always uses recorded takes, including in the alternate mix.
+      if(!foe&&(!f.contact||replant)&&!skid&&(u.vel.length()>25||down>175))this.fx.sound?.snowStep(u.vel.length())
+     }
      else if(!snap&&!f.contact&&!skid&&(lateral>55||down>175||u.vel.length()>75))this.fx.sound?.cue(2,foe?.51:.64,this,toe)
      if(layer){
       f.last=toe;f.cool=skid?.042:foe?.12:.095
@@ -381,12 +386,19 @@ export class Encounter{
       }
      }
     }
+    if(!foe&&f.last&&elevation<7.5){
+     if(f.contact&&gap<24&&dt>0){
+      this.ground.stamp(heel,toe,false,0,side,frame)
+     }
+     compression=Math.max(compression,this.ground.compression((heel.x+toe.x)/2,(heel.y+toe.y)/2)*f.gain)
+    }
     if(elevation>7.5)f.contact=false
     else if(planted)f.contact=true
     if(__TEST__&&window.review?.contactLog){
      window.review.contactLog({time:this.time,foot:pin,ground:floor,height:elevation,x:toe.x,y:toe.y,lateral,down,planted,depth:f.last===toe?1:0})
     }
    }
+   if(!foe)u.sink=mix(u.sink||0,compression,damp(22,dt))
   }
  }
 }

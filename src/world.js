@@ -299,19 +299,33 @@ export function terrain(s){
   const high=ramp(670,1850,481)+ramp(3200,3815,231)+ramp(6080,6620,193)+ramp(6870,6990,29)
   return Math.max(fields[1].height(x,y),mix(low,high,smooth(x,600,680)))
  }
+ function compression(x,y){
+  for(const f of fields){
+   const u=(x-f.x0)/f.step,v=(y-f.y0)/f.step
+   if(u<0||u>=f.nx||v<0||v>=f.ny)continue
+   const i=Math.floor(u),j=Math.floor(v),k=i+j*(f.nx+1),b=k+f.nx+1
+   const h=mix(mix(f.a[3*k+2],f.a[3*k+5],u-i),mix(f.a[3*b+2],f.a[3*b+5],u-i),v-j)
+   return clamp(f.height(x,y)-h,0,7.5)
+  }
+  return 0
+ }
  const touched=new Set()
- function stamp(heel,toe,foe,power){
+ function stamp(heel,toe,foe,power,side,frame){
   const upper=fields[1].height(toe.x,toe.y)
   const f=fields[upper>484&&upper>=floor(toe.x,toe.y)-.35?1:0]
   if(!f.pressure||f.x0<0&&Math.max(heel.x,toe.x)>685)return false
   for(let p of [heel,toe])if(p.x<f.x0||p.y<f.y0||p.x>=f.x0+f.step*f.nx||p.y>=f.y0+f.step*f.ny)return false
-  const depth=stampField(f,heel,toe,foe,power*(f.x0>0?.8:1))
+  const depth=stampField(f,heel,toe,foe,power*(f.x0>0?.8:1),side,frame)
   touched.add(f);return depth>.1?(f===fields[1]?2:1):0
  }
  function reset(){
   for(let f of touched){
    const {texture,values}=f.pressure
-   values.fill(0);texture.clearUpdateRanges();texture.needsUpdate=true
+   values.fill(0);texture.clearUpdateRanges()
+   // New contacts may enqueue partial uploads in the same frame as reset.
+   const width=f.pressure.cols*4
+   for(let i=0;i<values.length;i+=width)texture.addUpdateRange(i,width)
+   texture.needsUpdate=true
    const {position,normal}=f.g.attributes
    const start=f.lo,end=f.hi+1
    if(end>start){
@@ -327,6 +341,6 @@ export function terrain(s){
   }
   touched.clear()
  }
- return {floor,stamp,reset,loading}
+ return {floor,stamp,reset,loading,compression,...(__TEST__?{fields}:{})}
 }
 

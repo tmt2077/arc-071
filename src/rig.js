@@ -106,7 +106,7 @@ export class Rig {
     let src=this.bones[i],dst=this.prev[i];dst.position.copy(src.position);dst.quaternion.copy(src.quaternion);dst.scale.copy(src.scale)
    }
   }
-  this.body.position.copy(u.p);this.body.rotation.z=u.yaw
+  this.body.position.copy(u.p);this.body.position.z-=u.sink||0;this.body.rotation.z=u.yaw
   if(c)sample(c,act.t/c.duration,this.bones,1)
   else{
    const a=this.clips,speed=u.vel.length()

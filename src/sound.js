@@ -124,6 +124,9 @@ export class AudioBed{
   this.post?.([-3,+yes,0])
  }
  get live(){return this.strict&&!this.hold&&!this.mute?this.original:null}
+ snowStep(speed){
+  if(!this.hold&&!this.mute)this.original.step(speed)
+ }
  reset(){this.original.stop();this.fighting=false;this.pending.length=0;this.post?.([-2,0,0])}
  cue(k,power,c=null,where=null){
   if(!this.ctx||this.hold||this.mute||this.unavailable)return

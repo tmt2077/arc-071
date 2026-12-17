@@ -7,6 +7,7 @@ import {ambience} from './weather.js'
 import {rawSupport} from './palette.js'
 import {diagnostics} from './bench.js'
 import {connectGPU} from './gpu.js'
+import {prepareSoles} from './pressure.js'
 import {stage,architecture,terrain} from './world.js'
 import {optics} from './lens.js'
 import {stream} from './levels.js'
@@ -462,7 +463,7 @@ async function boot(token){
   const [a,b,blade]=await actors(s.world,key)
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
-  await Promise.all([audio.original.prepare(key).catch(err=>{console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'}),fx.init(key),ground.loading,architecture(s,progress)])
+  await Promise.all([prepareSoles(key),audio.original.prepare(key).catch(err=>{console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'}),fx.init(key),ground.loading,architecture(s,progress)])
   await ambience(s,[a,b]);await summits(s)
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)

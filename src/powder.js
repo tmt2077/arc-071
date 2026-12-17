@@ -91,18 +91,24 @@ export function heightField(f,bank,hi){
  f.rest=g.attributes.normal.array.slice()
  f.lo=f.z.length;f.hi=0
 }
-export function stampField(f,heel,toe,foe,power){
+import {solve} from './pressure.js'
+export function stampField(f,heel,toe,foe,power,side,frame){
  const {nx,ny,x0,y0,g,a,step,z}=f
  const {values,rows,cols,pitch,texture}=f.pressure
  const dx=toe.x-heel.x,dy=toe.y-heel.y,len=Math.max(2,Math.hypot(dx,dy))
  const rx=dx/len,ry=dy/len,r=foe?19.2:9.25
- const pad=r*1.8,left=Math.min(heel.x,toe.x)-x0-pad,right=Math.max(heel.x,toe.x)-x0+pad
- const bottom=Math.min(heel.y,toe.y)-y0-pad,top=Math.max(heel.y,toe.y)-y0+pad
+ let pad=r*1.8,left=Math.min(heel.x,toe.x)-x0-pad,right=Math.max(heel.x,toe.x)-x0+pad
+ let bottom=Math.min(heel.y,toe.y)-y0-pad,top=Math.max(heel.y,toe.y)-y0+pad
  const u=clamp(Math.floor(left/pitch),1,cols-2),v0=clamp(Math.floor(bottom/pitch),1,rows-2)
  const u2=clamp(Math.ceil(right/pitch),1,cols-2),v2=clamp(Math.ceil(top/pitch),1,rows-2)
  const falloff=foe?.57:.83
  let maxDepth=0
- for(let j=v0;j<=v2;j++){
+ if(!foe){
+  const patch=solve(f,heel,toe,side,frame)
+  if(!patch)return 0
+  if(!patch.changed)return patch.touch?1:0
+  ;({maxDepth,left,right,bottom,top}=patch)
+ }else for(let j=v0;j<=v2;j++){
   for(let i=u;i<=u2;i++){
    let x=x0+i*pitch-heel.x,y=y0+j*pitch-heel.y,t=x*rx+y*ry,q=clamp(t/len)
    let waist=1-.23*Math.exp(-(((q-.32)/.17)**2))+.09*q
@@ -115,10 +121,10 @@ export function stampField(f,heel,toe,foe,power){
    const heightIndex=Math.round(i*pitch/step)+(nx+1)*Math.round(j*pitch/step)
    const cover=clamp(g.attributes.cover.getX(heightIndex))**.65
    imprint*=cover*Math.min(power,9.6)/9.6
-   const depth=Math.max(values[idx],Math.round(imprint*255))
+   const depth=Math.max(values[idx],Math.round(imprint*255*8/30))
    values[idx]=Math.min(255,depth)
-   values[idx+1]=Math.max(values[idx+1],Math.round(ridge*cover*power*.32/3.2*255))*(1-smooth(depth,0,38))
-   maxDepth=Math.max(maxDepth,depth*8/255)
+   values[idx+1]=Math.max(values[idx+1],Math.round(ridge*cover*power*.32/30*255))*(1-smooth(depth,0,38))
+   maxDepth=Math.max(maxDepth,depth*30/255)
   }
   texture.addUpdateRange((j*cols+u)*4,(u2-u+1)*4)
  }
@@ -131,7 +137,15 @@ export function stampField(f,heel,toe,foe,power){
  for(let j=V;j<=V2;j++){
   for(let i=U;i<=U2;i++){
    const k=i+j*(nx+1),idx=(Math.round(j*step/pitch)*cols+Math.round(i*step/pitch))*4
-   a[k*3+2]=z[k]+(values[idx+1]*3.2-values[idx]*8)/255
+   const delta=n=>(values[n+1]-values[n])*30/255
+   const stride=cols*4
+   // Integrate signed displacement over one 8 cm source texel.
+   let sum=0
+   for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++){
+    const n=idx+y*stride+x*4
+    if(n>=0&&n<values.length)sum+=delta(n)*(Math.abs(y)===2?.5:1)*(Math.abs(x)===2?.5:1)
+   }
+   a[k*3+2]=z[k]+sum/16
   }
   attr.addUpdateRange((j*(nx+1)+U)*3,(U2-U+1)*3)
  }
@@ -145,6 +159,6 @@ export function stampField(f,heel,toe,foe,power){
   norm.addUpdateRange((j*(nx+1)+U-1)*3,(U2-U+3)*3)
  }
  attr.needsUpdate=norm.needsUpdate=true
- return maxDepth
+ return foe?maxDepth:1
 }
 
