@@ -1,4 +1,4 @@
-import {thunder} from './burst.js'
+import lensData from './lens158.json'
 import * as T from 'three'
 import {layers} from './glints.js'
 import {all, v, view, local, forward, clamp, smooth, mix} from './loader.js'
@@ -155,10 +155,17 @@ function resolveField(fx,b,e){
 const has=(a,id)=>a.clip.ev.some(([k,t,d,n])=>k==='buff'&&id===n&&a.t>=t&&a.t<t+d)
 const gate=(a,id)=>id===0||id===-800014?!id||![800014,800015,800016,800017].some(k=>has(a,k)):id<0?!has(a,-id):has(a,id)
 const lifespan=(k,d)=>d>.0001?d:k===30?1.76:k===21||k===34?.83:k===20||k===33?.56:k===25||k===27||k===35?.55:k===24?.53:.36
-export async function ornaments(fx){
+export async function ornaments(fx,key){
+ const bytes=Uint8Array.from(atob(lensData.data),ch=>ch.charCodeAt(0))
+ const curves=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12))))
+ const lookup=(arr,t,n=1,k=0)=>{
+  const z=clamp(t)*(arr.length/n-1),i=Math.floor(z)
+  return mix(arr[i*n+k],arr[(i+1)*n+k]??arr[i*n+k],z-i)
+ }
  const b=all.get('u'),timeline=b.data.timeline
  const {exports:e}=await WebAssembly.instantiate(await build)
  const field=resolveField(fx,b,e)
+ const marks=new Float32Array(e.memory.buffer,e.readMarks(),17*6144)
  const mem=new Float32Array(e.memory.buffer)
  const [normal,white,tile,strength,roughness,metalness,gain,...tint]=b.data.steel
  const [n,em]=await Promise.all([b.tex(normal),b.tex(white)])
@@ -225,7 +232,25 @@ export async function ornaments(fx){
    for(let s of fx.shots){
     if(s.beam){
      const end=s.end
+     const first=e.capacity()
      e.beam(end.x,end.y,end.z,s.age,s.life,+(s.id===80000002))
+     // Adapt the four source emitter envelopes to the existing strip passes.
+     // Width mapping is a browser approximation, applied before body clipping.
+     const age=s.age/s.life
+     for(let j=first;j<e.capacity();j++){
+      const at=j*17,id=marks[at]-60
+      const channel=[3,4,11,42].indexOf(id)
+      if(channel<0||marks[at+8]<1)continue
+      const lut=curves[channel],scale=lookup(lut[4]??lut[1],age)
+      // A ribbon width spans both sides of the axis. Retain the narrow
+      // socket connector and let the two glow passes share the source LUT.
+      const gain=lut[4]?scale:lookup(curves[0][4],age)
+      const span=Math.hypot(marks[at+4]-marks[at+1],marks[at+5]-marks[at+2],marks[at+6]-marks[at+3])
+      if(span<41)continue
+      marks[at+7]*=Math.sqrt(gain)
+      marks[at+8]*=gain
+      if(lut[2])for(let k=0;k<3;k++)marks[at+11+k]*=lookup(lut[2],age,4,k)
+     }
      power.w=Math.max(power.w,.69*Math.min(1,s.age*9,(s.life-s.age)*12))
      fx.charge=1
     }else{
@@ -286,7 +311,6 @@ export async function ornaments(fx){
    localFX.power.set(0,0,0,0);localFX.tone.set(0,0,1,1);localFX.echo.set(1,0,0,0)
   }
   if(foe.action)emit(foe,p,true,c)
-  thunder(field.surface,c,fx)
   field.finish()
   if(__TEST__&&window.review?.auditing){
    const a=new Int32Array(mem.buffer,protection,6)

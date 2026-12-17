@@ -462,7 +462,7 @@ async function boot(token){
   const [a,b,blade]=await actors(s.world,key)
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
-  await Promise.all([fx.init(),ground.loading,architecture(s,progress)])
+  await Promise.all([fx.init(key),ground.loading,architecture(s,progress)])
   await ambience(s,[a,b]);await summits(s)
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)

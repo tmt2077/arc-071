@@ -26,8 +26,8 @@ export class Effects{
   this.ribbon.geometry.setAttribute('uv',new T.BufferAttribute(Float32Array.from({length:64},(_,i)=>i%2?Math.floor(i/2)%2:Math.floor(i/4)/15),2))
   this.ribbon.geometry.setIndex(tris);this.ribbon.frustumCulled=false;this.root.add(this.ribbon)
  }
- async init(){
-  this.decorate=await ornaments(this)
+ async init(key){
+  this.decorate=await ornaments(this,key)
   const b=all.get('s'),[flake,trail]=await Promise.all([1,3].map(i=>b.tex(b.data.fx[i])))
   const mist=await b.tex(b.data.powder)
   const powderGeo=new T.BufferGeometry()
