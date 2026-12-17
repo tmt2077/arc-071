@@ -3,6 +3,7 @@ import {all,clamp,mix,v,smooth,angle,damp,local,geometry} from './loader.js'
 
 import {clothAttributes,wardrobe} from './drape.js'
 import {strands} from './hair.js'
+import {surfaces} from './palette.js'
 import {materials,expression} from './skin.js'
 const pos=v(),scale=v(),qa=new T.Quaternion(),qb=new T.Quaternion()
 function model(b,o,mats){
@@ -123,9 +124,10 @@ export class Rig {
  }
 }
 export async function actors(world){
- const b=all.get('c'),bank=all.get('t')
- const mats=await Promise.all(bank.data.t.map(async([d,n,p],i)=>{
-  const [map,normalMap,packed]=await Promise.all([bank.tex(d,true),bank.tex(n),bank.tex(p)])
+ const b=all.get('c'),bank=all.get('qf')||all.get('t')
+ const library=surfaces(bank,all)
+ const mats=await Promise.all(bank.data.t.map(async(refs,i)=>{
+  const [map,normalMap=null,packed]=await library.layer(i<13?i:null,refs)
   let skin=i===1||i===5
   const m=new T.MeshStandardMaterial({map,normalMap,normalScale:new T.Vector2(.83,-.83),side:T.DoubleSide,roughness:skin?.65:.94,metalness:0})
   if(packed){m.roughnessMap=packed;if(!skin){m.metalnessMap=packed;m.metalness=.96}}
@@ -134,12 +136,13 @@ export async function actors(world){
   if(i===14){m.roughness=.12;m.color.setScalar(.8);map.wrapS=map.wrapT=T.ClampToEdgeWrapping;map.center.set(.5,.5);map.repeat.setScalar(.5/.22)}
   return m
  }))
- const wrinkles=await Promise.all(bank.data.wm.map(([d,n])=>Promise.all([bank.tex(d,true),bank.tex(n)])))
+ const wrinkles=await Promise.all(bank.data.wm.map((refs,i)=>library.layer(13+i,refs)))
  const mask=await bank.tex(bank.data.lashes,true)
  const detail=(color,roughness,extra={})=>new T.MeshStandardMaterial({color,roughness,side:T.DoubleSide,...extra})
  const invisible=detail(0,.5);invisible.visible=false
  mats.push(detail(0x21130e,.54,{transparent:true,opacity:.71,depthWrite:false}),detail(0x372923,.15,{transparent:true,opacity:.085,depthWrite:false}),detail(0x271611,.92,{transparent:true,opacity:.33,depthWrite:false}),detail(0x331e13,.54,{map:mask,alphaTest:.018,opacity:.76,transparent:true,depthWrite:false}),invisible)
  const a=new Rig(b,'a',mats,wrinkles),e=new Rig(b,'b',mats,wrinkles)
+ a.storage=library.summary()
  world.add(a.body,e.body);world.updateMatrixWorld(true)
  await Promise.all([wardrobe(a),wardrobe(e),a.hair.userData.ready])
  const blade=geometry(b,b.data.e)

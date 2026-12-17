@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {$,all,load,clamp,v,view,forward,mix,damp,smooth,angle,rad} from './loader.js'
 import {ambience} from './weather.js'
+import {rawSupport} from './palette.js'
 import {stage,architecture,terrain} from './world.js'
 import {optics} from './lens.js'
 import {stream} from './levels.js'
@@ -334,7 +335,7 @@ async function boot(token){
    if(ready)fail(error)
    throw error
   }
-  const key=await load(token,progress)
+  const key=await load(token,progress,rawSupport(s.renderer))
   loadPlates()
   const uiReady=prepareOverlay()
   s.illumination=lighting(s);s.lens=optics(s)
@@ -358,6 +359,10 @@ async function boot(token){
   // Render each material family into the same offscreen HDR target used during gameplay.
   const cam=s.camera,pos=cam.position.clone(),rot=cam.quaternion.clone()
   fx.prime(c)
+  // The two switchable attachments otherwise upload their full mip chains
+  // on the first in-combat equipment notify, causing a one-frame hitch.
+  const worn=a.gear.map(g=>g.visible)
+  for(const g of a.gear)g.visible=true
   const release=s.levels.prime()
   for(const [i,coords] of [[-1400,-750,355],[180,-1050,410],[3120,480,840],[0,3400,500],[-980,1230,402]].entries()){
    cam.position.copy(view(v(...coords)))
@@ -373,6 +378,7 @@ async function boot(token){
    await new Promise(requestAnimationFrame)
   }
   cam.position.copy(pos);cam.quaternion.copy(rot);cam.updateMatrixWorld()
+  a.gear.forEach((g,i)=>{g.visible=worn[i]})
   fx.reset();fx.render(c,.001)
   s.levels.clear()
   s.levels.refresh(c,.016)

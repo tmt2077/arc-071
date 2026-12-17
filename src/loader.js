@@ -1,5 +1,5 @@
 import * as T from 'three'
-import groups from './records.json'
+import catalogue from './records.json'
 
 export const $=id=>document.getElementById(id)
 export const clamp=(n,l=0,h=1)=>Math.max(l,Math.min(n,h))
@@ -35,7 +35,9 @@ export async function queue(items,count,act){
  let i=0
  await Promise.all(Array.from({length:count},async()=>{while(i<items.length){let j=i++;await act(items[j],j)}}))
 }
-export async function load(token,status){
+export async function load(token,status,raw){
+ const groups=Object.fromEntries(Object.entries(catalogue).filter(([id])=>raw?id!=='t':!id.startsWith('q')))
+ if(window.__archive)for(const [id,series] of Object.entries(catalogue))if(!(id in groups))for(const [key] of series)delete window.__archive[key]
  if(!crypto.subtle)throw Error('请使用安全的 HTTPS 页面或离线包')
  if(!/^[\w-]{43}$/.test(token))throw Error('请打开完整的审阅链接')
  let key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0)),'AES-GCM',false,['decrypt'])

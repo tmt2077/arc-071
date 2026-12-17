@@ -38,7 +38,9 @@ export async function ambience(s,actors){
   if(i>13||m.visible===false)continue
   m.envMap=s.winter.texture
   m.envMapRotation.y=234.404137*Math.PI/180
-  m.envMapIntensity=(i===1||i===5)?.108:.54
+  // Calibrate the two-layer ivory cloth and gilt trim against the winter
+  // panorama. The packed metallic mask allocates the specular contribution.
+  m.envMapIntensity=(i===1||i===5)?.108:i===4?.92:i===3?1.41:i===2||i===6?1.07:.54
  }
 }
 const cloudVolume=/* glsl */`

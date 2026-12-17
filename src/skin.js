@@ -158,7 +158,17 @@ export function materials(rig,mats,wrinkles){
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
      float ceiling=clamp(.58+.42*dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.)),0.,1.);
      float shadowFill=1.-smoothstep(.019,.15,dot(outgoingLight,vec3(.21,.72,.07)));
-     outgoingLight+=vec3(.013,.018,.025)*shadowFill*ceiling*mix(.28,1.,packedSurface.b);
+     float relief=mix(.28,1.,packedSurface.b);
+     outgoingLight+=vec3(.013,.018,.025)*shadowFill*ceiling*relief;
+     // Bounce from the snow lightens the undersides of folds. Use reflected,
+     // not view-facing, directions for the warm broad lobe on exposed metal.
+     vec3 winterRay=reflect(-normalize(vViewPosition),normal)*mat3(viewMatrix);
+     float winterBounce=1.-smoothstep(-.72,.44,winterRay.y);
+     float bronze=pow(max(0.,dot(winterRay,normalize(vec3(-.06,-.48,.87)))),2.);
+     vec3 broad=mix(vec3(.082,.093,.112),vec3(.136,.122,.11),winterBounce);
+     vec3 snowMetal=broad+vec3(.176,.119,.059)*bronze;
+     vec3 snowCloth=vec3(.113,.124,.147)*(.54+.6*ceiling);
+     outgoingLight+=diffuseColor.rgb*mix(snowCloth,snowMetal,metalnessFactor)*relief*(.45+.55*fSky);
      #include <opaque_fragment>
     `)
    }

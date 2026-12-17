@@ -13,7 +13,7 @@ export class Effects{
   stage.world.add(this.root)
   this.glow=new T.PointLight(0xffcf82,0,760,2)
   this.root.add(this.glow)
-  this.shots=[];this.dust=[];this.labels=[];this.history=[]
+  this.volley=81791;this.shots=[];this.dust=[];this.labels=[];this.history=[]
   this.unit=new T.CylinderGeometry(.55,1,1,9,1,true)
   this.steel=new T.MeshStandardMaterial({color:0x86a7bc,emissive:0x243745,metalness:.8,roughness:.23,side:T.DoubleSide})
   this.sparkMat=new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})
@@ -82,6 +82,7 @@ export class Effects{
   for(let shot of this.shots)for(let o of shot.objs)o.frustumCulled=false
  }
  reset(){
+  this.volley=81791
   for(let shot of this.shots)this.drop(shot)
   this.shots.length=this.labels.length=this.history.length=this.dust.length=0
   this.impactAge=10;this.hitSpot=null;this.glow.intensity=0;this.charge=0;this.spark.count=0;this.spray.length=0
@@ -132,7 +133,12 @@ export class Effects{
   for(let i=0;i<count;i++){
    const src=from.clone(),phi=tau*(i+.5)/count
    if(ring)src.copy(point).addScaledVector(forward(phi),611).add(v(0,0,687))
-   if(rain)src.addScaledVector(side,((i+.5)*2/count-1)*1000).add(v(0,0,rand()*400))
+   if(rain){
+    // Reproduce the native volley spread. Random decoration consumes no gameplay samples.
+    this.volley=(Math.imul(this.volley,196314165)+907633515)>>>0
+    const h=Math.fround((this.volley>>>9)*(800/8388608))-400
+    src.addScaledVector(side,((i+.5)*2/count-1)*1000).add(v(0,0,h))
+   }
    const body=beam?null:new T.Mesh(this.blade,this.steel)
    const objs=body?[body]:[]
    if(body){this.root.add(body);body.visible=false}
