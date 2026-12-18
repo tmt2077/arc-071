@@ -124,7 +124,7 @@ export class Effects{
  impact(point,count,foe,k){
   const color=k===1||k===2?blue:gold
   this.burst(point,color,count>40?47:17,390)
-  this.hitSpot=point.clone();this.impactAge=0;this.hitSkill=foe?k:null;this.hitTint=new T.Color(color)
+  this.hitSpot=point.clone();this.impactAge=0;this.incoming=!foe;this.hitSkill=foe?k:null;this.hitTint=new T.Color(color)
   this.labels.push({p:point.clone().add(v(0,rand()*48,70)),count,foe,age:0})
   if(!foe)this.red=.5
  }
@@ -161,7 +161,7 @@ export class Effects{
    }
    // Geometry is submitted by arcFlight, the same source as native.
    const objs=[],body=null
-   this.shots.push({id,beam,born:event[1]||0,reverse,rain,final,objs,body,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
+   this.shots.push({id,beam,elapsed:0,born:event[1]||0,reverse,rain,final,objs,body,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
     wait:rain?event[5]+len*i/count:0,life:beam?len:reverse?1.46:rain?1.32:1.15,next:.2,owner:p.action})
   }
  }
@@ -180,7 +180,8 @@ export class Effects{
   for(let i=this.shots.length-1;i>=0;i--){
    let s=this.shots[i];const before=s.age
    const sweep=s.id===80000002
-   s.age=sweep&&s.owner===p.action&&p.action?Math.max(0,p.action.t-s.born):s.age+dt
+   s.elapsed+=dt
+   s.age=s.beam&&s.owner===p.action&&p.action?Math.max(0,p.action.t-s.born):s.age+dt
    if(s.age>=s.life||!p.hp||(s.beam&&s.owner!==p.action)){
     this.drop(s);this.shots.splice(i,1);continue
    }
@@ -207,6 +208,7 @@ export class Effects{
     }
     touch??=capsule(e)
     const impact=e.hp?touch(from,to,35):null
+    s.contact=!!impact||to.distanceToSquared(from)<3849**2
     if(sweep){
      s.end.copy(to)
      if(impact)s.end.copy(from).addScaledVector(dir,Math.max(0,impact.clone().sub(from).dot(dir)))

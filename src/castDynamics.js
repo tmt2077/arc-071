@@ -22,7 +22,7 @@ export function castDynamics(surface,u,target,pin,fx,leader,power){
   surface.sprite(0,p,size*.44,size*.44,.08,color,k*.7)
  }
  // Kick only on confirmed contact. A narrow leading edge outruns the glow.
- if(fx.hitSpot&&fx.impactAge<.31&&[0,1,3].includes(fx.hitSkill)){
+ if(fx.hitSpot&&fx.impactAge<.31&&fx.hitSkill===1){
   const p=fx.hitSpot,age=fx.impactAge,blue=fx.hitSkill===1
   const gain=1-smooth(age,.025,.31),col=blue?ice:copper
   const sideways=forward(u.yaw+Math.PI/2)
@@ -40,14 +40,6 @@ export function castDynamics(surface,u,target,pin,fx,leader,power){
   power.w=Math.max(power.w,gain)
  }
  for(const s of fx.shots){
-  if(s.beam){
-   const k=pulse(s.age,.055,.055,.28)
-   if(s.end.distanceToSquared(s.p)>10000){
-    flash(s.end,copper,k,178)
-    flash(s.end,ivory,k,88)
-   }
-   power.w=Math.max(power.w,k)
-  }
   if(s.id===80009904&&s.age>0){
    const k=1-smooth(s.age,0,s.life)
    if(s.hit)flash(s.p,ice,k,178)

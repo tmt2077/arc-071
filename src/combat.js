@@ -1,3 +1,4 @@
+import {sweepClock} from './shaft.js'
 import {angle,clamp,v,forward,mix,damp} from './loader.js'
 import {capsule} from './contact.js'
 import {rootAt,rootYaw} from './rig.js'
@@ -254,7 +255,7 @@ export class Encounter{
   const pivot=a.to!==undefined
   const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
     !foe&&a.melee?(a.name==='Heavy'?1.16:1.235):1
-  a.age+=dt;a.t=nextTime(a,dt*tempo)
+  a.age+=dt;a.t=a.name==='Ray'?Math.min(a.clip.duration,sweepClock(a.age)):nextTime(a,dt*tempo)
   this.fx.sound?.live?.advance(+foe,a.name,prev,a.t,a)
   if(!foe&&a.name==='Storm'&&prev<5.907&&a.t>=5.907)this.fx.sound?.cue(34,.84)
   if(pivot&&!foe)return

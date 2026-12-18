@@ -159,7 +159,7 @@ function camera(dt){
  if(aim){
   let cast=p.action?.name
   const ray=cast==='Eye'||cast==='Ray',rain=cast==='Storm'
-  const offset=ray?40:rain?19-array*10+gather*14:cast==='Fly'?24:12.5
+  const offset=ray?40:rain?19-array*10+gather*14:cast==='Fly'?24:12.5+21*(1-smooth(gap,320,860))
   const target=Math.atan2(e.p.y-p.p.y,e.p.x-p.p.x)-offset*rad
   const turnLimit=dt*(c.lock?194:152)*rad
   input.yaw=angle(input.yaw+clamp(angle(target-input.yaw),-turnLimit,turnLimit))
@@ -258,7 +258,7 @@ function hud(dt){
  bar(document.querySelector('.hp'),p.hp/p.max,p.lag/p.max)
  bar(document.querySelector('.mp'),c.mana/100)
  bar(document.querySelector('.sp'),c.stam/100)
- if(c.lock&&e.hp)point($('reticle'),e.rig.pin('aim'))
+ if(c.lock&&e.hp&&p.action?.name!=='Eye'&&p.action?.name!=='Ray')point($('reticle'),e.rig.pin('aim'))
  else $('reticle').hidden=true
  for(let i=0;i<4;i++){
   const slot=slots[i],delay=c.cd[i]

@@ -1,3 +1,5 @@
+import {makeShaft} from './shaft.js'
+import {enemyStroke} from './strike.js'
 import {castDynamics} from './castDynamics.js'
 import clocks from './clock159.json'
 const [[gradeStart,gradeEnd],[echoStart,echoEnd]]=clocks.Storm.post
@@ -109,7 +111,7 @@ function resolveField(fx,b,e){
   surface.begin();telemetry.rows=0;telemetry.models=telemetry.blades=0;telemetry.clips.length=0
   for(let batch of stack)batch.count=0
  }
- function push(){
+ function push(foe){
   let max=e.capacity()
   telemetry.lost+=e.dropped();telemetry.rows+=max;telemetry.peak=Math.max(telemetry.peak,max)
   for(let j=0;j<max;j++){
@@ -118,6 +120,7 @@ function resolveField(fx,b,e){
    if(k>=60){
     surface.line(k-60,pivot,aim,raw[x+7],raw[x+8],rgb,intensity,rgb,raw[x+15],phase)
    }else if(k>=30){
+    if(foe)continue
     surface.sprite(k-30,pivot,raw[x+7],raw[x+8],angle,rgb,intensity,phase)
    }else{
     const m=stack[k]
@@ -168,7 +171,7 @@ export async function ornaments(fx,key){
  }
  const b=all.get('u'),timeline=b.data.timeline
  const {exports:e}=await WebAssembly.instantiate(await build)
- const field=resolveField(fx,b,e)
+ const field=resolveField(fx,b,e),shaft=makeShaft(fx)
  const marks=new Float32Array(e.memory.buffer,e.readMarks(),17*6144)
  const mem=new Float32Array(e.memory.buffer)
  const [normal,white,tile,strength,roughness,metalness,gain,...tint]=b.data.steel
@@ -223,47 +226,9 @@ export async function ornaments(fx,key){
     screen(sh.pt,focus,2)
    }
    power.w=(name==='Fly'?Math.max(0,...[.84,2.391,4.275,5.907].map(k=>1-smooth(Math.abs(t-k),0,.27))):0)
-   if((name==='Eye'||name==='Ray')&&echo.z===0&&!(c.time<fx.afterStorm)){
-    // The pulse surfaces are refractive only. Attenuate them behind the
-    // skull and tie both pulses to their own launch, even under time warps.
-    const sight=local(fx.s.camera.position).sub(eye).normalize().dot(rig.opticalAxis())
-    let weight=0
-    for(const [i,[start,end]] of clocks[name].shot.entries()){
-     const [warm]=clocks[name].warm[i]
-     weight=Math.max(weight,smooth(t,warm,start)*(1-smooth(t,start,end)))
-    }
-    tone.y=-weight*smooth(sight,-.43,.14)
-    power.w=Math.max(power.w,-tone.y*.30)
-   }
    for(let s of fx.shots){
     if(s.beam){
-     const end=s.end
-     const first=e.capacity()
-     e.beam(end.x,end.y,end.z,s.age,s.life,+(s.id===80000002))
-     // Adapt the four source emitter envelopes to the existing strip passes.
-     // Width mapping is a browser approximation, applied before body clipping.
-     const age=s.age/s.life
-     for(let j=first;j<e.capacity();j++){
-      const at=j*17,id=marks[at]-60
-      const channel=[3,4,11,42].indexOf(id)
-      if(channel<0||marks[at+8]<1)continue
-      const lut=curves[channel],scale=lookup(lut[4]??lut[1],age)
-      // A ribbon width spans both sides of the axis. Retain the narrow
-      // socket connector and let the two glow passes share the source LUT.
-      const gain=lut[4]?scale:lookup(curves[0][4],age)
-      const span=Math.hypot(marks[at+4]-marks[at+1],marks[at+5]-marks[at+2],marks[at+6]-marks[at+3])
-      if(span<41)continue
-      const long=s.id===80000002
-      const attack=1-smooth(s.age,.048,.23)
-      const tail=smooth(s.age,s.life-.16,s.life)
-      const size=(long?(s.born>4?2.85:2.12):2.6)*(1+.39*attack)*(1-.56*tail)
-      const spine=channel<2
-      marks[at+7]*=Math.sqrt(gain)*(spine?size*1.45:Math.sqrt(size))
-      marks[at+8]*=gain*(spine?size*1.48:Math.sqrt(size))
-      if(spine){marks[at+14]*=1.2;marks[at+15]*=1.2}
-      if(lut[2])for(let k=0;k<3;k++)marks[at+11+k]*=lookup(lut[2],age,4,k)
-     }
-     power.w=Math.max(power.w,.69*Math.min(1,s.age*9,(s.life-s.age)*12))
+     power.w=Math.max(power.w,.74*Math.min(1,s.elapsed*12,(s.life-s.age)*13))
      fx.charge=1
     }else{
      const {src:h,p:z}=s,d=s.dir||s.end.clone().sub(z).normalize()
@@ -280,6 +245,8 @@ export async function ornaments(fx,key){
   }
   let leader=null
   for(const [k,joint,id,start,duration,x,y,z,pitch,yaw,roll,index]of timeline[+foe][1][name]||[]){
+   // The two eye casts use closed radial profiles throughout, including warm-up.
+   if(!foe&&(name==='Eye'||name==='Ray'))continue
    const age=t-start,span=lifespan(k,duration)
    if(age<0||age>=span||!gate(a,id))continue
    let pt=pin(joint)
@@ -310,7 +277,7 @@ export async function ornaments(fx,key){
    castDynamics(field.surface,u,target,pin,fx,leader,localFX.power)
    e.filterBody()
   }
-  field.push()
+  field.push(foe)
  }
  return function update(c){
   const {p,e:foe}=c
@@ -323,8 +290,14 @@ export async function ornaments(fx,key){
    add(0,78);add(1,79);add(2,77);add(3,6)
   }
   const protection=e.sampleSpace()
+  if(p.action?.name==='Eye'||p.action?.name==='Ray'){
+   const bone=i=>v().fromArray(mem,points+i*3)
+   shaft.draw(p,p.rig.pin('a6'),p.rig.pin('a11'),fx,curves,lookup,[
+    [bone(0).lerp(bone(1),.541),23],[bone(0).lerp(bone(1),.184),20.8],
+    [bone(2).lerp(bone(0),.38),16.2],[bone(2).lerp(bone(3),.181),18.6]])
+  }else{shaft.clear();if(__TEST__)fx.inspectBeam=null}
   ranks(p,foe)
-  if(fx.hitSpot&&fx.impactAge<.21){
+  if(!fx.incoming&&p.action?.name!=='Eye'&&p.action?.name!=='Ray'&&fx.hitSpot&&fx.impactAge<.21&&fx.hitSkill!==0&&fx.hitSkill!==3){
    const t=fx.impactAge/.21
    const color=fx.hitTint??new T.Color(1,.67,.214)
    field.surface.sprite(0,fx.hitSpot,111+79*t,88+61*t,.18,color,1-t)
@@ -334,7 +307,8 @@ export async function ornaments(fx,key){
   else{
    localFX.power.set(0,0,0,0);localFX.tone.set(0,0,1,1);localFX.echo.set(1,0,0,0)
   }
-  if(foe.action)emit(foe,p,true,c)
+  if(foe.action){emit(foe,p,true,c);enemyStroke(shaft,foe,c,fx)}
+  shaft.finish()
   field.finish()
   if(__TEST__&&window.review?.auditing){
    const a=new Int32Array(mem.buffer,protection,6)
