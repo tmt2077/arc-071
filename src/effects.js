@@ -124,7 +124,7 @@ export class Effects{
  impact(point,count,foe,k){
   const color=k===1||k===2?blue:gold
   this.burst(point,color,count>40?47:17,390)
-  this.hitSpot=point.clone();this.impactAge=0
+  this.hitSpot=point.clone();this.impactAge=0;this.hitSkill=foe?k:null;this.hitTint=new T.Color(color)
   this.labels.push({p:point.clone().add(v(0,rand()*48,70)),count,foe,age:0})
   if(!foe)this.red=.5
  }

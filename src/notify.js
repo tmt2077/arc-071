@@ -1,3 +1,4 @@
+import {castDynamics} from './castDynamics.js'
 import clocks from './clock159.json'
 const [[gradeStart,gradeEnd],[echoStart,echoEnd]]=clocks.Storm.post
 const discharge=clocks.Storm.shot.find(row=>row[2]===80009998)[0]
@@ -213,6 +214,7 @@ export async function ornaments(fx,key){
     screen(pin('a5'),focus,0)
     power.x=smooth(postTime,gradeStart,echoStart)*(1-smooth(postTime,discharge,gradeEnd))
    }
+
    const sh=fx.collapse
    if(sh&&c.time>=sh.at&&c.time-sh.at<1.76){
     e.scatterAt(sh.pt.x,sh.pt.y,sh.pt.z,c.time-sh.at,1)
@@ -251,18 +253,32 @@ export async function ornaments(fx,key){
       const gain=lut[4]?scale:lookup(curves[0][4],age)
       const span=Math.hypot(marks[at+4]-marks[at+1],marks[at+5]-marks[at+2],marks[at+6]-marks[at+3])
       if(span<41)continue
-      marks[at+7]*=Math.sqrt(gain)
-      marks[at+8]*=gain
+      const long=s.id===80000002
+      const attack=1-smooth(s.age,.048,.23)
+      const tail=smooth(s.age,s.life-.16,s.life)
+      const size=(long?(s.born>4?2.85:2.12):2.6)*(1+.39*attack)*(1-.56*tail)
+      const spine=channel<2
+      marks[at+7]*=Math.sqrt(gain)*(spine?size*1.45:Math.sqrt(size))
+      marks[at+8]*=gain*(spine?size*1.48:Math.sqrt(size))
+      if(spine){marks[at+14]*=1.2;marks[at+15]*=1.2}
       if(lut[2])for(let k=0;k<3;k++)marks[at+11+k]*=lookup(lut[2],age,4,k)
      }
      power.w=Math.max(power.w,.69*Math.min(1,s.age*9,(s.life-s.age)*12))
      fx.charge=1
     }else{
      const {src:h,p:z}=s,d=s.dir||s.end.clone().sub(z).normalize()
+     const begin=e.capacity()
      e.flight(s.id,h.x,h.y,h.z,z.x,z.y,z.z,d.x,d.y,d.z,s.age,s.wait,s.life,+!!s.hit)
+     for(let j=begin;j<e.capacity();j++){
+      const at=17*j,id=marks[at]-60
+      if(id!==3&&id!==11)continue
+      const width=s.final?1.14:s.rain?1.72:2.25
+      marks[at+7]*=width;marks[at+8]*=width
+     }
     }
    }
   }
+  let leader=null
   for(const [k,joint,id,start,duration,x,y,z,pitch,yaw,roll,index]of timeline[+foe][1][name]||[]){
    const age=t-start,span=lifespan(k,duration)
    if(age<0||age>=span||!gate(a,id))continue
@@ -273,8 +289,9 @@ export async function ornaments(fx,key){
     if(!cache.has(index))cache.set(index,pt.clone())
     pt=cache.get(index)
    }
-   const before=__TEST__?e.capacity():0
+   const before=e.capacity()
    e.command(k,pt.x,pt.y,pt.z,x,y,z,pitch,yaw,roll,start,duration,id,index)
+   if(!foe&&k===9&&e.capacity()>before)leader=v().fromArray(marks,before*17+1)
    if(__TEST__){
     field.telemetry.clips.push(k)
     if(window.review?.auditing){
@@ -289,7 +306,10 @@ export async function ornaments(fx,key){
     }
    }
   }
-  if(!foe)e.filterBody()
+  if(!foe){
+   castDynamics(field.surface,u,target,pin,fx,leader,localFX.power)
+   e.filterBody()
+  }
   field.push()
  }
  return function update(c){
