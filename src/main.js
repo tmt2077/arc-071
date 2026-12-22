@@ -48,7 +48,7 @@ function capture(){
 }
 function enter(close=false){
  if(!ready||s.meter?.open)return
- $('cover').hidden=true;running=true;input.portrait=close;c.intro=!close
+ $('cover').hidden=true;running=true;input.portrait=close;c.intro=!close;c.lock=!close&&c.e.hp>0
  audio.start();capture();last=performance.now()
 }
 function pause(open,title='暂停'){
@@ -66,7 +66,8 @@ let restartQueued=false
 function retry(){restartQueued=true}
 function resetAtBoundary(){
  restartQueued=false
- c.reset();c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,131,283))
+ $('modeNote').textContent=''
+ c.reset();c.track92=null;c.rest92=0;c.fit81=null;c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,131,283))
 }
 $('begin').onclick=()=>enter();$('study').onclick=()=>enter(true)
 $('fullscreen').onclick=fullscreen;$('resume').onclick=()=>pause(false);$('restart').onclick=()=>{retry();pause(false)}
@@ -77,7 +78,19 @@ function qualityLabel(){
  $('lighting').textContent='光照 · '+(s.quality===2&&s.enhanced?'增强':'基础')
  $('pixelCap').textContent='分辨率 · '+(s.cap?'上限 1080p':'自动')
 }
-$('sound').onclick=()=>{audio.mute=!audio.mute;audio.pause(paused);$('sound').textContent='声音 · '+(audio.mute?'关':'开')}
+$('sound').onclick=()=>{audio.mute=!audio.mute;audio.pause(paused);$('sound').textContent='总音 · '+(audio.mute?'关':'开')}
+const opponent99=['实战','站桩','空场']
+$('opponent').onclick=()=>{
+ c.opponent=(c.opponent+1)%opponent99.length
+ $('opponent').textContent='对手 · '+opponent99[c.opponent]
+ $('modeNote').textContent='继续后从广场重新开始'
+ retry()
+}
+$('music').onclick=()=>{
+ audio.setMusic(!audio.music)
+ $('music').textContent='配乐 · '+(audio.music?'开':'关')
+ $('music').setAttribute('aria-pressed',String(audio.music))
+}
 $('reload').onclick=()=>location.reload()
 const actions={Digit1:'Eye',Digit2:'Fly',Digit3:'Storm',Digit4:'Ray',Numpad1:'Eye',Numpad2:'Fly',Numpad3:'Storm',Numpad4:'Ray',KeyJ:'Light',KeyK:'Heavy',Space:'Dodge',KeyQ:'Block',KeyF:'Heal'}
 addEventListener('keydown',e=>{
@@ -89,7 +102,6 @@ addEventListener('keydown',e=>{
  if(['Backspace','Tab','Space','Home','F1'].includes(k))e.preventDefault()
  if(e.repeat)return
  if(k==='KeyG'){fullscreen();return}
- if(k==='KeyN'&&!e.repeat){audio.original.stop();audio.strict=!audio.strict;audio.post?.([-4,+audio.strict,0]);c.note(audio.strict?'原声战斗音效':'演示混音 · 含合成音效');return}
  if(k==='KeyM'){$('sound').click();if(!paused)c.note(audio.mute?'声音已关':'声音已开');return}
  if(k==='KeyH'||k==='F1'||k==='KeyP'||k==='Escape'){pause(!paused,k==='KeyH'||k==='F1'?'招式与操作':'暂停');return}
  if(paused)return
@@ -116,14 +128,20 @@ addEventListener('keydown',e=>{
 })
 addEventListener('keyup',e=>keys.delete(e.code))
 canvas.oncontextmenu=e=>e.preventDefault()
+// A button change while another mouse button is down is a mousedown, not
+// another pointerdown. Consume it before the browser starts auto-scrolling.
+addEventListener('mousedown',e=>{
+ if(e.button!==1||!running||paused||!ready||s.meter?.open)return
+ e.preventDefault();e.stopImmediatePropagation()
+ if(!cursor())capture()
+ c.toggleLock()
+},true)
+canvas.onauxclick=e=>{if(e.button===1)e.preventDefault()}
 canvas.onmousedown=e=>{
- if(!running||paused)return
+ if(!running||paused||!ready||(e.button!==0&&e.button!==2))return
  e.preventDefault();capture()
- if(e.button===1)c.toggleLock()
- else{
-  keys.add('Mouse'+e.button)
-  c.bufferAction(e.button===0?'Light':'Heavy')
- }
+ keys.add('Mouse'+e.button)
+ c.bufferAction(e.button===0?'Light':'Heavy')
 }
 addEventListener('mouseup',e=>keys.delete('Mouse'+e.button))
 addEventListener('mousemove',e=>{
@@ -132,12 +150,66 @@ addEventListener('mousemove',e=>{
  if(!e.movementX&&!e.movementY)return
  input.mouse=true;c.intro=false
  if(input.portrait){orbit+=e.movementX*.004;input.pitch=clamp(input.pitch-.0025*e.movementY,-.49,.45)}
- else {input.yaw=angle(input.yaw+.0025*e.movementX);input.pitch=clamp(input.pitch-.0024*e.movementY,-.95,.72)}
+ else {input.yaw=angle(input.yaw+.00168*e.movementX);input.pitch=clamp(input.pitch-.00157*e.movementY,-.95,.72)}
 })
 canvas.onwheel=e=>{if(running&&!paused)input.zoom=clamp(input.zoom*Math.exp(clamp(e.deltaY,-200,200)*.001),input.portrait?.272:.66,1.55)}
 addEventListener('blur',()=>{if(running&&!paused)pause(true)})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused)pause(true)})
 document.addEventListener('pointerlockchange',()=>{if(!cursor()&&running&&!paused)pause(true)})
+
+function cameraTrack92(c,src,yaw,pitch,t,dt,lock){
+ const {p,e}=c
+ const axis=e.hp?Math.atan2(e.p.y-p.p.y,e.p.x-p.p.x):p.yaw
+ if(!src||src.owner!==p.action){
+  src=c.track92={owner:p.action,base:axis,start:p.action.mark99?.clone()||p.p.clone(),yawVel:0,pitchVel:0}
+  src.base=p.action.front99??axis
+ }
+ const smoothAt=(a,b)=>smooth(t,a,b)
+ const open=smoothAt(.74,4.13)
+ const leave=smoothAt(14.54,17.46)
+ src.hold=open*(1-leave)
+ const arc=smoothAt(14.65,17.66)*(1-smoothAt(19.53,20.8))
+ const fall=smoothAt(19.51,20.13)
+ const release=smoothAt(20.8,23.64)
+ const track=angle(src.base+(-30+12.8*open-9.8*leave+8*smoothAt(17.55,19.45))*rad)
+ const back=lock?axis-12.5*rad:axis-41*rad
+ const desired=angle(track+angle(back-track)*release)
+ const tilt=(-8+3.8*src.hold+13.8*arc-4.5*release)*rad
+ const velocity=(d,k,limit,vel)=>mix(vel,clamp(k*d,-limit*rad,limit*rad),damp(10,dt))
+ src.yawVel=velocity(angle(desired-yaw),4.4,32+17*release,src.yawVel)
+ src.pitchVel=velocity(tilt-pitch,6.3,17+10*fall,src.pitchVel)
+ src.yaw=angle(yaw+dt*src.yawVel)
+ src.pitch=clamp(pitch+dt*src.pitchVel,-.74,.62)
+ const f=forward(src.base),r=forward(src.base+Math.PI/2)
+ const pivot=src.start.clone().addScaledVector(f,-566).addScaledVector(r,428)
+ pivot.z+=667
+ const combat=e.hp?p.p.clone().lerp(e.p,.34):p.p.clone()
+ const groundZ=e.hp?mix(p.p.z,e.p.z,.35):p.p.z
+ const point=p.p.clone().addScaledVector(forward(src.yaw+Math.PI/2),108)
+ point.addScaledVector(f,clamp(c.gap*.135,0,182))
+ point.lerp(pivot,smoothAt(1.45,3.51)).lerp(combat,leave)
+ point.z=mix(groundZ+228,pivot.z,open)
+ point.z=mix(point.z,groundZ+374+311*arc-135*fall,leave)
+ const end=p.p.clone().addScaledVector(forward(src.yaw+Math.PI/2),121)
+ end.addScaledVector(forward(axis),Math.min(c.gap*.105,170));end.z+=221
+ point.lerp(end,release)
+ // Continuous perspective. FOV no longer snaps when the two-body section ends.
+ const distance=1190+2025*src.hold+775*leave+240*arc-172*fall
+ src.dist=mix(distance,930+clamp(260-.18*c.gap,55,240),release)
+ src.fov=74+8.0*src.hold+4.8*arc
+ src.point=point
+ return src
+}
+function filter92(src,dt){
+ if(!src.centre){src.centre=focus.clone();src.rate=v()}
+ const dx=src.point.clone().sub(src.centre)
+ const limit=src.owner.t<3?752:536
+ const v92=dx.multiplyScalar(5.32).clampLength(0,limit)
+ src.rate.lerp(v92,damp(10,dt))
+ src.centre.addScaledVector(src.rate,dt)
+ return src.centre
+}
+
 function camera(dt){
  const {p,e,gap,aim}=c
  const move=p.vel.length()>12
@@ -153,37 +225,50 @@ function camera(dt){
  const high=clamp(p.rig.pin('pelvis').z-p.p.z-195,0,620)
  const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&(!p.action||p.action.to!==undefined)&&!c.winded)
  const cast81=p.action?.name==='Storm'?p.action.t:-1
+ const shot92=cast81>=0&&(aim||(!e.hp&&!input.mouse))&&!close&&eye<.01?cameraTrack92(c,c.track92,input.yaw,input.pitch,cast81,dt,c.lock):null
+ if(shot92)c.rest92=1.22
+ else{c.track92=null;c.rest92=Math.max(0,(c.rest92||0)-dt)}
  const combo=formation81(cast81)
- const split81=smooth(cast81,.42,1.32)*(1-smooth(cast81,14.15,15.92))
+ const split81=smooth(cast81,.42,1.32)*(1-smooth(cast81,14.86,16.7))
  const array=smooth(combo,1.266667,2.29)*(1-smooth(combo,8.31,9.47))
  const gather=smooth(combo,4.95,6.41)*(1-smooth(combo,8.14,9.09))
  let d=c.intro?1120:930+airborne*350+(runningFast?102:0)
- if(aim){
+ if(shot92){
+  input.yaw=shot92.yaw;input.pitch=shot92.pitch;d=shot92.dist
+ }else if(aim){
   let cast=p.action?.name
   const ray=cast==='Eye'||cast==='Ray'||(cast81>=0&&combo<0),rain=combo>=0
   const offset=ray?40:rain?19-array*10+gather*14:cast==='Fly'?24:12.5+21*(1-smooth(gap,320,860))
   const target=Math.atan2(e.p.y-p.p.y,e.p.x-p.p.x)-offset*rad
-  const turnLimit=dt*(c.lock?194:152)*rad
-  input.yaw=angle(input.yaw+clamp(angle(target-input.yaw),-turnLimit,turnLimit))
+  const turnLimit=dt*mix(c.lock?194:152,54,smooth(c.rest92,0,.76))*rad
+  const err=angle(target-input.yaw)
+  const step=mix(err,err*damp(4.65,dt),smooth(c.rest92,0,.72))
+  input.yaw=angle(input.yaw+clamp(step,-turnLimit,turnLimit))
   input.pitch=mix(input.pitch,(ray?-8:rain?mix(-9.3-airborne*7.6,25.4-gather*5.3-19.2*smooth(combo,7.81,8.51),array):-12.5-airborne*7.5)*rad,clamp(5*dt))
   d+=clamp(260-.18*gap,55,240)+(rain?90:ray?-139+133*split81:0)
   if(array)d=mix(d,1530+gather*148-315*smooth(combo,7.97,8.42),array)
-  if(gap>3450)c.lock=false
+  // Manual lock survives distance changes and attack transitions.
  }else if(!input.mouse&&!c.intro&&input.settling>0)input.pitch=mix(input.pitch,(close?-2:-6)*rad,clamp(5.1*dt))
  if(!input.mouse||!close)orbit+=angle((close?p.yaw+169*rad-input.yaw:0)-orbit)*damp(7,dt)
  if(!close&&Math.abs(orbit)<.001)orbit=0
  const ordinary75=aim&&!close&&!['Eye','Fly','Storm','Storm60','Ray'].includes(p.action?.name)
- const near75=ordinary75?1-smooth(gap,345,876):0
- const smoothing75=damp(near75>c.swing75?5.65:7.5,dt)
+ const compose93=shot92&&c.lock?smooth(cast81,20.8,23.64):0
+ const near75=(ordinary75?1:compose93)*(1-smooth(gap,345,876))
+ const smoothing75=damp(mix(near75>c.swing75?5.65:7.5,1.75,smooth(c.rest92,0,.81)),dt)
  c.swing75=mix(c.swing75,near75,smoothing75)
- c.legacy75=mix(c.legacy75,ordinary75?21*(1-smooth(gap,320,860)):0,smoothing75)
+ c.legacy75=mix(c.legacy75,(ordinary75?1:compose93)*21*(1-smooth(gap,320,860)),smoothing75)
  d-=141*c.swing75
- const impulse=Math.min(1.5,c.shake),kick=impulse*impulse
+ const impulse=Math.min(1.5,c.shake),hold99=shot92?.hold||0,kick=impulse*impulse*(1-hold99)
+ const end99=cast81>=0?p.action.age-25.724631:10
+ shade99(end99)
  let yaw=input.yaw+orbit+(c.legacy75-77*c.swing75)*rad+kick*(.006*Math.sin(c.time*75)+.0027*Math.sin(c.time*133)),pitch=input.pitch+kick*(.0062*Math.sin(c.time*93)+.002)
  d-=kick*13
- const subjects81=cast81>=0&&aim&&!close&&eye<.01?gatherSplit81(c):null
- if(subjects81&&split81>0)d=mix(d,frameSplit81(c,subjects81,input.yaw,input.pitch,cast81),split81)
- arm=mix(arm,mix(d,415,eye)*input.zoom,damp(6,dt))
+ const subjects81=cast81>=0&&(aim||shot92)&&!close&&eye<.01?gatherSplit81(c):null
+ if(shot92&&subjects81){
+  subjects81.rawPoint=shot92.point.clone()
+  d=Math.max(d,shot92.dist*clamp(1/input.zoom,.8,.97))
+ }else if(subjects81&&split81>0)d=mix(d,frameSplit81(c,subjects81,input.yaw,input.pitch,cast81),split81)
+ arm=mix(arm,mix(d,415,eye)*mix(input.zoom,clamp(input.zoom,1,1.13),hold99),damp(6,dt))
  const rise=p.vel.length()>240&&!p.action?193:221
  let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
  target.addScaledVector(forward(input.yaw+Math.PI/2),(aim?121:c.intro?131:103)*(1-eye))
@@ -195,7 +280,8 @@ function camera(dt){
  if(!p.hp)target.copy(p.p).add(v(0,0,115))
  if(eye>0)target.lerp(p.rig.pin('head').add(v(0,0,-10+17*smooth(.63-input.zoom,.0,.33))),eye)
  if(subjects81?.point)target.lerp(subjects81.point,split81)
- focus.lerp(target,clamp(dt*(close?9:p.action?.name==='Dodge'?7:10.5)))
+ if(shot92)focus.copy(filter92(shot92,dt)).lerp(shot92.point,.44*smooth(cast81,22.1,23.7))
+ else focus.lerp(target,damp(c.rest92>0?6:close?9:p.action?.name==='Dodge'?7:11.5,dt))
  // The swing arm and the obstacle ray share the same pivot. The tracking
  // target remains independent, so the swing cannot accumulate each frame.
  const aim75=focus.clone()
@@ -206,6 +292,13 @@ function camera(dt){
   aim75.z-=39*c.swing75
  }
  const end=aim75.clone().addScaledVector(forward(yaw),-arm*Math.cos(pitch));end.z-=arm*Math.sin(pitch)
+ // Reserve clearance ahead of the plinth along the back wall. Ease the
+ // reach continuously before doing the exact per-mesh obstruction sweep.
+ if(shot92&&end.x< -21435&&aim75.x>end.x+100&&Math.abs(end.y)<2900){
+  const over=-21435-end.x
+  const trim=(over-276*Math.tanh(over/276))*(1-smooth(Math.abs(end.y),2260,2900))
+  end.lerp(aim75,clamp(trim/(aim75.x-end.x),0,.42))
+ }
  if(s.levels){
   const desired=aim75.distanceTo(end)
   let visible=s.levels.collision(aim75,end,aim&&!close)
@@ -224,12 +317,12 @@ function camera(dt){
  // The recorded lens angles use a 4:3 horizontal gate with a fixed vertical field.
  // Resolve the vertical angle only once, including the continuous portrait transition.
  const vista=74+10*smooth(pitch/rad,-4,10.5)
- const fov=mix(mix(c.lock?74:runningFast?79:vista,99.4-5.2*gather,array),51,eye)-4.25*c.swing75
+ const fov=(shot92?shot92.fov:mix(mix(c.lock?74:runningFast?79:vista,99.4-5.2*gather,array),51,eye))-4.25*c.swing75
  cam.fov=2*Math.atan(Math.tan(rad*fov*.5)/Math.min(4/3,cam.aspect))/rad
  // Leave room for both soles during lift and recoil. Adjust the optical
  // axis about the camera only, without driving the collision arm or aim.
  let floorTrim=0
- if(array&&aim&&!close){
+ if(array&&aim&&!close&&!shot92){
   const low=Math.atan(.856*Math.tan(cam.fov*rad*.5))
   const optical=Math.atan2(aim75.z-end.z,Math.hypot(aim75.x-end.x,aim75.y-end.y))
   const cs=Math.cos(yaw),sn=Math.sin(yaw)
@@ -243,8 +336,15 @@ function camera(dt){
  clearance=Math.min(floorTrim,mix(clearance,floorTrim,damp(5.8,dt)))
  if(!array||close)clearance=0
  if(clearance<0)cam.rotateX(clearance)
- c.kickView70(cam,dt,eye)
+ c.kickView70(cam,dt,Math.max(eye,hold99*.011))
  if(subjects81||c.fit81)fitSplit81(c,subjects81,cam,aim75,end,split81,yaw,dt)
+ // One brief, zero-ended impulse anchored to the root impact, never a perpetual shake.
+ if(end99>0&&end99<.376&&eye<.01){
+  const w=smooth(end99,0,.036)*(1-smooth(end99,.045,.376))
+  cam.rotateX(w*(.0128*Math.sin(end99*64)+.0042*Math.sin(end99*115)))
+  cam.rotateY(.0057*w*Math.sin(end99*83))
+  cam.position.y+=w*(5.8*Math.sin(end99*59)-2.5*Math.sin(end99*86))
+ }
  cam.updateProjectionMatrix();cam.updateMatrixWorld()
  if(__TEST__)window.review?.auditView?.(cam)
  s.eye=eye;s.distance=cam.position.distanceTo(view(p.rig.pin('head')))
@@ -252,7 +352,7 @@ function camera(dt){
 }
 function bar(node,h,lag){
  node.querySelector('b').style.transform='scaleX('+clamp(h)+')'
- if(lag!==undefined)node.querySelector('i').style.transform='scaleX('+clamp(lag)+')'
+ if(lag!==undefined&&node.querySelector('i'))node.querySelector('i').style.transform='scaleX('+clamp(lag)+')'
 }
 function point(el,pt){
  let x=view(pt).project(s.camera)
@@ -278,14 +378,15 @@ function hud(dt){
  $('stats').classList.toggle('faint',p.hp/p.max<.25)
  $('stats').classList.toggle('spent',c.winded)
  $('stats').classList.toggle('measured',info)
- bar(document.querySelector('.hp'),p.hp/p.max,p.lag/p.max)
+ bar(document.querySelector('.hp'),p.hp/p.max)
  bar(document.querySelector('.mp'),c.mana/100)
  bar(document.querySelector('.sp'),c.stam/100)
+ caption($('lockState'),e.hp?(c.lock?'已锁定':'自由视角'):'无目标')
  if(c.lock&&e.hp&&p.action?.name!=='Eye'&&p.action?.name!=='Ray')point($('reticle'),e.rig.pin('aim'))
  else $('reticle').hidden=true
  for(let i=0;i<4;i++){
   const slot=slots[i],delay=c.cd[i]
-  const cls='sig'+(delay?' busy':'')+(c.mana<[19,23,42,32][i]?' dim':'')+(p.action?.skill===i?' lit':'')
+  const cls='sig'+(delay?' busy':'')+(p.action?.skill===i?' lit':'')
   if(slot.className!==cls)slot.className=cls
   if(delay){
    const phase=Math.round(250*delay/[4.8,7.5,18,14][i])*.4
@@ -315,17 +416,21 @@ function frame(now){
 }
 async function stepFrame(now){
  const started=performance.now(),elapsed=(now-last)/1000;last=now
- if(paused){if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
+ if(paused){s.busy103=false;if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
  const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
  const dt=auditStep||clamp(elapsed,.0001,.1)
+ s.busy103=running&&(!s.delivery.finish||s.levels.stats.pending>0)&&(s.cost103>13||elapsed>.024)
  const probe=__TEST__&&running&&window.review?.collect,marks=probe?[performance.now()]:null
  if(running){
   const freeze=Math.min(c.stun,dt),gameDelta=dt-freeze*.86
   c.stun-=freeze
   const n=Math.ceil(gameDelta*60)
-  for(let i=0;i<n;i++)c.step(gameDelta/n)
-  fx.sound?.live?.plan90(c.p.action,c.stun,elapsed)
+  for(let i=0;i<n;i++){
+   c.ground.more97=i+1<n
+   c.step(gameDelta/n)
+  }
+  fx.sound?.live?.plan90(c.p.action,c.stun,elapsed,c.p.rig)
   if(c.score.received>0&&input.portrait&&c.p.hurt>0)input.portrait=false
  }else{c.time+=dt}
  if(probe)marks.push(performance.now())
@@ -346,6 +451,8 @@ async function stepFrame(now){
  if(running)fx.sound?.live?.measure90(started)
  if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
  if(__TEST__&&running)window.review?.inspectFrame?.()
+ const cost103=Math.min(40,performance.now()-started)
+ s.cost103=(s.cost103??cost103)*.842+cost103*.158
  s.meter?.update(elapsed*1000,running&&info&&!clean,performance.now()-started)
  frames++;timer+=elapsed
  if(timer>=1){
@@ -533,17 +640,20 @@ async function boot(token){
   // Allow the first few upgrades to land, without gating input on the network.
   const start=performance.now()
   let tail=0,ramp=0
+  const previewAudio103=fx.sound
+  fx.sound=null
   while(tail<3&&performance.now()-start<660){
    await new Promise(requestAnimationFrame)
    const stats=s.levels.stats
    const lastCount=stats.received
-   c.pose(.016);camera(.016);s.levels.refresh(c,.016,false,true)
+   c.step(1/60);c.pose(.016);camera(.016);fx.render(c,.016);s.levels.refresh(c,.016,false,true)
    if(stats.pending===0)tail++
    else tail=0
    if(lastCount!==stats.received||!tail||tail===4)s.illumination.draw(c)
    ramp=Math.max(ramp,Math.min(1,(performance.now()-start)/660),Math.min(.975,stats.received/83))
    progress(.95+.045*ramp,'铺设高精度场景')
   }
+  fx.sound=previewAudio103
   await uiReady
   linked.finish()
   if(__TEST__)s.preheat=linked.stats
@@ -780,4 +890,10 @@ function fitSplit81(c,pose,cam,pivot,end,split,yaw,dt){
   state.expand=drift(state.expand,extra)
   cam.fov=Math.min(95,cam.fov+state.expand)
  }
+}
+
+let shadeWas99=0
+function shade99(delta){
+ const k=delta<0?smooth(delta,-1,0):1-smooth(delta,0,1)
+ if(k!==shadeWas99){shadeWas99=k;$('veil99').style.opacity=String(k)}
 }

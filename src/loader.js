@@ -250,6 +250,7 @@ export async function load(token,status,raw){
   async function apply(k){
    const blocks=[]
    await queue(groups[k],3,async (item,i)=>{blocks[i]=await fetchOne(item)})
+   if(s.busy103)await tick()
    const bank=await inflate(blocks)
    await tick()
    if(k[0]==='q'||k==='t')await actor.promote(k,bank,s.renderer)

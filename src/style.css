@@ -147,3 +147,29 @@ kbd{float:right;font:.87em Arial,sans-serif;color:#ffdd9d;letter-spacing:.04em}
 @media(max-width:670px){#choose{gap:0;flex-wrap:wrap;max-width:90vw}#choose button{font-size:.95em;padding:.8em}#frameStats{font-size:11px}#gauge{margin:auto}}
 
 .readout{gap:.3em;white-space:nowrap}.readout b{font-size:1.5em}.readout span{font-size:.83em;color:#e9dfc8}#frameStats{width:23.5em}
+
+/* The fill and its track end on the same pixel, including when depleted. */
+#stats .bar:before{display:none}
+#stats .bar b{box-shadow:none}
+#stats .hp b{background:#f4efdf}
+#stats.faint .hp b{background:#e36346}
+#tools{display:grid;grid-template-columns:1fr auto;gap:.55em 0;line-height:1.4;text-align:right}
+#tools .row99{grid-column:2;justify-self:end}
+#tools #again{grid-row:2;grid-column:1}
+#tools #fps{grid-row:1;grid-column:1}
+#tools .row99+ .row99{font-size:.94em;color:#f1eadb}
+#tools .row99+ .row99 b{font-family:var(--serif)}
+#lockState{display:inline-block;min-width:4em;text-align:left}
+#menu .panel{width:min(91vw,50em);max-height:94vh}
+#menu .panel h2{margin:.34em 0 .45em}
+#menu .guide{padding:.78em 0 .55em}
+#menu .guide p{margin:.67em 0}
+#menu .practice99{margin:.7em 0 .15em;display:flex;gap:1.1em;align-items:center}
+#menu .practice99 button{white-space:nowrap;font-size:.83em;color:var(--gold)}
+#menu .practice99 .tip{margin:0;letter-spacing:.015em}
+#modeNote{display:block;color:#ffcfa4;font-size:.9em}
+#menu .actions{gap:.42em}
+#menu .actions button{padding:.65em 1.08em;flex:1 1 auto;white-space:nowrap}
+@media(max-width:760px){#tools{font-size:12px}#tools #fps{font-size:10px}#menu .practice99{align-items:flex-start}}
+
+#veil99{position:fixed;inset:0;pointer-events:none;opacity:0;will-change:opacity;background:radial-gradient(ellipse farthest-corner at 50% 50%,rgba(6,6,14,.061) 0%,rgba(8,7,16,.086) 27%,rgba(8,7,16,.16) 56%,rgba(6,6,15,.41) 83%,rgba(5,5,12,.6) 100%)}

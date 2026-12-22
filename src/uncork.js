@@ -102,6 +102,32 @@ self.onmessage=async({data})=>{
   const b=new Uint8Array(block,boundary+4)
   if(meta.restore)restore(b,meta.restore)
   if(meta.packing)await decodeMesh(b,meta)
+  if(meta.dp92){
+   await codec.ready
+   for(const [part,size]of Object.entries(meta.dp92)){
+    const [[at,n],vertices]=meta.tiers[part]
+    const T=vertices<65536?Uint16Array:Uint32Array
+    const count=n/T.BYTES_PER_ELEMENT
+    const source=b.subarray(at,at+n)
+    const decoded=new T(count),bytes=new Uint8Array(decoded.buffer)
+    if(size<0){
+     codec.decodeIndexSequence(bytes,count,T.BYTES_PER_ELEMENT,source.subarray(0,-size))
+     source.set(bytes)
+     continue
+    }
+    codec.decodeIndexBuffer(bytes,count,T.BYTES_PER_ELEMENT,source.subarray(0,size))
+    const order=source.slice(size,size+Math.ceil(count/15))
+    const dst=new T(b.buffer,b.byteOffset+at,count)
+    for(let i=0,r=0;i<count;i+=3){
+     if(i%15===0)r=order[(i/15)|0]
+     const k=r%3
+     r=(r/3)|0
+     dst[i]=decoded[i+k]
+     dst[i+1]=decoded[i+(k+1)%3]
+     dst[i+2]=decoded[i+(k+2)%3]
+    }
+   }
+  }
   if(meta.shuffle)for(let i=0;i<meta.t.length;i++){
    const [length,codec,ref]=meta.t[i]
    if(length!=='ref'&&ref[1]&&meta.shuffle[i])undoBlocks(b.subarray(ref[0],ref[0]+ref[1]),codec,meta.shuffle[i])

@@ -38,7 +38,9 @@ if(vViewPosition.z>2600.){
  vec3 air=northSky(h)+solarIce(mu);
  vec3 shadowedAir=mix(vec3(.237,.379,.567),air*.751,smoothstep(92.,631.,path));
  vec3 scatter=mix(shadowedAir,air*.889,layer);
- float pass=exp(-thickness)*(1.-bank);
+ float stone101=smoothstep(117.,270.,path)*(1.-smoothstep(1520.,2310.,path))*smoothstep(-24.,92.,altitude);
+ float pass=exp(-thickness*(1.-.205*stone101))*(1.-bank);
+ scatter*=1.-.069*stone101;
  vec3 base=gl_FragColor.rgb;
  float underSnow=smoothstep(67.,360.,path)*ceiling;
  float energy=dot(base,vec3(.2126,.7152,.0722));

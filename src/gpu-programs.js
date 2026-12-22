@@ -110,6 +110,23 @@ export async function programs(r){
    if(refs[i]!==record){changed=true;refs[i]=record}
   }
   if(changed){
+   // Cache by ordered resource identity, scoped to the program and device.
+   // Weak edges leave released views eligible for collection. Keep all lookups
+   // above: bone textures, dynamic targets and resident tiles can still change.
+   let node=prog.groups95??=new WeakMap()
+   for(let i=0;i<rows.length-1;i++){
+    const key=refs[i]
+    let sub=node.get(key)
+    if(!sub){sub=new WeakMap();node.set(key,sub)}
+    node=sub
+   }
+   const tail=refs[rows.length-1]
+   const shared=node.get(tail)
+   if(shared){
+    cache.group=shared
+    if(__TEST__)counters.reuse95=(counters.reuse95||0)+1
+    return shared
+   }
    const entries=[]
    for(let i=0;i<rows.length;i++){
     const [binding,key,kind,sampled]=rows[i],rec=refs[i]
@@ -117,6 +134,7 @@ export async function programs(r){
     if(sampled)entries.push({binding:binding+1,resource:key==='zAtlas'||key==='depthNow'?pointSampler:rec.samp})
    }
    cache.group=device.createBindGroup({layout:prog.layout,label:'Maps '+prog.index,entries})
+   node.set(tail,cache.group)
    counters.binds++
   }
   return cache.group

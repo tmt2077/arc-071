@@ -69,6 +69,8 @@ export class Rig {
   this.castClock=all.get('u').data.castClock
   const o=bank.data[role];this.foe=role==='b'
   this.mat=materials(this,mats,wrinkles)
+  // Keep the baked channels intact. These are private material instances.
+  if(this.foe)this.contact95=this.mat.filter(m=>m.emissive).map(m=>[m,m.emissive.clone()])
   this.body=model(bank,o,this.mat);this.bones=this.body.skeleton.bones;this.pins=o.pins
   if(this.foe)this.body.scale.setScalar(1.2)
   this.clips=source?{Orbit52:source.clips.Orbit52}:Object.fromEntries(Object.entries(o.a).map(([k,a])=>[k,clip(bank,a)]))
@@ -144,11 +146,11 @@ export class Rig {
   const at=clamp(x/Math.max(.01,c.duration))*(c.n-1)
   const row=Math.min(c.n-2,Math.floor(at)),phase=at-row
   const whole=reaction.full85===true&&u.action?.name===reaction.clip
-  const gain=reaction.force*(whole?.24*(1-smooth(this.blend,0,1)):1)*smooth(reaction.time,0,.026)*(1-smooth(reaction.time,.101,.305))
+  const gain=reaction.force*(whole?.31*(1-smooth(this.blend,0,1)):1)*smooth(reaction.time,0,.026)*(1-smooth(reaction.time,.101,.305))
   const scratch=this.recoilScratch70??={
    first:new T.Quaternion(),prev:new T.Quaternion(),next:new T.Quaternion(),add:new T.Quaternion(),
    // spine_01, spine_02, spine_03, neck_01, head, clavicle_l, clavicle_r.
-   joints:[[3,.46],[4,.46],[5,.46],[6,.46],[7,.44],[9,.40],[30,.40]]
+   joints:[[3,.66],[4,.66],[5,.66],[6,.66],[7,.61],[9,.55],[30,.55]]
   }
   const {first,prev,next,add,joints}=scratch
   const frames=c.frames
@@ -200,7 +202,7 @@ export class Rig {
    }
    this.moving=speed>1
   }
-  const fade=!act ? .19 : act.name.startsWith('R85')?(act.name==='R85d'?.0001:.10):act.name.startsWith('Flinch')?.074:act.name==='Fall'?.17:act.to!==undefined&&!this.foe?.071:act.name.startsWith('Slip')?.076:.124
+  const fade=!act ? .19 : act.name.startsWith('R85')?(act.name==='R85d'?.058:.083):act.name.startsWith('Flinch')?.074:act.name==='Fall'?.17:act.to!==undefined&&!this.foe?.071:act.name.startsWith('Slip')?.076:.124
   this.blend=clamp(this.blend+dt/fade)
   if(this.blend<1){
    const w=1-smooth(this.blend,0,1)
@@ -210,13 +212,28 @@ export class Rig {
    }
   }
   if(this.foe)this.recoil70(u,dt,reset)
-  if(this.gear)for(let i=0;i<this.gear.length;i++)this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
+  if(this.gear)for(let i=0;i<this.gear.length;i++){
+   this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
+   if(i===0){
+    // weapon_02b is exported with its origin at the point, the guard joint
+    // sits 234.97906 cm down +Z. The actor's blade axis points the other way.
+    const held101=act?.name==='Light'||act?.name==='Chain'
+    const prop101=this.gear[i]
+    prop101.position.z=held101?234.97906:0
+    prop101.quaternion.set(held101?1:0,0,0,held101?0:1)
+   }
+  }
   this.body.updateMatrixWorld(true)
   if(act?.name==='Ray')this.sight(act.t,other)
   if(act?.name==='Storm'||act?.name==='Orbit52')orbitSight63(this,act.t,other,act.name==='Orbit52')
  }
  update(u,time,dt,reset=false){
   if(reset||time!==this.solved)this.solve(u,time,dt,reset)
+  if(this.foe&&(u.flash||this.contactLit95)){
+   const k=reset?0:u.flash*u.flash
+   for(const [m,b] of this.contact95)m.emissive.setRGB(b.r+1.1*k,b.g+.185*k,b.b+.045*k)
+   this.contactLit95=k>0
+  }
   if(this.resetSecondary){reset=true;this.resetSecondary=false}
   if(this.hair){expression(this);this.hair.userData.animate(u,time,dt,reset)}
   this.fabric(u,time,dt,reset)

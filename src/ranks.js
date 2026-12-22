@@ -21,6 +21,8 @@ export function connectRanks(fx,b,e,audit){
  const colors=mesh.instanceColor.array,m=mesh.instanceMatrix.array
  const eye=new T.Vector3(),basis=new T.Vector3()
  const put=(k,q)=>q.toArray(pose,3*k)
+ const pins23=[1,5,6,8,9,10,22,41,42,43,55,72,74,75,77,78,79,80,83,87,91,102,106,107,111,118,119,120,121,125,126,127,128,132,134,136,137,139,141,142,146,147,149,151,152,154,156,157,161,162,165,166,169,170,173,180,183],guard23=new Float32Array(mem,e.bladePose23(),pins23.length*3)
+ const mark23=new T.Vector3()
  return (p,foe)=>{
   const action=p.action
   mesh.count=0;mesh.visible=false
@@ -33,6 +35,10 @@ export function connectRanks(fx,b,e,audit){
   put(10,local(basis.setFromMatrixColumn(cam.matrixWorld,0)))
   put(11,local(basis.setFromMatrixColumn(cam.matrixWorld,1)))
   pose[36]=1.065/cam.projectionMatrix.elements[0];pose[37]=1.065/cam.projectionMatrix.elements[5]
+  for(let j23=0;j23<pins23.length;++j23){
+   mark23.setFromMatrixPosition(p.rig.bones[pins23[j23]].matrixWorld)
+   local(mark23).toArray(guard23,3*j23)
+  }
   const n=e.setCeil(p.p.x,p.p.y,p.p.z,heading.x,heading.y,heading.z,t)
   if(n>count)throw Error('剑阵实例超出容量')
   if(__TEST__){audit.swarm=Array.from(stats);audit.maxRanks=Math.max(audit.maxRanks||0,n)}

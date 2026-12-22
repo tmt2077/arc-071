@@ -170,6 +170,119 @@ function resolveField(fx,b,e){
 const has=(a,id)=>a.clip.ev.some(([k,t,d,n])=>k==='buff'&&id===n&&a.t>=t&&a.t<t+d)
 const gate=(a,id)=>id===0||id===-800014?!id||![800014,800015,800016,800017].some(k=>has(a,k)):id<0?!has(a,-id):has(a,id)
 const lifespan=(k,d)=>d>.0001?d:k===30?1.76:k===21||k===34?.83:k===20||k===33?.56:k===26||k===27?1.02:k===25||k===35?.55:k===24?.53:.36
+// Existing hero motion and T_Streak_Soft_Trail_06, additive layer 11.
+function edges101(fx,surface){
+ const windows101={"Light":[[[0.468735009431839,1.9601459801197052],[2.4713966846466064,2.979902982711792]],[[0.7806860208511353,1.0589890480041504]]],"Chain":[[[0.4402121901512146,1.7780980467796326],[2.329200506210327,3.667086601257324]],[[0.5918350219726562,1.8385130167007446],[2.3810009956359863,2.767003059387207]]]},path101=[[66, 65, 64, 43, 42, 41, 40, 6, 5, 4, 3, 1, 0], [31, 10, 9, 8, 7, 6, 5, 4, 3, 1, 0]]
+ const lanes=[0,1].map(()=>({i:0,n:0,key:-1,points:Array.from({length:48},()=>({tip:v(),axis:v(),time:0,weight:0}))}))
+ const qa=new T.Quaternion(),qb=new T.Quaternion(),scale=v(),off=v(),step=v(),previous=v(),corners=[v(),v(),v(),v()]
+ const scratch=v(),up=v(0,0,1)
+ let owner=null,oldT=0,oldClock=0,oldYaw=0
+ const bands=[
+  // outer edge, inward extent, tint gain, transverse mask range.
+  [5,67,.102,.393,.993],[3.6,12,.155,.005,.991],[-14,31,.044,.005,.991]
+ ]
+ function locate(dst,side,rig,clip,at,u,world,yaw){
+  const tip=dst.tip,axis=dst.axis,path=path101[side]
+  if(side)tip.set(0,0,234.97906)
+  else tip.set(-11.877,-.002,261.572)
+  axis.set(0,0,1)
+  if(u>=.999999){
+   const mat=rig.bones[path[0]].matrixWorld
+   tip.applyMatrix4(mat);axis.transformDirection(mat)
+   tip.set(-tip.z,tip.x,tip.y);axis.set(-axis.z,axis.x,axis.y)
+   return
+  }
+  // Intermediate animation samples, not a straight chord through the actor.
+  // Only traverse the 11 / 13 bones that lead to the real weighted tip.
+  const f=Math.min(1,at/clip.duration)*(clip.n-1),j=Math.min(clip.n-2,Math.floor(f)),k=f-j,x=clip.frames
+  for(let h=0;h<path.length;h++){
+   const i=path[h],l=j*clip.sz+i*10,r=l+clip.sz
+   qa.fromArray(x,l+3).slerp(qb.fromArray(x,r+3),k).normalize()
+   scale.set(mix(x[l+7],x[r+7],k),mix(x[l+8],x[r+8],k),mix(x[l+9],x[r+9],k))
+   if(i===65)off.set(0,0,0)
+   else off.set(i?mix(x[l],x[r],k):0,i?mix(x[l+1],x[r+1],k):0,mix(x[l+2],x[r+2],k))
+   tip.multiply(scale).applyQuaternion(qa).add(off);axis.multiply(scale).applyQuaternion(qa)
+  }
+  const a=oldYaw+Math.atan2(Math.sin(yaw-oldYaw),Math.cos(yaw-oldYaw))*u
+  tip.applyAxisAngle(up,a).add(off.lerpVectors(previous,world,u));axis.applyAxisAngle(up,a).normalize()
+ }
+ function submit(item,l,r,ul,ur,wl,wr,scaleSide){
+  const {position,uv,tint,phase}=item.geo.attributes
+  for(let band=0;band<bands.length;band++){
+   if(item.i>=item.n)return
+   const spec=bands[band],k=4*item.i++
+   const outer=spec[0]*scaleSide,inner=-spec[1]*scaleSide,amp=spec[2]
+   corners[0].copy(l.tip).addScaledVector(l.axis,outer)
+   corners[1].copy(l.tip).addScaledVector(l.axis,inner)
+   corners[2].copy(r.tip).addScaledVector(r.axis,inner)
+   corners[3].copy(r.tip).addScaledVector(r.axis,outer)
+   for(let n=0;n<4;n++){
+    const v=corners[n],gain=Math.min(1,amp*(n<2?wl:wr))
+    position.setXYZ(k+n,v.x,v.y,v.z)
+    uv.setXY(k+n,.125+.805*(n<2?ul:ur),n===0||n===3?spec[3]:spec[4])
+    tint.setXYZW(k+n,.84,.91,1,Math.floor(gain*255.999)/255)
+    phase.setXY(k+n,0,0)
+   }
+  }
+ }
+ function draw(lane,side,now,envelope){
+  const item=surface.entries[11]
+  if(!item||lane.n<2)return
+  let r=lane.points[lane.i],distance=0
+  const life=side?.083:.101,arc=side?174:258,scaleSide=side?.535:1
+  let ur=Math.max(0,(now-r.time)/life)
+  if(ur>=1)return
+  for(let j=1;j<lane.n&&j<=30;j++){
+   const l=lane.points[(lane.i+48-j)%48]
+   distance+=l.tip.distanceTo(r.tip)
+   const ul=Math.min(1,Math.max((now-l.time)/life,distance/arc)),wr=r.weight*envelope*(1-ur*ur),wl=l.weight*envelope*(1-ul*ul)
+   if(Math.max(wl,wr)>.035&&ul>ur+.0001)submit(item,l,r,ul,ur,wl,wr,scaleSide)
+   if(ul>=1)break
+   r=l;ur=ul
+  }
+ }
+ return c=>{
+  const rig=c.p.rig,a=c.p.action,win=windows101[a?.name],now=c.time
+  if(!win){owner=null;return}
+  const t=a.t,world=rig.body.position,yaw=rig.body.rotation.z
+  const dt=now-oldClock,dc=t-oldT
+  const cut=owner!==a||dt<0||dc<0||dt>.102||dc>.155||previous.distanceToSquared(world)>90000
+  for(let side=0;side<2;side++){
+   const lane=lanes[side],rows=win[side]
+   let selector=-1
+   for(let j=0;j<rows.length;j++)if(t>=rows[j][0]&&t<rows[j][1]){selector=j;break}
+   if(side&&!rig.gear?.[0]?.visible)selector=-1
+   if(cut||lane.key!==selector)lane.n=0
+   lane.key=selector
+   if(selector<0)continue
+   const [start,end]=rows[selector]
+   if(dc>1e-6&&dt>1e-6||cut){
+    const begin=cut?t:Math.max(oldT,start),n=Math.max(1,Math.min(40,Math.ceil((t-begin)*300)))
+    for(let j=!cut&&!lane.n&&t>begin+1e-5?0:1;j<=n;j++){
+     const at=mix(begin,t,j/n),u=cut||j===n?1:Math.max(0,(at-oldT)/dc)
+     const last=lane.points[lane.i],idx=(lane.i+1)%48,node=lane.points[idx]
+     locate(node,side,rig,a.clip,at,u,world,yaw)
+     node.time=oldClock+dt*u;node.weight=0
+     if(lane.n){
+      step.subVectors(node.tip,last.tip)
+      const len=step.length(),elapsed=node.time-last.time
+      if(len<.20||elapsed<1e-6)continue
+      if(len>228||elapsed>.067||node.axis.dot(last.axis)<.10)lane.n=0
+      else{
+       const lateral=scratch.crossVectors(step,node.axis).length()/elapsed
+       node.weight=smooth(lateral,620,2450)
+       if(lane.n===1)last.weight=node.weight
+      }
+     }
+     lane.i=idx;lane.n=Math.min(48,lane.n+1)
+    }
+   }
+   draw(lane,side,now,smooth(end-t,0,.042)*smooth(t-start,0,.021))
+  }
+  previous.copy(world);oldYaw=yaw;oldT=t;oldClock=now;owner=a
+ }
+}
+
 export async function ornaments(fx,key){
  const bytes=Uint8Array.from(atob(lensData.data),ch=>ch.charCodeAt(0))
  const curves=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12))))
@@ -186,6 +299,7 @@ export async function ornaments(fx,key){
  new Uint8Array(e.memory.buffer,phaseAt78,phase78.byteLength).set(phase78)
  if(!e.bindPhase(phaseAt78,phase78.byteLength))throw Error('技能轨迹加载失败')
  const field=resolveField(fx,b,e),shaft=makeShaft(fx)
+ const blade101=edges101(fx,field.surface)
  const marks=new Float32Array(e.memory.buffer,e.readMarks(),17*24576)
  const mem=new Float32Array(e.memory.buffer)
  const [normal,white,tile,strength,roughness,metalness,gain,...tint]=b.data.steel
@@ -242,7 +356,14 @@ export async function ornaments(fx,key){
    screen(eye,focus,0);screen(back,focus,2)
    optical.begin(a,eye,rig.opticalAxis(),c)
    if(name==='Storm'){
+    // z15. Same joint as a0, using the original long socket's local offset.
+    const hold15=mem[base+66],hy15=mem[base+67],hz15=mem[base+68]
+    if(t>=19.736&&t<20.18){
+     const bone15=rig.bones[rig.pins.a0[0]??64]
+     put(base,22,local(v(-7.8227858543396,-1.0526052252046725e-11,657.8261108398438).applyMatrix4(bone15.matrixWorld)))
+    }
     e.charge()
+    mem[base+66]=hold15;mem[base+67]=hy15;mem[base+68]=hz15
     screen(pin('a5'),focus,0)
     screen(pin('a5'),focus,2)
    }
@@ -251,6 +372,18 @@ export async function ornaments(fx,key){
    for(let s of fx.shots){
     if(s.beam){
      optical.draw(s,a,base)
+     // Action-scoped, so retries and interrupted casts cannot inherit a trail.
+     if(name==='Eye'&&s.id===80000001&&s.owner===a&&s.age>=0&&
+        (!a.embers88||s.age<s.life&&t-s.born<s.life)){
+      const heading=rig.opticalAxis()
+      const cast=eye.clone().sub(pin('a11')).normalize().multiplyScalar(2.35).add(eye).addScaledVector(heading,4.1)
+      const axis=s.end.clone().sub(cast)
+      const len=axis.length()
+      if(len>=29&&len<=4100&&axis.dot(heading)>.01*len){
+       const m=a.embers88??={birth:cast.clone(),first:s.end.clone(),last:cast.clone(),end:s.end.clone()}
+       m.last.copy(cast);m.end.copy(s.end);m.touch=+!!s.surface
+      }
+     }
     }else{
      const {src:h,p:z}=s,d=s.dir||s.end.clone().sub(z).normalize()
      if(s.age<0||s.age>=s.life)continue
@@ -260,6 +393,10 @@ export async function ornaments(fx,key){
       e.flight(s.id,h.x,h.y,h.z,z.x,z.y,z.z,d.x,d.y,d.z,s.age,s.wait,s.life,+!!s.hit)
      }
     }
+   }
+   if(name==='Eye'&&a.embers88){
+    const {birth:h,first:f,last:l,end:q,touch}=a.embers88
+    e.eyeResidualWeb88(h.x,h.y,h.z,f.x,f.y,f.z,l.x,l.y,l.z,q.x,q.y,q.z,touch)
    }
    if(name==='Fly'&&a.fly63){
     const {h,d,born}=a.fly63
@@ -290,6 +427,7 @@ export async function ornaments(fx,key){
      const cache=a.still??=new Map()
      if(!cache.has(index))cache.set(index,point.clone())
      point=cache.get(index)
+     if(row===0)a.light22=age>=2.3?null:{p:point,at:age,foot:e.wallFrame(t)-e.wallFrame(20.022232055664062)}
      if(row===0&&age<.18)fx.collapse={pt:point.clone().add(v(0,0,-30)),at:c.time-age}
     }else{
      put(base,19,point)
@@ -301,7 +439,8 @@ export async function ornaments(fx,key){
     if(__TEST__)field.telemetry.clips.push(k)
     continue
    }
-   const age=t-start,span=k===20&&name==='Fly'&&start>5.4?1.53:lifespan(k,duration)
+   const age=t-start,span=/* Eye97 */ k===0&&name==='Eye'&&duration>.099999&&duration<.100001?.98310506-.71643317:k===16&&name==='Fly'&&duration>2.57703&&duration<2.57706?duration+.65:
+    k===20&&name==='Fly'&&start>5.4?1.53:lifespan(k,duration)
    if(age<0||age>=span||!gate(a,id))continue
    let pt=pin(joint)
    if(!foe&&k===8&&name==='Fly'){
@@ -319,6 +458,12 @@ export async function ornaments(fx,key){
    if(duration<.0001&&(k===20||k===21||k===24||k===25||k===26||k===27||k===30||k>=33)){
     const cache=a.still??=new Map()
     if(!cache.has(index))cache.set(index,pt.clone())
+    if(!foe&&name==='Fly'&&(k===26||k===27)){
+     // Non-attached emitters retain the complete rotation at birth.
+     const slot89=-76000000-index
+     if(!cache.has(slot89))cache.set(slot89,mem.slice(base+48,base+57))
+     mem.set(cache.get(slot89),base+48)
+    }
     pt=cache.get(index)
    }
    const before=e.capacity()
@@ -368,6 +513,7 @@ export async function ornaments(fx,key){
   }
   if(foe.action){emit(foe,p,true,c);enemyStroke(shaft,foe,c,fx)}
   shaft.finish()
+  blade101(c)
   field.finish()
   if(__TEST__&&window.review?.auditing){
    const a=new Int32Array(mem.buffer,protection,6)

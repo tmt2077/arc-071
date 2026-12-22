@@ -283,6 +283,7 @@ function connect(mat,key,apply){
 
 export function lighting(s){
  const plates=etching(all.get('o'))
+ const remote92=etching(all.get('dp92'))
  const lowerBank=all.get('lv'),lowerUV=lowerBank.get(lowerBank.data.p),lowerZ=lowerBank.get(lowerBank.data.z,Int16Array)
  if(lowerUV.length!==182*81*12*4||lowerZ.length!==182*81)throw Error('Invalid radiance table')
  // A separate texture leaves both receiver tables below 4096 rows.
@@ -470,7 +471,7 @@ export function lighting(s){
     `)
    if(inst&&!(__TEST__&&window.useLegacyST))compactStatic(shader,mat)
    if(extent)compressedVertex(shader,extent)
-   if(slot!=null)plates.attach(shader,slot,kind!=='base')
+   if(slot!=null)(remote92.slots[slot]?remote92:plates).attach(shader,slot,kind!=='base')
    if(s.lens){
     shader.uniforms.airSun=s.dome.material.uniforms.dir
     shader.uniforms.airSeconds=s.dome.material.uniforms.t
@@ -496,7 +497,25 @@ export function lighting(s){
   }
   lowContact.addScalar(-132);highContact.addScalar(132)
   // Animation has updated the joints. Other moving nodes are shared by both views.
-  s.scene.updateMatrixWorld()
+  // Scene.updateMatrix() dirties the entire graph even for an unchanged
+  // identity root. Keep explicit invalidation, parenting and transform edits.
+  const root101=s.scene
+  const arrivals101=root101.attached101
+  if(arrivals101&&root101.matrixAutoUpdate&&!root101.parent&&root101.matrixWorldAutoUpdate){
+   if(arrivals101.size){
+    for(const o of arrivals101)if(o.parent===root101||o.parent===s.world)o.matrixWorldNeedsUpdate=true
+    arrivals101.clear()
+   }
+   const changed101=root101.matrixWorldNeedsUpdate||root101.restore101===true
+   root101.restore101=false
+   root101.updateMatrix()
+   root101.matrixWorldNeedsUpdate=changed101||!root101.matrix.equals(root101.matrixWorld)
+   root101.matrixAutoUpdate=false
+   try{root101.updateMatrixWorld()}finally{root101.matrixAutoUpdate=true}
+  }else{
+   if(arrivals101){root101.restore101=true;arrivals101.clear()}
+   root101.updateMatrixWorld()
+  }
   s.scene.matrixWorldAutoUpdate=false
   if(s.renderer.native)s.renderer.begin(true)
   else s.renderer.clock?.start(s.renderer.inspect)

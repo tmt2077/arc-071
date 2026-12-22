@@ -4,6 +4,74 @@ const notes78={"1Flinch":[[0.033333,"a9ec3ce3ee8cce85",true],[0.06666667,"f70858
 const notes85={"1R85a":[[0.0072834566,"a9ec3ce3ee8cce85",true],[0.06666667,"8687f0bec6a6669f",true]],"1R85b":[[0.008309299,"a9ec3ce3ee8cce85",true],[0.06666667,"8687f0bec6a6669f",true]],"1R85c":[[0.007796378,"a9ec3ce3ee8cce85",false],[0.06666667,"8687f0bec6a6669f",true]],"1R85d":[[0.017511288,"a9ec3ce3ee8cce85",true],[0.06666667,"f708581bfd0c3d56",true]],"1R85e":[[0.014549447,"a9ec3ce3ee8cce85",true],[0.06666667,"f708581bfd0c3d56",true]],"1R85f":[[0.018958386,"a9ec3ce3ee8cce85",true],[0.06666667,"f708581bfd0c3d56",true]],"1R85g":[[0.020071525,"a9ec3ce3ee8cce85",true],[0.06666667,"f708581bfd0c3d56",true]],"1R85h":[[0.03341832,"a9ec3ce3ee8cce85",true],[0.06666667,"08a49f43eced1d2e",true]]}
 Object.assign(notes78,notes85)
 const lightHold86={"791177849":16505,"364982562":20927,"397696108":14400,"322984047":17592,"45593111":15859,"745323299":20262}
+// The names are the cue identifiers already present in the supplied bank.
+// Two melee weapons have different wind-up lengths in the original WEMs.
+const id10={
+ pole:'ca83cb886465f50e',blade:'36eb5dd6f2ae23be',thrust:'30da508cc6c91541',
+ steps:'cb3c82d1fc784187',moveA:'745898bf958a50b3',moveB:'b8af0a910ff014cf',
+ flash:'3738aeb1e150371c',thunder:'7ce5dc86027f3229',gather:'345ddcfd9bf59259',
+ cloud:'55f6263a31c0c1b6',wind:'42c1c4ef53996318',swing:'3c812f176b35ef6b'
+}
+const swings10=new Map([[id10.pole,[800001,.062]],[id10.blade,[800011,.032]],[id10.thrust,[0,.039]]])
+const movement10=new Map([[id10.steps,.316227766],[id10.moveA,.78],[id10.moveB,.78]])
+function seconds10(a,from,to){
+ if(!(to>from))return 0
+ let t=from,dt=0
+ const ev=a.beamRates||a.clip.ev
+ const speed=a.melee?(a.name==='Heavy'?1.16:1.235):1
+ for(let i=0;i<24&&t<to;i++){
+  let rate=1,edge=to
+  for(const [type,start,len,,value]of ev){
+   if(type!=='rate')continue
+   if(t+1e-6>=start&&t+1e-6<start+len)rate=Math.max(.01,Math.min(10,value))
+   if(start>t+1e-6)edge=Math.min(edge,start)
+   if(start+len>t+1e-6)edge=Math.min(edge,start+len)
+  }
+  dt+=(edge-t)/rate;t=edge
+ }
+ return dt/speed
+}
+function alignSwings10(a,cues){
+ // Use the actual sweep identities even when an attack misses. Where the
+ // authored notify has enough travel time, preserve it down to the sample.
+ const windows=a.clip.ev.filter(k=>k[0]==='sweep')
+ if(!windows.length)return cues
+ let cursor=0
+ const aligned=cues.map(row=>{
+  const [at,id,owned]=row,kind=swings10.get(id)
+  if(!kind)return row
+  const sweep=windows[cursor++]
+  if(!sweep||sweep[3]!==kind[0]||Math.abs(sweep[1]-at)>.32)return row
+  const target=sweep[1]
+  if(seconds10(a,at,target)>=kind[1])return row
+  let low=Math.max(0,target-.27),high=target
+  for(let j=0;j<23;j++){
+   const mid=(low+high)/2
+   if(seconds10(a,mid,target)>kind[1])low=mid
+   else high=mid
+  }
+  return [Math.min(at,high),id,owned]
+ })
+ return aligned.sort((x,y)=>x[0]-y[0])
+}
+function tone10(id,level,owner,beam,layer,choice,events){
+ // A single launch take, plus the independent bed from the same event.
+ // The six Storm sweeps and both Ray sweeps share these very same routes.
+ if(beam&&id===events?.tianyan_loop){
+  const other=beam[2],full=beam[3]===80000005||owner?.name==='Ray'
+  if(!full)return layer===0?.71:.34
+  return layer===0?(other?.68:.88):(other?.30:.43)
+ }
+ if(id===events?.tianyan_fire)return .78
+ if(id===id10.steps||id===id10.moveA||id===id10.moveB)return level*movement10.get(id)
+ if(swings10.has(id)&&owner?.melee)return id===id10.blade?.82:.79
+ if(id===id10.flash)return 1.12
+ if(id===id10.thunder)return choice===244849707?.53:.68
+ if(id===id10.gather)return .86
+ if(id===id10.cloud||id===id10.wind||id===id10.swing)return .71
+ if(id===events?.bullet_sword_hit_thunder)return level*1.17
+ return level
+}
 export class BattleSound {
  constructor(){
   this.voices=new Set()
@@ -36,10 +104,27 @@ export class BattleSound {
   bus.attack.value=.003;bus.release.value=.16;bus.connect(root)
  }
 
+ track10(side,name,action){
+  const src=notes78[side+name]??this.timeline?.[side+name]??[]
+  if(side||!action?.clip?.ev||!action.melee||name!=='Light'&&name!=='Chain')return src
+  const memo=this.swings10??=new WeakMap()
+  if(!memo.has(action))memo.set(action,alignSwings10(action,src))
+  return memo.get(action)
+ }
+ depth10(x){
+  const ts=x.getOutputTimestamp?.(),now=performance.now()
+  let raw=ts?.contextTime>0&&ts.performanceTime>0?x.currentTime-ts.contextTime-(now-ts.performanceTime)/1000:NaN
+  if(!(raw>=.001&&raw<.36)){
+   raw=(x.outputLatency||0)+(x.baseLatency||0)
+   if(!(raw>=.001&&raw<.36))return 0
+  }
+  const old=this.depthEMA10
+  return this.depthEMA10=!old||Math.abs(raw-old)>.045?raw:.78*old+.22*raw
+ }
  measure90(started){
   if(!this.ctx||this.ctx.state!=='running')return
   const render=(performance.now()-started)/1000
-  if(render>.001&&render<.080)this.cost90=this.cost90?this.cost90*.8+render*.2:render
+  if(render>.00025&&render<.080)this.cost90=this.cost90?this.cost90*.78+render*.22:render
  }
  cancel90(a=null){
   if(!this.queue90?.length)return
@@ -54,48 +139,67 @@ export class BattleSound {
   const j=this.queue90?.findIndex(p=>p.a===a&&p.at===at&&p.id===id)??-1
   if(j<0)return false
   const p=this.queue90.splice(j,1)[0]
+  // If a fast frame reaches the original crossing before the predicted
+  // start, replace the still-silent group with a live start, exactly once.
+  if(p.voices.every(v=>v.start78>this.ctx.currentTime+.002)){
+   for(const v of p.voices)this.fade78(v,this.ctx.currentTime)
+   return false
+  }
   if(!p.owned)for(const v of p.voices)v.owner=null
   return true
  }
- plan90(a,stun,elapsed){
+ plan90(a,stun,elapsed,rig){
   const x=this.ctx
   if(!x||x.state!=='running'||!this.events||!this.routes)return
   if(this.queue90?.some(p=>p.a!==a))this.cancel90()
-  if(!(elapsed>.004&&elapsed<.064)||stun>0||!a||a.t<.1||!(a.skill>=0&&a.skill<4))return
-  this.minStep90=Math.min(elapsed,(this.minStep90||elapsed)*1.01)
-  const d=this.delta90=this.delta90?this.delta90*.7+elapsed*.3:elapsed
-  if(!(this.cost90>0)||!x.getOutputTimestamp)return
-  const ts=x.getOutputTimestamp()
-  if(!ts||!(ts.contextTime>0&&ts.performanceTime>0))return
-  const lag=x.currentTime-ts.contextTime-(performance.now()-ts.performanceTime)/1000
-  if(!(lag>.004&&lag<.25))return
-  // Estimate the residual queue left after CPU frame submission. Bound by
-  // one step, never queue over hitstop, never anticipate damage or dialogue.
-  const lead=Math.min(lag-this.cost90,1/60,d*.62)
-  if(lead<.003)return
-  const interval=Math.min(d,elapsed)
-  if(interval<.007||elapsed>d*1.6||elapsed<d*.55)return
-  const delay=Math.max(0,(d+elapsed)*.5-lead*.72)
-  const events=a.beamRates||a.clip.ev
-  const horizon=Math.min(1/60,interval*.70,this.minStep90*.88)
-  const plan=(at,id,gain,owned,beam91=null)=>{
-   if(!(at>a.t&&at-a.t<=horizon*10)||!id||speaker78[id]!==undefined)return
-   if(this.queue90?.some(p=>p.a===a&&p.at===at&&p.id===id))return
-   // Integrate the authored playback rates in the same clock as nextTime.
-   let remaining=at-a.t
-   for(const [k,b,l,,speed] of events)if(k==='rate'){
-    const overlap=Math.max(0,Math.min(at,b+l)-Math.max(a.t,b))
-    if(overlap)remaining+=overlap*(1/Math.max(.01,Math.min(10,speed))-1)
+  if(!a||!(a.skill>=0&&a.skill<4||a.name==='Light'||a.name==='Chain'))return
+  if(elapsed>=.060)this.recover10=.24
+  else this.recover10=Math.max(0,(this.recover10||0)-elapsed)
+  if(stun>0||this.recover10>0||!(elapsed>=.001&&elapsed<.060)){
+   // Do not queue a second copy over a stall. Delivered sounds remain owned
+   // by the action, unstarted sounds are returned to the normal crossing.
+   if(this.queue90?.length)for(let i=this.queue90.length-1;i>=0;i--){
+    const event=this.queue90[i]
+    if(event.voices.some(v=>v.start78<=x.currentTime+.001))continue
+    this.queue90.splice(i,1)
+    for(const v of event.voices)this.fade78(v,x.currentTime)
    }
+   this.delta90=0
+   return
+  }
+  const previous=this.delta90||elapsed
+  const d=this.delta90=.75*previous+.25*elapsed
+  if(!this.cost90||elapsed>previous*2.75)return
+  const lag=this.depth10(x)
+  if(!lag)return
+  // The graph's compressor has one 6ms lookahead. Subtract the measured CPU
+  // work that has not yet been presented. Keep the prediction tightly bounded.
+  const lead=Math.min(.043,lag+.006-this.cost90)
+  if(lead<.002)return
+  const horizon=Math.min(.052,lead+d*.82)
+  const plan=(at,id,gain,owned,beam91=null)=>{
+   if(!(at>a.t&&at-a.t<=horizon*12.35)||!id||speaker78[id]!==undefined)return
+   if(this.queue90?.some(p=>p.a===a&&p.at===at&&p.id===id))return
+   const remaining=seconds10(a,a.t,at)
    if(!(remaining>0&&remaining<=horizon))return
+   const delay=Math.max(0,remaining+.45*d-lead)
    const voices=[]
    this.play(id,gain,a,this.bus,delay,0,voices,beam91)
    if(voices.length)(this.queue90??=[]).push({a,at,id,voices,owned})
   }
-  for(const [at,id,owned]of this.timeline?.['0'+a.name]??[])plan(at,id,.57,owned)
+  for(const [at,id,owned]of this.track10(0,a.name,a))plan(at,id,.57,owned)
   for(const [type,at,len,key]of a.clip.ev)if(type==='shot'){
    if(key===80000001)plan(at,this.events.tianyan_fire,.57,false)
-   if(key===80000002||key===80000005)plan(at,this.events.tianyan_loop,.51,true,[at,len])
+   if(key===80000002||key===80000005)plan(at,this.events.tianyan_loop,.51,true,[at,len,false,key])
+  }
+  // A secondary beam lives on the same montage clock. Clamp the final
+  // follower at the original disappearance, rather than the longer raw clip.
+  if(a.name==='Storm'&&rig?.castClock?.orbit&&rig.orbit?.clips?.Orbit52){
+   const table=rig.castClock.orbit,origin=table.spawn+table.delay,stop=table.spawn+table.span
+   for(const [kind,offset,len,key]of rig.orbit.clips.Orbit52.ev)if(kind==='shot'&&key===80000005){
+    const at=origin+offset,life=Math.min(len,stop-at)
+    if(life>0)plan(at,this.events.tianyan_loop,.315,true,[at,life,true,key])
+   }
   }
  }
  play(id,level=.57,owner=null,output=this.bus,offset78=0,rain85=0,pre90=null,beam91=null){
@@ -138,7 +242,7 @@ export class BattleSound {
    this.last.set(layer,i)
    const v=this.ctx.createBufferSource(),gain=this.ctx.createGain()
    v.buffer=this.clips[choices[i]]
-   gain.gain.value=level
+   gain.gain.value=tone10(id,level,owner,beam91,authored,choices[i],this.events)
    v.connect(gain);gain.connect(output)
    v.onended=()=>{this.voices.delete(v);gain.disconnect()}
    v.rain85=rain85;v.owner=owner;v.level=gain.gain;v.speaker78=actor78;v.start78=now+ms/1000
@@ -174,7 +278,7 @@ export class BattleSound {
    v.level.linearRampToValueAtTime(0,fade+.50)
    v.stop(fade+.50)
   }
-  for(const [at,id,canStop] of notes78[side+name]??this.timeline?.[side+name]??[]){
+  for(const [at,id,canStop] of this.track10(side,name,action)){
    if(prev<at&&t>=at&&(side||!this.accept90(action,at,id)))this.play(id,side?.42:.57,canStop?action:null)
   }
  }
@@ -233,6 +337,6 @@ export class BattleSound {
  stop(){
   for(const voice of this.voices)voice.stop()
   this.voices.clear();this.last.clear()
-  this.queue90=[];this.delta90=0;this.minStep90=0
+  this.queue90=[];this.delta90=0;this.minStep90=0;this.depthEMA10=0;this.recover10=0
  }
 }

@@ -71,6 +71,17 @@ export function surface68(entries,loss,eye,right,up,camera,forkBytes){
   phase.setXY(j+2,age,extra);phase.setXY(j+3,age,extra)
  }
  function sprite(layer,k,w,h,z,spin,extra,aligned,shiftY){
+  if(k===155&&extra< -127){
+   U.set(B.x,B.y,0).normalize()
+   H.set(U.y,-U.x,0).multiplyScalar(w)
+   U.multiplyScalar(h)
+   P.copy(A).sub(H).add(U);Q.copy(A).sub(H).sub(U)
+   R.copy(A).add(H).sub(U);S.copy(A).add(H).add(U)
+   const ca=unit68(a)
+   frame(77,P,Q,R,S,red,green,blue,ca,red,green,blue,ca,extra,0,1,0,1)
+   return
+  }
+
   A.addScaledVector(N.subVectors(eye,A).normalize(),z)
   const tilt=spin+(aligned&&B.lengthSq()>1e-8?Math.atan2(-B.dot(right),B.dot(up)):0)
   const cs=Math.cos(tilt),sn=Math.sin(tilt)
@@ -110,7 +121,7 @@ export function surface68(entries,loss,eye,right,up,camera,forkBytes){
    tint.setXYZW(j,red,green,blue,opacity)
   }
  }
- function linked(k,index,w,h,u0,u1,e){
+ function linked(k,index,w,h,u0,u1,e,cmd21,x21){
   const layer=k-109
   if(u1<=u0)return
   const ptr=e.beamEdges(index)
@@ -124,6 +135,13 @@ export function surface68(entries,loss,eye,right,up,camera,forkBytes){
   const ca=unit68(a),cb=unit68(b)
   // Shared projected centerline. Preserve exactly the two half UV intervals
   // so the brightest branch cannot jump sides when a stroke turns.
+  
+  if(k===189&&cmd21[x21+13]===-21){
+   const first21=cmd21[x21+11]|0,last21=cmd21[x21+12]|0
+   frame(layer,P,Q,R,S,(first21>>>16)/255,(first21&255)/255,((first21>>>8)&255)/255,ca,
+         (last21>>>16)/255,(last21&255)/255,((last21>>>8)&255)/255,cb,-21,u0,u1,0,1)
+   return
+  }
   if(k===192&&age>9.5){
    frame(layer,P,A,B,S,red,green,blue,ca,red,green,blue,cb,-1,u0,u1,0,.5)
    frame(layer,A,Q,R,B,red,green,blue,ca,red,green,blue,cb,-1,u0,u1,.5,1)
@@ -141,7 +159,7 @@ export function surface68(entries,loss,eye,right,up,camera,forkBytes){
    sprite(layer,k,w,h,z,spin,b,path||k===148||k===150||k===154||k===155,
           path?(k===157?.96:.90):k===148?.60:0)
   }else if(k<=181)fork(k-102,w,h,z,spin)
-  else if(k<=192||k>=204)linked(k,x/17,w,h,z,spin,e)
+  else if(k<=192||k>=204)linked(k,x/17,w,h,z,spin,e,raw,x)
   else if(k===200||k===201){
    // Original strips are command pairs. A cleared connect flag or changed
    // parent ID starts a new strip. A missing predecessor is never inferred.

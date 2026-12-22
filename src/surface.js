@@ -54,7 +54,19 @@ export function carpet(s,nx,ny,points,tiles,m,uv,weight){
  return g
 }
 
-export function landscape(s,m){
+function support103(x,y,z){
+ // Slabs 29..36; both mirrored temples have different original offsets.
+ const dy=Math.abs(y),east=y>0
+ if(dy<10300||dy>24600||x<-13000||x> -4370||z< -3620)return z
+ const u=east?x:x-319
+ const t=Math.max(0,Math.min(1,(dy-12200)/2100,(24050-dy)/1720,(u+13000)/2400,(-4900-u)/1700))
+ // Leave lower source heights untouched. Flatten only where the winter
+ // surface pokes above the stone slab. Retain the original tangents
+ // where the recovered profile meets the unmodified outer heightfield.
+ const d=Math.max(0,z+3620),q=d*d/(d+111)
+ return z-q*t*t*(3-2*t)
+}
+export function landscape(s,m,trim97){
  const data=all.get('x'),n=data.data.count
  const a=data.get(data.data.mat,Float32Array),z=data.get(data.data.z,Float32Array)
  const w=data.get(data.data.weight),p=new Float32Array(z.length*3),uv=new Float32Array(z.length*2)
@@ -64,7 +76,8 @@ export function landscape(s,m){
   p[3*k+1]=a[b+1]+x*a[b+5]+y*a[b+9]
   const rim67=Math.min(p[3*k]+22200,-8888-p[3*k],5120-Math.abs(p[3*k+1]))
   const valley67=Math.min(1,Math.max(0,(rim67-19)/139))
-  p[3*k+2]=z[k]-21.5*valley67*valley67*(3-2*valley67)
+  p[3*k+2]=trim97(p[3*k],p[3*k+1],z[k]-21.5*valley67*valley67*(3-2*valley67))
+  p[3*k+2]=support103(p[3*k],p[3*k+1],p[3*k+2])
   uv[k*2]=.02*(a[b+2]+x*a[b+6]+y*a[b+10])
   uv[k*2+1]=.02*(a[b+3]+x*a[b+7]+y*a[b+11])
  }

@@ -57,13 +57,44 @@ export function uniforms(r){
    }
   }
  }
+ const slots99=Object.assign(Object.create(null),{"projectionMatrix":1,"viewMatrix":2,"modelMatrix":3,"modelViewMatrix":4,"normalMatrix":5,"bindMatrix":6,"bindMatrixInverse":7,"cameraPosition":8,"isOrthographic":9,"clipToTexture":10,"pixelStep":11,"diffuse":12,"emissive":13,"opacity":14,"roughness":15,"metalness":16,"alphaTest":17,"normalScale":18,"fogColor":19,"fogDensity":20,"receiveShadow":21,"toneMappingExposure":22,"ambientLightColor":23,"directionalLights":24,"pointLights":25,"hemisphereLights":26,"directionalLightShadows":27,"directionalShadowMatrix":28,"envMapIntensity":29,"envMapRotation":30})
+ function bind99(rows){
+  return rows.map(([k,t,o,n])=>[k,t,o,n,slots99[k]||0,k.endsWith('Transform')?k.slice(0,-9):null])
+ }
+ function m499(j,m){
+  const x=m.elements
+  a[j]=x[0];a[j+1]=x[1];a[j+2]=x[2];a[j+3]=x[3]
+  a[j+4]=x[4];a[j+5]=x[5];a[j+6]=x[6];a[j+7]=x[7]
+  a[j+8]=x[8];a[j+9]=x[9];a[j+10]=x[10];a[j+11]=x[11]
+  a[j+12]=x[12];a[j+13]=x[13];a[j+14]=x[14];a[j+15]=x[15]
+ }
+ function hasBlock99(t){
+  return t.length>=7&&t[0][0]==='modelMatrix'&&t[0][2]===0&&
+   t[1][0]==='modelViewMatrix'&&t[1][2]===16&&
+   t[2][0]==='projectionMatrix'&&t[2][2]===32&&
+   t[3][0]==='viewMatrix'&&t[3][2]===48&&
+   t[4][0]==='normalMatrix'&&t[4][2]===64&&
+   t[5][0]==='cameraPosition'&&t[5][2]===76&&
+   t[6][0]==='isOrthographic'&&t[6][2]===79
+ }
  function fill(program,m,o,p,face){
   const u=p.u
   if(mark*4>bytes-1024)throw Error('Too many draw ranges')
   const offset=mark
   mark+=Math.max(64,(program.bytes+255>>8)*64)
-  for(let i=0;i<program.table.length;i++){
-   const spec=program.table[i],key=spec[0],ty=spec[1],j=spec[2]+offset,n=spec[3]
+  let i99=0
+  // Preserve per-object overrides, including explicit zero and false.
+  if((program.block99??=hasBlock99(program.table))&&
+   u.modelMatrix?.value==null&&u.modelViewMatrix?.value==null&&u.projectionMatrix?.value==null&&
+   u.viewMatrix?.value==null&&u.normalMatrix?.value==null&&u.cameraPosition?.value==null&&u.isOrthographic?.value==null){
+   m499(offset,o.matrixWorld);m499(offset+16,o.modelViewMatrix)
+   m499(offset+32,projection);m499(offset+48,view)
+   m3(offset+64,o.normalMatrix);v3(a,offset+76,pos);ii[offset+79]=ortho
+   i99=7
+  }
+  const desc99=program.desc99??=bind99(program.table)
+  for(let i=i99;i<desc99.length;i++){
+   const spec=desc99[i],key=spec[0],ty=spec[1],j=spec[2]+offset,n=spec[3]
    const x=u[key]?.value
    if(x!=null&&!x.isTexture){
     if(n&&ty==='vec4'){
@@ -75,47 +106,47 @@ export function uniforms(r){
     else if(x.length)a.set(x,j)
     continue
    }
-   switch(key){
-    case 'projectionMatrix':a.set(projection.elements,j);break
-    case 'viewMatrix':a.set(view.elements,j);break
-    case 'modelMatrix':a.set(o.matrixWorld.elements,j);break
-    case 'modelViewMatrix':a.set(o.modelViewMatrix.elements,j);break
-    case 'normalMatrix':m3(j,o.normalMatrix);break
-    case 'bindMatrix':a.set(o.bindMatrix.elements,j);break
-    case 'bindMatrixInverse':a.set(o.bindMatrixInverse.elements,j);break
-    case 'cameraPosition':v3(a,j,pos);break
-    case 'isOrthographic':ii[j]=ortho;break
-    case 'clipToTexture':a[j]=screen?1:-1;break
-    case 'pixelStep':a[j]=wpx;a[j+1]=hpx;break
-    case 'diffuse':if(m.color)c3(a,j,m.color);break
-    case 'emissive':if(m.emissive)c3(a,j,m.emissive,m.emissiveIntensity);break
-    case 'opacity':a[j]=m.opacity;break
-    case 'roughness':a[j]=m.roughness;break
-    case 'metalness':a[j]=m.metalness;break
-    case 'alphaTest':a[j]=m.alphaTest;break
-    case 'normalScale':{
+   switch(spec[4]){
+    case 1 /* projectionMatrix */:a.set(projection.elements,j);break
+    case 2 /* viewMatrix */:a.set(view.elements,j);break
+    case 3 /* modelMatrix */:a.set(o.matrixWorld.elements,j);break
+    case 4 /* modelViewMatrix */:a.set(o.modelViewMatrix.elements,j);break
+    case 5 /* normalMatrix */:m3(j,o.normalMatrix);break
+    case 6 /* bindMatrix */:a.set(o.bindMatrix.elements,j);break
+    case 7 /* bindMatrixInverse */:a.set(o.bindMatrixInverse.elements,j);break
+    case 8 /* cameraPosition */:v3(a,j,pos);break
+    case 9 /* isOrthographic */:ii[j]=ortho;break
+    case 10 /* clipToTexture */:a[j]=screen?1:-1;break
+    case 11 /* pixelStep */:a[j]=wpx;a[j+1]=hpx;break
+    case 12 /* diffuse */:if(m.color)c3(a,j,m.color);break
+    case 13 /* emissive */:if(m.emissive)c3(a,j,m.emissive,m.emissiveIntensity);break
+    case 14 /* opacity */:a[j]=m.opacity;break
+    case 15 /* roughness */:a[j]=m.roughness;break
+    case 16 /* metalness */:a[j]=m.metalness;break
+    case 17 /* alphaTest */:a[j]=m.alphaTest;break
+    case 18 /* normalScale */:{
      const dir=face===1?-1:1
      a[j]=m.normalScale.x*dir;a[j+1]=m.normalScale.y*dir;break
     }
-    case 'fogColor':if(scene.fog)c3(a,j,scene.fog.color);break
-    case 'fogDensity':a[j]=scene.fog?.density||0;break
-    case 'receiveShadow':ii[j]=+!!o.receiveShadow;break
-    case 'toneMappingExposure':a[j]=r.toneMappingExposure;break
-    case 'ambientLightColor':a[j]=a[j+1]=a[j+2]=0;break
-    case 'directionalLights':a.set(direct,j);break
-    case 'pointLights':a.set(n===2?point:point.subarray(0,12),j);break
-    case 'hemisphereLights':a.set(hemi,j);break
-    case 'directionalLightShadows':a.set(shadow,j);break
-    case 'directionalShadowMatrix':if(sun)a.set(sun.matrix.elements,j);break
-    case 'envMapIntensity':a[j]=m.envMap?m.envMapIntensity:scene.environmentIntensity||0;break
-    case 'envMapRotation':{
+    case 19 /* fogColor */:if(scene.fog)c3(a,j,scene.fog.color);break
+    case 20 /* fogDensity */:a[j]=scene.fog?.density||0;break
+    case 21 /* receiveShadow */:ii[j]=+!!o.receiveShadow;break
+    case 22 /* toneMappingExposure */:a[j]=r.toneMappingExposure;break
+    case 23 /* ambientLightColor */:a[j]=a[j+1]=a[j+2]=0;break
+    case 24 /* directionalLights */:a.set(direct,j);break
+    case 25 /* pointLights */:a.set(n===2?point:point.subarray(0,12),j);break
+    case 26 /* hemisphereLights */:a.set(hemi,j);break
+    case 27 /* directionalLightShadows */:a.set(shadow,j);break
+    case 28 /* directionalShadowMatrix */:if(sun)a.set(sun.matrix.elements,j);break
+    case 29 /* envMapIntensity */:a[j]=m.envMap?m.envMapIntensity:scene.environmentIntensity||0;break
+    case 30 /* envMapRotation */:{
      const angles=m.envMap?m.envMapRotation:scene.environmentRotation
      if(angles)m3(j,axis.setFromMatrix4(rot.makeRotationFromEuler(angles)).transpose())
      break
     }
     default:{
-     if(key.endsWith('Transform')){
-      const map=m[key.slice(0,-9)]
+     if(spec[5]!==null){
+      const map=m[spec[5]]
       if(map){if(map.matrixAutoUpdate)map.updateMatrix();m3(j,map.matrix)}
      }else if(__TEST__&&!r.unassigned.has(key)){
       r.unassigned.add(key);console.info('unbound variable',key,program.index)

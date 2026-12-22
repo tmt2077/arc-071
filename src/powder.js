@@ -202,6 +202,21 @@ function register75(f,x,y,left,bottom,right,top){
  if(l>=r||d>=t)return
  const s=p.tiles.get(key)||restore75(f,key)||sector75(f,key,x,y),ext=s.rect
  s.rect=ext?[Math.min(l,ext[0]),Math.min(d,ext[1]),Math.max(r,ext[2]),Math.max(t,ext[3])]:[l,d,r,t]
+ if(!s.grow){
+  const regions=s.regions93??=[]
+  // Combine repeated impressions on one foot. Only merge rectangles
+  // belonging to this update, never the actual pressure stamps.
+  let found=false
+  for(let i=regions.length-4;i>=0;i-=4){
+   const x=regions[i],y=regions[i+1],u=regions[i+2],v=regions[i+3]
+   if(l>=u||d>=v||x>=r||y>=t)continue
+   const a=Math.min(x,l),b=Math.min(y,d),c=Math.max(u,r),e=Math.max(v,t)
+   if((c-a)*(e-b)>(u-x)*(v-y)+(r-l)*(t-d))continue
+   regions[i]=a;regions[i+1]=b;regions[i+2]=c;regions[i+3]=e
+   found=true;break
+  }
+  if(!found)regions.push(l,d,r,t)
+ }
  p.dirty.add(s)
  const edge=3*p.fine,w=brick75*p.fine
  const x0=Math.max(0,Math.floor((l-s.u-edge)/w)),y0=Math.max(0,Math.floor((d-s.v-edge)/w))
@@ -286,6 +301,25 @@ function build75(f,s){
  s.rest=rest;s.grow=false;p.rebuilds++
 }
 function write75(f,s){
+ const reg=s.regions93,all=s.rect
+ // The halo and five taps are local to a dirty rectangle. Keep the union for
+ // restoration and uploads, but do not blur unmodified space between prints.
+ if(!s.grow&&reg&&reg.length>4){
+  let cost=0
+  for(let j=0;j<reg.length;j+=4)cost+=(reg[j+2]-reg[j]+6)*(reg[j+3]-reg[j+1]+6)
+  if(cost*1.1<(all[2]-all[0]+6)*(all[3]-all[1]+6)){
+   for(let i=0;i<reg.length;i+=4){
+    s.rect=[reg[i],reg[i+1],reg[i+2],reg[i+3]]
+    chunk93(f,s)
+   }
+   reg.length=0
+   return
+  }
+ }
+ if(reg)reg.length=0
+ chunk93(f,s)
+}
+function chunk93(f,s){
  const p=f.pressure,[l,d,r,t]=s.rect,h=p.pitch,tex=s.texture,a=tex.image.data
  const output=stage78(p,l,d,r,t),row=2*(r-l+2)
  const delta=k=>output[k+1]-output[k]
@@ -337,6 +371,7 @@ function dispose75(f,s){
 // pressure field, the order of occupied blocks and any shared-edge links.
 function sleep75(f,s){
  const p=f.pressure
+ if(p.later97?.delete(s))write75(f,s)
  p.sleeping.set(s.key,{x:s.x,y:s.y,key:s.key,links:s.links,saved:s.saved,ids:Array.from(s.blocks.keys())})
  p.tiles.delete(s.key)
  dispose75(f,s)
@@ -403,7 +438,7 @@ function visible75(f,player,enemy){
  if(nearest)restore75(f,nearest.key)
  p.pending75=waiting>1
 }
-export function commit75(f,player,enemy){
+export function commit75(f,player,enemy,more97=false){
  const p=f.pressure
  if(!p)return
  const stride=p.fine*tile75
@@ -420,7 +455,18 @@ export function commit75(f,player,enemy){
  }
  p.marks.length=0
  visible75(f,player,enemy)
- for(const s of p.dirty)write75(f,s)
+ // Defer existing sector uploads only. Registration, rebuilds and visibility
+ // still run per physics step. Keep p.dirty separate for the exact sleep rule.
+ const pending=p.later97
+ if(!more97&&pending?.size){
+  for(const s of pending)p.dirty.add(s)
+  pending.clear()
+ }
+ for(const s of p.dirty){
+  if(more97&&!s.grow){(p.later97??=new Set()).add(s);continue}
+  pending?.delete(s)
+  write75(f,s)
+ }
  p.dirty.clear()
 }
 export function reset75(f){
@@ -428,7 +474,7 @@ export function reset75(f){
  if(!p)return
  for(const s of p.tiles.values())dispose75(f,s)
  p.sleeping.clear();p.center75=null;p.pending75=false
- p.dirty.clear();p.tiles.clear();p.pages.clear();p.marks.length=0;p.transfer=0;p.rebuilds=0
+ p.later97?.clear();p.dirty.clear();p.tiles.clear();p.pages.clear();p.marks.length=0;p.transfer=0;p.rebuilds=0
 }
 export function stampField(f,heel,toe,foe,power,side,frame){
  return press75(f,heel,toe,foe?-1:side,frame)

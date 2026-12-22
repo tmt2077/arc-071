@@ -260,7 +260,7 @@ export function sheets(s){
     if(image.data){
      const promotion=image.stage??=s.renderer.images.staged(page.t,image)
      stats.transfers++
-     if(!promotion.advance(4*1024*1024))return
+     if(!promotion.advance((s.busy103?1:4)*1024*1024))return
     }
     upload(page,l,image,true,image.stage)
     if(page.dirty){stats.upgraded++;stats.left--;page.dirty=false}

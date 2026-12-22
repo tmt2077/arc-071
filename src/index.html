@@ -10,7 +10,7 @@
 <body>
 <canvas id="stage"></canvas>
 <div id="loadArt" aria-hidden="true" hidden><img id="still" alt=""><small id="stillTag" hidden>实机预览</small></div>
-<div id="lens"></div><div id="hurt"></div>
+<div id="lens"></div><div id="hurt"></div><div id="veil99" aria-hidden="true"></div>
 <section id="cover">
  <div class="folio"><span>ARC</span> <i></i> 071</div>
  <div class="titles">
@@ -31,14 +31,14 @@
 <section id="hud" hidden>
  <span id="detailPlay" hidden></span>
  <div id="area">小 雷 音 寺<div>正　殿</div></div>
- <aside id="tools"><span id="fps"></span><span id="again" hidden><b>R</b> 再战　</span><b>H</b> 招式　<b>P</b> 暂停　<b>G</b> 全屏</aside>
+ <aside id="tools"><span id="fps"></span><span id="again" hidden><b>R</b> 再战　</span><div class="row99"><b>H</b> 招式　<b>P</b> 设置　<b>G</b> 全屏</div><div class="row99"><b>滚轮</b> 调整远近　<b>中键</b> <span id="lockState">索敌</span></div></aside>
  <div id="enemy" hidden><span>泥塑金刚</span><div class="bar"><i></i><b></b></div></div>
  <div id="reticle"></div>
  <div id="stats">
    <div class="orb"><small>元</small><strong id="flask">◆◆</strong><i>F</i></div>
    <div class="meters">
     <label>气血 <span id="lifeText"></span></label>
-    <div class="bar hp"><i></i><b></b></div>
+    <div class="bar hp"><b></b></div>
     <div class="bar mp"><b></b></div><div class="bar sp"><b></b></div>
    </div>
  </div>
@@ -86,9 +86,9 @@
     <p>重试 · 性能 · 静音 <kbd>R / I / M</kbd></p>
    </div>
   </div>
-  <p class="tip">长按左键连击，法力自动恢复。默认配乐和原声战斗音效，按 N 切换含合成音效的演示混音。</p>
+  <div class="practice99"><button id="opponent">对手 · 实战</button><p class="tip">长按左键连击，法力无限。可切换站桩或空场练习。<span id="modeNote" aria-live="polite"></span></p></div>
   <div id="displayOptions"><span id="engineInfo"></span><button id="lighting" type="button" hidden></button><button id="pixelCap" type="button"></button></div>
-  <div class="actions"><button class="primary" id="resume">继续</button><button id="restart">重新挑战</button><button id="quality">画质 · 标准</button><button id="sound">声音 · 开</button><button id="fullscreen">全屏</button></div>
+  <div class="actions"><button class="primary" id="resume">继续</button><button id="restart">重新挑战</button><button id="quality">画质 · 标准</button><button id="music" aria-pressed="true">配乐 · 开</button><button id="sound">总音 · 开</button><button id="fullscreen">全屏</button></div>
  </div>
 </section>
 <noscript>本页需要启用 JavaScript 与 WebGL 2。</noscript>

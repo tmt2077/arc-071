@@ -44,7 +44,22 @@ export function geometryBuffers(renderer){
    for(let i=0,j=0;i<temp.length;i+=width)for(let k=0;k<item.k;k++)temp[i+k]=data[j++]
    transfer(item.buffer,0,temp)
   }else if(item.version>=0&&a.updateRanges?.length&&item.unit===4){
-   for(const row of a.updateRanges)if(row.count)transfer(item.buffer,row.start*4,data,row.start,row.count)
+   const ranges=a.updateRanges
+   if(ranges.length>1)ranges.sort((x,y)=>x.start-y.start)
+   let first=-1,last=0,live=0
+   for(const row of ranges){
+    if(!row.count)continue
+    const stop=row.start+row.count
+    if(first<0){first=row.start;last=stop;live=row.count;continue}
+    const gap=row.start-last
+    const coverage=live+Math.max(0,stop-Math.max(row.start,last))
+    if(gap<=0||gap<=96&&stop-first<=coverage*1.5){
+     last=Math.max(last,stop);live=coverage;continue
+    }
+    transfer(item.buffer,first*4,data,first,last-first)
+    first=row.start;last=stop;live=row.count
+   }
+   if(first>=0)transfer(item.buffer,first*4,data,first,last-first)
    a.clearUpdateRanges()
   }else transfer(item.buffer,0,data)
   item.version=a.version
@@ -95,12 +110,14 @@ export function geometryBuffers(renderer){
  function bind(pass,entry,state){
   for(let i=0;i<entry.slots.length;i++){
    const item=entry.slots[i]
-   ensure(item)
+   const a=item.source
+   if(a&&a.version!==item.version)ensure(item)
    if(item.buffer===state[i])continue
    pass.setVertexBuffer(i,item.buffer);state[i]=item.buffer
   }
   if(entry.index){
-   ensure(entry.index)
+   const a=entry.index.source
+   if(a&&a.version!==entry.index.version)ensure(entry.index)
    if(state.index!==entry.index.buffer){
     pass.setIndexBuffer(entry.index.buffer,entry.type)
     state.index=entry.index.buffer

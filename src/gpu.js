@@ -110,7 +110,7 @@ export async function connectGPU(canvas,onFail){
   const slot=all[count]??=( {})
   count++
   slot.o=o;slot.m=m;slot.g=g;slot.group=group;slot.order=order;slot.z=z;slot.start=first;slot.count=last-first
-  slot.negative=o.matrixWorld.determinant()<0
+  slot.negative=count>1&&all[count-2].o===o?all[count-2].negative:o.matrixWorld.determinant()<0
   ;(m.transparent?glass:solid).push(slot)
  }
  function collect(o,cam,order,override){

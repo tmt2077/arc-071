@@ -31,6 +31,17 @@ function read87(p,w,h,x,y,u,v){
 function previous87(p,w,h,x,y,u,v){
  if(x>=1&&y>=1&&x<w-2&&y<h-2)return sample75(samples75,w,x,y)
  const i=Math.floor(x),j=Math.floor(y),r=x-i,s=y-j
+ // A bilinear query wholly outside the local tile and wholly inside one
+ // history page needs a single page lookup. Keep the exact original order.
+ if(i<0||j<0||i>=w-1||j>=h-1){
+  const a=u-1+i,b=v-1+j
+  if(a>=0&&b>=0&&a+1<p.cols&&b+1<p.rows&&(a&31)!==31&&(b&31)!==31){
+   const page=page75(p,a,b)
+   if(!page)return 0
+   const k=index75(a,b)+2
+   return (1-s)*((1-r)*page[k]+r*page[k+4])+s*((1-r)*page[k+128]+r*page[k+132])
+  }
+ }
  return (1-s)*((1-r)*read87(p,w,h,i,j,u,v)+r*read87(p,w,h,i+1,j,u,v))
        +s*((1-r)*read87(p,w,h,i,j+1,u,v)+r*read87(p,w,h,i+1,j+1,u,v))
 }
@@ -47,6 +58,7 @@ function sample75(data,w,x,y){
 }
 const stride75=32768,buffer75=new Float32Array(stride75*3)
 const input75=buffer75.subarray(0,stride75),samples75=buffer75.subarray(stride75,2*stride75),move75=buffer75.subarray(2*stride75)
+const changed93=new Uint16Array(stride75)
 const index75=(i,j)=>((i&31)|((j&31)<<5))<<2
 function page75(p,i,j,write=false){
  if(i<0||j<0||i>=p.cols||j>=p.rows)return null
@@ -197,25 +209,45 @@ export function press75(f,heel,toe,side,frame){
   l=Math.min(l,i);d=Math.min(d,j);right=Math.max(right,i);up=Math.max(up,j)
  }
  if(l>right||d>up)return 0
- let lost=0,raised=0,peak=0,changed=false
- const blur=20*Math.min(.067,Math.max(.001,frame.dt)),cover=g.attributes.cover
+ let lost=0,raised=0,peak=0,changed=false,n93=0
+ // SM5 625_5. Sample one physical source cell, regardless of fine-grid pitch.
+ const pitch88=4096/512,blur=Math.max(0,frame.dt)/pitch88,cover=g.attributes.cover
+ const span88=pitch88/h,floor88=Math.floor(span88),far88=Math.ceil(span88),weight88=span88-floor88
+ function stencil88(k,x,y,s){
+  if(x>=s&&x+s<w&&y>=s&&y+s<b)
+   return input75[k-s]+input75[k+s]+input75[k-w*s]+input75[k+w*s]
+  return (x>=s?input75[k-s]:0)+(x+s<w?input75[k+s]:0)+(y>=s?input75[k-w*s]:0)+(y+s<b?input75[k+w*s]:0)
+ }
  // Include prior history from the actual neighbours, even outside the boot.
- for(let j=v;j<=top;j++)for(let i=u;i<=end;i++){
-  const k=(j-v+1)*w+i-u+1,old=page75(p,i,j),off=index75(i,j),prior=old?old[off+2]:0
-  samples75[k]=prior
-  const mean=(input75[k]+blur*(input75[k-1]+input75[k+1]+input75[k-w]+input75[k+w]))/(1+4*blur)
+ for(let j=v;j<=top;j++){
+  for(let i=u;i<=end;){
+   const next=Math.min(end+1,(i|31)+1),page=page75(p,i,j)
+   if(page){
+    let off=index75(i,j)+2,k=(j-v+1)*w+i-u+1
+    for(;i<next;i++,off+=4)samples75[k++]=page[off]
+   }else i=next
+  }
+ }
+ const x93=Math.max(u,l-far88),y93=Math.max(v,d-far88),r93=Math.min(end,right+far88),t93=Math.min(top,up+far88)
+ for(let j=y93;j<=t93;j++)for(let i=x93;i<=r93;i++){
+  const k=(j-v+1)*w+i-u+1,prior=samples75[k]
+  const near=stencil88(k,i-u+1,j-v+1,floor88)
+  const cross=floor88===far88?near:near+weight88*(stencil88(k,i-u+1,j-v+1,far88)-near)
+  const mean=(input75[k]+blur*cross)/(1+4*blur)
   if(mean<=0)continue
   const coat=cover.getX(Math.round(i/fine)+(nx+1)*Math.round(j/fine))
   if(!coat)continue
-  const pressure=sat(prior+.8*sat(mean-prior))
+  const old=page75(p,i,j),off=index75(i,j)
+  const pressure=Math.fround(sat(prior+.8*sat(mean-prior)))
   if(input75[k]>0&&old)peak=Math.max(peak,old[off])
-  if(Math.round(pressure*255)<=Math.round(prior*255))continue
+  if(pressure<=prior)continue
   const x=1-pressure,y=sat((((-12.3853*x+20.3267)*x-7.292)*x-.0042)*x+.2097)-base75
   const mapped=range75*coat*(y>0?.5*sat((y*7)**.45):y),shallow=input75[k]>0?8*pressure*coat:0
   const change=Math.max(-sinkLimit,shallow?Math.min(mapped,-shallow):mapped)
   // The input pass is complete. Retain its signed preclamp displacement.
   lower85[k]=mapped
   move75[k]=change;samples75[k]=pressure;changed=true
+  if(move75[k])changed93[n93++]=k
   // Sum only new displacement. Rims can be swept into a neighbouring cell.
   if(change<0){
    lost+=Math.max(0,-change-(old?old[off]:0))+(old?old[off+1]:0)
@@ -224,9 +256,9 @@ export function press75(f,heel,toe,side,frame){
  }
  if(!changed)return peak
  const budget=raised?Math.min(1,lost/raised):0
- for(let j=v;j<=top;j++)for(let i=u;i<=end;i++){
-  const k=(j-v+1)*w+i-u+1,z=move75[k]
-  if(!z)continue
+ for(let e93=0;e93<n93;e93++){
+  const k=changed93[e93],z=move75[k],row93=(k/w)|0
+  const j=row93+v-1,i=k-row93*w+u-1
   let sum=0
   const reach87=historyRadius87(lower85[k],ground87(f,i/fine,j/fine))/h
   for(let a=0;a<9;a++){
@@ -242,7 +274,8 @@ export function press75(f,heel,toe,side,frame){
   else page[off+1]+=budget*history*Math.max(0,z-page[off+1])
   page[off+2]=samples75[k];page[off+3]=Math.max(history,page[off+3])
  }
- mark75(p,l-4,d-4,right+5,up+5)
+ const halo88=far88+3
+ mark75(p,l-halo88,d-halo88,right+halo88+1,up+halo88+1)
  return peak
 }
 // The 5-tap filter is a render-stage operation only. Never feed filtered

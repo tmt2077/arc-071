@@ -118,3 +118,7 @@ ArcTrace56* beamState(int history,int count,int surface,int echo){
 void flyLine63(float x,float y,float z,float dx,float dy,float dz,float t){
  flyLine(&bus,&rig,rv(x,y,z),rv(dx,dy,dz),t);
 }
+
+void eyeResidualWeb88(float ax,float ay,float az,float bx,float by,float bz,float cx,float cy,float cz,float dx,float dy,float dz,int touch){
+ eyeResidual88(&bus,&rig,rv(ax,ay,az),rv(bx,by,bz),rv(cx,cy,cz),rv(dx,dy,dz),touch);
+}
