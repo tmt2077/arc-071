@@ -137,9 +137,13 @@ export class Effects{
  }
  fire(id,n,len,c,event=[],second=null){
   const {p,e}=c,rig=(second||p).rig
-  if(id===80000001||id===80000002){
+  if(!second&&(id===80000001||id===80000002||id===80000005)){
    const bank=this.sound?.live
-   if(bank?.events)bank.play(bank.events[id===80000001?'tianyan_fire':'tianyan_loop'],.57,p.action)
+   if(bank?.events){
+    const single=id===80000001
+    const sound=bank.events[single?'tianyan_fire':'tianyan_loop']
+    if(!bank.accept90(p.action,event[1],sound))bank.play(sound,single?.57:.51,single?null:p.action)
+   }
   }
   if(id===80000001)this.sound?.cue(14,.81)
   if(id===80009904||id===80009998)this.sound?.cue(15,id===80009904?.87:.89)

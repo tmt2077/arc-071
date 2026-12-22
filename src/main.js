@@ -325,6 +325,7 @@ async function stepFrame(now){
   c.stun-=freeze
   const n=Math.ceil(gameDelta*60)
   for(let i=0;i<n;i++)c.step(gameDelta/n)
+  fx.sound?.live?.plan90(c.p.action,c.stun,elapsed)
   if(c.score.received>0&&input.portrait&&c.p.hurt>0)input.portrait=false
  }else{c.time+=dt}
  if(probe)marks.push(performance.now())
@@ -342,6 +343,7 @@ async function stepFrame(now){
  if(probe)marks.push(performance.now())
  s.imageIndex=((s.imageIndex||0)+1)>>>0
  s.illumination.draw(c)
+ if(running)fx.sound?.live?.measure90(started)
  if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
  if(__TEST__&&running)window.review?.inspectFrame?.()
  s.meter?.update(elapsed*1000,running&&info&&!clean,performance.now()-started)

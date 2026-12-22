@@ -11,7 +11,7 @@ export class BattleSound {
   this.stats={decoded:0,events:0,hits:0,hurt:0,steps:0,contacts85:0,early85:0,fades85:0,recoveredLight86:0}
  }
  async prepare(key){
-  const res=await fetch('./ce161.bin')
+  const res=await fetch('./ce161.bin?v=7e5248cee92fe8ec')
   if(!res.ok)throw Error('声音资源加载失败')
   const b=new Uint8Array(await res.arrayBuffer())
   const body=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},key,b.subarray(12))
@@ -35,7 +35,70 @@ export class BattleSound {
   bus.threshold.value=-9;bus.knee.value=6;bus.ratio.value=5
   bus.attack.value=.003;bus.release.value=.16;bus.connect(root)
  }
- play(id,level=.57,owner=null,output=this.bus,offset78=0,rain85=0){
+
+ measure90(started){
+  if(!this.ctx||this.ctx.state!=='running')return
+  const render=(performance.now()-started)/1000
+  if(render>.001&&render<.080)this.cost90=this.cost90?this.cost90*.8+render*.2:render
+ }
+ cancel90(a=null){
+  if(!this.queue90?.length)return
+  for(let j=this.queue90.length-1;j>=0;j--){
+   const p=this.queue90[j]
+   if(a&&a!==p.a)continue
+   this.queue90.splice(j,1)
+   for(const v of p.voices)this.fade78(v,this.ctx.currentTime)
+  }
+ }
+ accept90(a,at,id){
+  const j=this.queue90?.findIndex(p=>p.a===a&&p.at===at&&p.id===id)??-1
+  if(j<0)return false
+  const p=this.queue90.splice(j,1)[0]
+  if(!p.owned)for(const v of p.voices)v.owner=null
+  return true
+ }
+ plan90(a,stun,elapsed){
+  const x=this.ctx
+  if(!x||x.state!=='running'||!this.events||!this.routes)return
+  if(this.queue90?.some(p=>p.a!==a))this.cancel90()
+  if(!(elapsed>.004&&elapsed<.064)||stun>0||!a||a.t<.1||!(a.skill>=0&&a.skill<4))return
+  this.minStep90=Math.min(elapsed,(this.minStep90||elapsed)*1.01)
+  const d=this.delta90=this.delta90?this.delta90*.7+elapsed*.3:elapsed
+  if(!(this.cost90>0)||!x.getOutputTimestamp)return
+  const ts=x.getOutputTimestamp()
+  if(!ts||!(ts.contextTime>0&&ts.performanceTime>0))return
+  const lag=x.currentTime-ts.contextTime-(performance.now()-ts.performanceTime)/1000
+  if(!(lag>.004&&lag<.25))return
+  // Estimate the residual queue left after CPU frame submission. Bound by
+  // one step, never queue over hitstop, never anticipate damage or dialogue.
+  const lead=Math.min(lag-this.cost90,1/60,d*.62)
+  if(lead<.003)return
+  const interval=Math.min(d,elapsed)
+  if(interval<.007||elapsed>d*1.6||elapsed<d*.55)return
+  const delay=Math.max(0,(d+elapsed)*.5-lead*.72)
+  const events=a.beamRates||a.clip.ev
+  const horizon=Math.min(1/60,interval*.70,this.minStep90*.88)
+  const plan=(at,id,gain,owned)=>{
+   if(!(at>a.t&&at-a.t<=horizon*10)||!id||speaker78[id]!==undefined)return
+   if(this.queue90?.some(p=>p.a===a&&p.at===at&&p.id===id))return
+   // Integrate the authored playback rates in the same clock as nextTime.
+   let remaining=at-a.t
+   for(const [k,b,l,,speed] of events)if(k==='rate'){
+    const overlap=Math.max(0,Math.min(at,b+l)-Math.max(a.t,b))
+    if(overlap)remaining+=overlap*(1/Math.max(.01,Math.min(10,speed))-1)
+   }
+   if(!(remaining>0&&remaining<=horizon))return
+   const voices=[]
+   this.play(id,gain,a,this.bus,delay,0,voices)
+   if(voices.length)(this.queue90??=[]).push({a,at,id,voices,owned})
+  }
+  for(const [at,id,owned]of this.timeline?.['0'+a.name]??[])plan(at,id,.57,owned)
+  for(const [type,at,,key]of a.clip.ev)if(type==='shot'){
+   if(key===80000001)plan(at,this.events.tianyan_fire,.57,false)
+   if(key===80000002||key===80000005)plan(at,this.events.tianyan_loop,.51,true)
+  }
+ }
+ play(id,level=.57,owner=null,output=this.bus,offset78=0,rain85=0,pre90=null){
   if(!this.ctx||!this.routes?.[id])return
   const now=this.ctx.currentTime+offset78
   if(id==='a9ec3ce3ee8cce85'){
@@ -79,11 +142,13 @@ export class BattleSound {
    v.connect(gain);gain.connect(output)
    v.onended=()=>{this.voices.delete(v);gain.disconnect()}
    v.rain85=rain85;v.owner=owner;v.level=gain.gain;v.speaker78=actor78;v.start78=now+ms/1000
+   if(pre90)pre90.push(v)
    this.voices.add(v);v.start(now+ms/1000)
   }
  }
  interrupt(action){
   if(!action||!this.ctx)return
+  this.cancel90(action)
   const now=this.ctx.currentTime
   for(const v of this.voices)if(v.owner===action){
    this.fade78(v,now)
@@ -98,7 +163,7 @@ export class BattleSound {
  }
  advance(side,name,prev,t,action){
   for(const [at,id,canStop] of notes78[side+name]??this.timeline?.[side+name]??[]){
-   if(prev<at&&t>=at)this.play(id,side?.42:.57,canStop?action:null)
+   if(prev<at&&t>=at&&(side||!this.accept90(action,at,id)))this.play(id,side?.42:.57,canStop?action:null)
   }
  }
  step(speed){
@@ -156,5 +221,6 @@ export class BattleSound {
  stop(){
   for(const voice of this.voices)voice.stop()
   this.voices.clear();this.last.clear()
+  this.queue90=[];this.delta90=0;this.minStep90=0
  }
 }
