@@ -277,6 +277,7 @@ function connect(mat,key,apply){
     /(getDirectionalLightInfo\( directionalLight, directLight \);)([\s\S]*?RE_Direct\( directLight,[^;]+;)/,
     '$1 if(dot(geometryNormal,directLight.direction)>0.){ $2 }'):localLights
   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',direct)
+  if(renderer?.isWebGLRenderer)shader.fragmentShader=shader.fragmentShader.replace('vec3(.24,.29,.39),vec3(1.),fVis','vec3(.051,.115,.28),vec3(1.),fVis').replace('depthSum/hits*.0196*lightScale','depthSum/hits*.041*lightScale').replace('12.9*lightScale','20.5*lightScale')
  }
  return mat
 }
@@ -297,6 +298,16 @@ export function lighting(s){
  const bank=all.get('l'),data=bank.data
  const bytes=bank.get(data.tex),pix=new Uint8Array(Math.ceil(bytes.length/8192)*8192)
  pix.set(bytes)
+ // gate111. Restore original exported terrain light values under retired
+ // placements. Each of these 398 receiver RGB samples was 255,255,255 in
+ // the pre-outer bake. Preserve bounce (A), dynamic shadow and old indices.
+ {
+  const [start,count]=data.snow[2]
+  if(count!==897024||start<0||4*(start+count)>bytes.length)throw Error('gate111 terrain order')
+  for(const [a,n] of [[118830,18],[118893,19],[118957,19],[119021,19],[119086,18],[119151,17],[119217,15],[119282,14],[119347,13],[119413,7],[119421,3],[119478,5],[119487,1],[119544,2],[122880,23],[122944,24],[123008,25],[123072,25],[123136,25],[123200,25],[123264,24],[123328,10],[123341,10],[123392,5],[123399,2],[123405,10],[123456,4],[123472,6],[123520,4],[123537,4],[123585,2]]){
+   for(let j=4*(start+a),stop=j+n*4;j<stop;j+=4)pix[j]=pix[j+1]=pix[j+2]=255
+  }
+ }
  const atlas=new T.DataTexture(pix,2048,pix.length/8192,T.RGBAFormat)
  atlas.minFilter=atlas.magFilter=T.NearestFilter;atlas.needsUpdate=true
  const deckBank=all.get('d')

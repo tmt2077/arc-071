@@ -66,6 +66,19 @@ function support103(x,y,z){
  const d=Math.max(0,z+3620),q=d*d/(d+111)
  return z-q*t*t*(3-2*t)
 }
+function tread107(x,y,z){
+ if(x< -9340||x> -790||Math.abs(y)>3900)return z
+ // Both original flights share the same plan rotation. The separate
+ // balustrades are not centred about world y=0, so keep their signed bounds.
+ const u=x+.015335*y,v=y-.015335*x
+ const span=v<0?Math.min(v+3390,-860-v):Math.min(v-1050,3630-v)
+ if(span<=0)return z
+ // Preserve the surveyed relief where it is already below the stair.
+ // The lowest measured stone sample is 16 cm below the fitted grade.
+ const edge=Math.max(0,Math.min(1,(u+9250)/145,(-923-u)/170,span/72))
+ const d=Math.max(0,z-(.518607*u+574.))
+ return z-d*edge*edge*(3-2*edge)
+}
 export function landscape(s,m,trim97){
  const data=all.get('x'),n=data.data.count
  const a=data.get(data.data.mat,Float32Array),z=data.get(data.data.z,Float32Array)
@@ -78,6 +91,7 @@ export function landscape(s,m,trim97){
   const valley67=Math.min(1,Math.max(0,(rim67-19)/139))
   p[3*k+2]=trim97(p[3*k],p[3*k+1],z[k]-21.5*valley67*valley67*(3-2*valley67))
   p[3*k+2]=support103(p[3*k],p[3*k+1],p[3*k+2])
+  p[3*k+2]=tread107(p[3*k],p[3*k+1],p[3*k+2])
   uv[k*2]=.02*(a[b+2]+x*a[b+6]+y*a[b+10])
   uv[k*2+1]=.02*(a[b+3]+x*a[b+7]+y*a[b+11])
  }

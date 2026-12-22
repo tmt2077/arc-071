@@ -6,10 +6,10 @@ import {surface68,initFork68} from './zstorm_surface.js'
 // Predicted regular peaks from the actual 30/60/120 Hz streams. A batch can
 // grow in place from the caller's perspective, and never shrinks mid-encounter.
 const reserve74={
- 0:32,2:32,3:192,10:384,11:256,41:256,
+ 0:32,2:32,3:192,7:32,10:384,11:256,41:256,
  43:32,44:32,45:96,46:96,47:96,48:96,49:384,50:96,
  51:3072,54:1536,57:32,58:192,59:192,60:2048,61:2816,62:320,
- 69:72,70:20,71:128,72:48,73:16,74:48,75:16,76:48,77:1792,
+ 69:72,70:20,71:128,72:48,73:48,74:48,75:16,76:48,77:1792,
  78:160,79:12,80:256,81:64,82:64,83:27392,84:64,86:32,87:32,
  88:320,89:32,90:416,91:80,92:128,93:40,94:20,95:96,96:96
 }
@@ -101,7 +101,7 @@ export function geometry74(fx,materials,forkBytes,options={}){
  const entries={},batches=[],loss={},unknown={}
  const stats={frames:0,grows:0,bytes:0,active:0,vertices:0,indices:0,upload:0,peakVertices:0,peakIndices:0}
  const fork=pick74(materials,78)||pick74(materials,79)?forks74(forkBytes):null
- for(let id=0;id<97;id++){
+ for(let id=0;id<98;id++){
   const mat=pick74(materials,id)
   if(!mat)continue
   const topology=fork?.[id]??null
@@ -199,7 +199,15 @@ export function geometry74(fx,materials,forkBytes,options={}){
    for(let i=0;i<4;i++){
     const c=i<2?ca:cb
     tint.setXYZW(j+i,channel74(c.r),channel74(c.g),channel74(c.b),channel74((i<2?a:b)*gain))
-    phase.setXY(j+i,id>=42?t:0,0)
+    let gap158=0
+    if(id===72||id===73||id===97){
+     const vertex158=i===0?P:i===1?Q:i===2?R:S
+     const z158=(id===97?entries[72]:item).terrain26?.floor?.(vertex158.x,vertex158.y)
+     const d158=Number.isFinite(z158)?(vertex158.z-z158)/Math.max(3,eye.z-z158):1
+     const ratio161=id===72?594/150:id===73?239/300:1
+     gap158=d158<=0||d158>=1?d158:d158*ratio161/(1+d158*(ratio161-1))
+    }
+    phase.setXY(j+i,id>=42?t:0,gap158)
    }
   }
  }
@@ -208,6 +216,19 @@ export function geometry74(fx,materials,forkBytes,options={}){
   P.copy(a).addScaledVector(H,x);Q.copy(a).addScaledVector(H,-x)
   R.copy(b).addScaledVector(H,-y);S.copy(b).addScaledVector(H,y)
   quad(id,f,f2,c,c2,t,true)
+ }
+ function softContour146(id,points,width,gain,color){
+  // A single normal per control point gives adjacent quads identical edges.
+  // The tail can narrow without exposing a flap or triangular interval.
+  for(let i=0;i<points.length;i++){
+   const world=points[i]
+   H.subVectors(points[Math.min(points.length-1,i+1)],points[Math.max(0,i-1)])
+   U.subVectors(eye,world)
+   H.cross(U).normalize().multiplyScalar(width[i])
+   R.copy(world).sub(H);S.copy(world).add(H)
+   if(i>0)quad(id,gain[i-1],gain[i],color,color,0,true)
+   P.copy(S);Q.copy(R)
+  }
  }
  function sprite(id,p,w,h,theta,c,a,t=0){
   if(id!==9){
@@ -242,7 +263,7 @@ export function geometry74(fx,materials,forkBytes,options={}){
   else if(k<=59){id=k;if(k===58)count=64}
   else if(k<=74)id=k-60
   else if(k>=103&&k<=110){id=k-60;count=29}
-  else if(k===111||k===116||k===120||k===121)id=k-60
+  else if(k===111||k===116||k===120||k===121){id=k-60;if(k===111&&row[x+9]===113)count=3}
   else if(k===144)id=54
   else if(k===159)id=59
   else if(k===136||k===143)id=62
@@ -283,6 +304,6 @@ export function geometry74(fx,materials,forkBytes,options={}){
   if(fx.surfaces===batches)delete fx.surfaces
   if(fx.lightLayers===entries)delete fx.lightLayers
  }
- return {begin,mark,consume,line,sprite,flush,dispose,entries,batches,loss,unknown,stats,eye,right,up}
+ return {begin,mark,consume,line,sprite,softContour146,flush,dispose,entries,batches,loss,unknown,stats,eye,right,up}
 }
 

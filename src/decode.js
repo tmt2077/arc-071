@@ -33,6 +33,7 @@ onmessage=async event=>{
    key4[4*i]=packed[k];key4[4*i+1]=packed[k+1];key4[4*i+2]=packed[k+2];key4[4*i+3]=packed[k+3]
    uv[2*i]=packed[k+4];uv[2*i+1]=packed[k+5]
    const id=samples?samples[i]:packed[k+6]+65536*packed[k+7]
+   if(samples&&!(id>=0&&id<support.length/3))throw Error('invalid mesh receiver')
    if(tones){
     if(id>=exposure.length)throw Error('probe range')
     tones[i]=exposure[id]

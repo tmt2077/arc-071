@@ -44,14 +44,14 @@ export async function summits(s){
  if(!weatherA||!weatherB||!weatherMix)throw Error('天空光照未就绪')
  await queue(passes,5,async ([picture,points,indices,part,origin],i)=>{
   const g=new T.BufferGeometry(),b=new T.InterleavedBuffer(bank.get(points,Float32Array),5)
-  const shell90=range90(b)
+  const shell90=part===211?null:range90(b)
   g.setAttribute('position',new T.InterleavedBufferAttribute(b,3,0))
   g.setAttribute('uv',new T.InterleavedBufferAttribute(b,2,3))
   g.setIndex(new T.BufferAttribute(bank.get(indices,Uint16Array),1))
   g.computeBoundingSphere()
   // Conservative bounds across the entire court, stairs and upper platform.
   if(shell90)g.boundingSphere.radius+=24000
-  const tile=await bank.tex(picture)
+  const tile=ridgeTile129(await bank.tex(picture),i)
   tile.wrapS=tile.wrapT=T.ClampToEdgeWrapping
   const m=new T.ShaderMaterial({
    uniforms:{tile:{value:tile},airSeconds:t,airSun:dir,weatherA,weatherB,weatherMix},
@@ -148,3 +148,116 @@ export async function summits(s){
  s.world.add(fixed91)
  s.summits={cards,byPart:new Set(ranges),update90,fixed91}
 }
+
+// One-shot reconstruction for four remote sheets. Both backends retain their
+// existing shaders, sky scattering, silhouette grids and source coordinates.
+// Work only on the card's own luminance, never on the frame or the snowfield.
+function prepareRidge129(d,w,h,k){
+ const coarse=k===13||k===14
+ const stride=w+1,area=stride*(h+1)
+ const cover=new Float64Array(area),flux=new Float64Array(area)
+ for(let y=0,p=0;y<h;y++){
+  let a=0,l=0
+  for(let x=0,i=(y+1)*stride+1;x<w;x++,i++,p+=4){
+   const opacity=d[p+3]/255
+   a+=opacity
+   l+=opacity*(d[p]*.213+d[p+1]*.715+d[p+2]*.072)
+   cover[i]=a+cover[i-stride]
+   flux[i]=l+flux[i-stride]
+  }
+ }
+ const r=coarse?3:7
+ for(let y=0,p=0;y<h;y++){
+  const t=Math.max(0,y-r)*stride,b=Math.min(h,y+r+1)*stride
+  const u=Math.max(0,y-1)*stride,v=Math.min(h,y+2)*stride
+  for(let x=0;x<w;x++,p+=4){
+   const alpha=d[p+3]
+   if(!alpha)continue
+   const x0=Math.max(0,x-r),x1=Math.min(w,x+r+1)
+   const w0=Math.max(0,x-1),w1=Math.min(w,x+2)
+   const fineA=cover[v+w1]-cover[v+w0]-cover[u+w1]+cover[u+w0]
+   const broadA=cover[b+x1]-cover[b+x0]-cover[t+x1]+cover[t+x0]
+   const fine=(flux[v+w1]-flux[v+w0]-flux[u+w1]+flux[u+w0])/fineA
+   const broad=(flux[b+x1]-flux[b+x0]-flux[t+x1]+flux[t+x0])/broadA
+   const y0=d[p]*.213+d[p+1]*.715+d[p+2]*.072
+   let next
+   if(coarse){
+    // Binary coverage and a four-texel snow mask create abrupt shelves on the
+    // two older bakes. Soft reconstruction keeps crevices and cools hot snow.
+    next=y0+.51*(fine-y0)+.14*(broad-fine)
+    next-=(k===14?.16:.09)*Math.max(0,next-102)
+   }else{
+    // Restore low-contrast relief in the newer, much longer haze paths.
+    const edge=Math.min(1,fineA/8)
+    const q=(fine-broad)*.70+(y0-fine)*.32
+    next=y0+edge*q/(1+Math.abs(q)/23)
+   }
+   const scale=Math.max(.66,Math.min(1.45,next/Math.max(1,y0)))
+   d[p]*=scale;d[p+1]*=scale;d[p+2]*=scale
+   if(coarse){
+    d[p]+=(d[p+2]-d[p])*.16
+    if(k===14){d[p]*=.955;d[p+2]*=1.045}
+   }
+  }
+ }
+ // A canvas read converts alpha-zero samples to black. Dilate colour only,
+ // before resolving binary coverage. This prevents black borders in mips.
+ for(let y=0;y<h;y++){
+  const a=y*w*4,b=a+w*4
+  let seed=-999
+  for(let i=a;i<b;i+=4){
+   if(d[i+3])seed=i
+   else if(i-seed<=48){d[i]=d[seed];d[i+1]=d[seed+1];d[i+2]=d[seed+2]}
+  }
+  seed=b+999
+  for(let i=b-4;i>=a;i-=4){
+   if(d[i+3])seed=i
+   else if(seed-i<=48&&!d[i+1]){d[i]=d[seed];d[i+1]=d[seed+1];d[i+2]=d[seed+2]}
+  }
+ }
+ const dy=w*4
+ for(const step of [dy,-dy]){
+  for(let y=1;y<h;y++){
+   const j=step>0?y:h-1-y
+   for(let p=j*dy,end=p+dy;p<end;p+=4){
+    if(d[p+3]||d[p+1])continue
+    const i=p-step
+    if(d[i+1]){d[p]=d[i];d[p+1]=d[i+1];d[p+2]=d[i+2]}
+   }
+  }
+ }
+ if(coarse){
+  // One-pixel support on binary masks only. Keep every original silhouette
+  // sample on the same side of the shader's 0.34 alpha test.
+  for(let y=1;y<h-1;y++){
+   const u=(y-1)*stride,v=(y+2)*stride
+   for(let x=1,p=4*(y*w+1);x<w-1;x++,p+=4){
+    const area=cover[v+x+2]-cover[v+x-1]-cover[u+x+2]+cover[u+x-1]
+    if(area>0&&area<9)d[p+3]=d[p+3]?Math.max(94,area*255/9):Math.min(80,area*255/9)
+   }
+  }
+ }
+ return d
+}
+function ridgeTile129(tile,k){
+ if(k!==13&&k!==14&&k!==26&&k!==36)return tile
+ const source=tile.image,w=source.width,h=source.height
+ if(!w||!h||typeof OffscreenCanvas==='undefined')return tile
+ try{
+  const ctx=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true})
+  if(!ctx)return tile
+  ctx.drawImage(source,0,0)
+  const pixels=ctx.getImageData(0,0,w,h).data
+  prepareRidge129(pixels,w,h,k)
+  const out=new T.DataTexture(new Uint8Array(pixels.buffer),w,h)
+  out.minFilter=tile.minFilter;out.magFilter=tile.magFilter;out.flipY=tile.flipY
+  out.generateMipmaps=tile.generateMipmaps;out.anisotropy=tile.anisotropy
+  out.colorSpace=tile.colorSpace;out.needsUpdate=true
+  source.close?.()
+  return out
+ }catch(error){
+  if(__TEST__)console.warn('Remote card kept unfiltered',k,error)
+  return tile
+ }
+}
+

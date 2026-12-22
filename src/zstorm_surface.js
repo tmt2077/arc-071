@@ -56,6 +56,11 @@ export function surface68(entries,loss,eye,right,up,camera,forkBytes){
  const rot=new T.Quaternion()
  let red,green,blue,a,b,age,edgeMemory
  function miss(layer){loss[layer]=(loss[layer]||0)+1}
+ function gap26(ground,v){
+  if(!ground?.floor)return 1
+  const z=ground.floor(v.x,v.y)
+  return Number.isFinite(z)?(v.z-z)/Math.max(3,eye.z-z):1
+ }
  function frame(layer,p,q,r,s,cr,cg,cb,ca,dr,dg,db,da,extra,u0,u1,v0,v1){
   const item=entries[layer]
   if(!item||item.i>=item.n){miss(layer);return}
@@ -67,6 +72,12 @@ export function surface68(entries,loss,eye,right,up,camera,forkBytes){
   uv.setXY(j+2,u1,v1);uv.setXY(j+3,u1,v0)
   tint.setXYZW(j,cr,cg,cb,ca);tint.setXYZW(j+1,cr,cg,cb,ca)
   tint.setXYZW(j+2,dr,dg,db,da);tint.setXYZW(j+3,dr,dg,db,da)
+  if(layer===72||layer===73){
+   const floor26=item.terrain26
+   phase.setXY(j,age,gap26(floor26,p));phase.setXY(j+1,age,gap26(floor26,q))
+   phase.setXY(j+2,age,gap26(floor26,r));phase.setXY(j+3,age,gap26(floor26,s))
+   return
+  }
   phase.setXY(j,age,extra);phase.setXY(j+1,age,extra)
   phase.setXY(j+2,age,extra);phase.setXY(j+3,age,extra)
  }

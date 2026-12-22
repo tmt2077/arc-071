@@ -257,11 +257,15 @@ export function sheets(s){
   if(pending.length&&(stats.left||tick%2===0)){
    const [page,l,image,version]=pending[0]
    if(l===page.goal&&version===page.version){
+    const win108=s.renderer.window108
     if(image.data){
+     const want108=(s.busy103?1:4)*1024*1024
+     const cap108=win108?win108.grant(1,want108,image.width*4):want108
+     if(!cap108)return
      const promotion=image.stage??=s.renderer.images.staged(page.t,image)
      stats.transfers++
-     if(!promotion.advance((s.busy103?1:4)*1024*1024))return
-    }
+     if(!promotion.advance(cap108))return
+    }else if(win108&&!win108.grant(1,image.width*image.height*4,4,true))return
     upload(page,l,image,true,image.stage)
     if(page.dirty){stats.upgraded++;stats.left--;page.dirty=false}
    }else{

@@ -14,5 +14,7 @@ export async function mapReceivers(support,packed,meta){
  new Uint16Array(b,keys,packed.length).set(packed)
  const boxes=closest(base,count,keys,n,origin,output,scratch)
  if(!boxes||boxes>=2*count)throw Error('invalid field size')
- return new Uint32Array(b,output,n)
+ // Each request must own its receiver map before yielding to another worker
+ // continuation. A later closest() overwrites this heap or grows/detaches it.
+ return new Uint32Array(b,output,n).slice()
 }

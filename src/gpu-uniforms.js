@@ -77,6 +77,76 @@ export function uniforms(r){
    t[5][0]==='cameraPosition'&&t[5][2]===76&&
    t[6][0]==='isOrthographic'&&t[6][2]===79
  }
+ const specs107=new Map([[[["modelMatrix","mat4",0,0],["modelViewMatrix","mat4",16,0],["projectionMatrix","mat4",32,0],["viewMatrix","mat4",48,0],["normalMatrix","mat3",64,0],["cameraPosition","vec3",76,0],["isOrthographic","bool",79,0],["sunMatrix","mat4",80,0],["clipToTexture","float",96,0]],[1,0,0]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["contactA","vec4",24,6],["contactB","vec4",48,6],["lowContact","vec3",72,0],["highContact","vec3",76,0],["actorTexel","vec2",80,0],["silhouetteA","vec4",84,0],["silhouetteB","vec4",88,0],["sunMatrix","mat4",92,0],["frostBits","int",108,0],["diffuse","vec3",112,0],["emissive","vec3",116,0],["roughness","float",119,0],["metalness","float",120,0],["opacity","float",121,0],["envMapIntensity","float",122,0],["envMapRotation","mat3",124,0],["fogColor","vec3",136,0],["fogDensity","float",139,0],["receiveShadow","bool",140,0],["ambientLightColor","vec3",144,0],["directionalLights","DirectionalLight",148,2],["pointLights","PointLight",164,2],["hemisphereLights","HemisphereLight",188,1],["directionalShadowMatrix","mat4",200,1],["directionalLightShadows","DirectionalLightShadow",216,1],["normalScale","vec2",224,0]],[2,0,0,0,1,24]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["contactA","vec4",24,6],["contactB","vec4",48,6],["lowContact","vec3",72,0],["highContact","vec3",76,0],["actorTexel","vec2",80,0],["silhouetteA","vec4",84,0],["silhouetteB","vec4",88,0],["sunMatrix","mat4",92,0],["frostBits","int",108,0],["diffuse","vec3",112,0],["emissive","vec3",116,0],["roughness","float",119,0],["metalness","float",120,0],["opacity","float",121,0],["envMapIntensity","float",122,0],["envMapRotation","mat3",124,0],["fogColor","vec3",136,0],["fogDensity","float",139,0],["receiveShadow","bool",140,0],["ambientLightColor","vec3",144,0],["directionalLights","DirectionalLight",148,2],["pointLights","PointLight",164,2],["hemisphereLights","HemisphereLight",188,1],["directionalShadowMatrix","mat4",200,1],["directionalLightShadows","DirectionalLightShadow",216,1]],[2,0,0,0,0,24]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["lightScale","float",24,0],["contactA","vec4",28,6],["contactB","vec4",52,6],["lowContact","vec3",76,0],["highContact","vec3",80,0],["actorTexel","vec2",84,0],["silhouetteA","vec4",88,0],["silhouetteB","vec4",92,0],["sunMatrix","mat4",96,0],["frostBits","int",112,0],["diffuse","vec3",116,0],["emissive","vec3",120,0],["roughness","float",123,0],["metalness","float",124,0],["opacity","float",125,0],["envMapIntensity","float",126,0],["envMapRotation","mat3",128,0],["fogColor","vec3",140,0],["fogDensity","float",143,0],["receiveShadow","bool",144,0],["ambientLightColor","vec3",148,0],["directionalLights","DirectionalLight",152,2],["pointLights","PointLight",168,1],["hemisphereLights","HemisphereLight",180,1],["directionalShadowMatrix","mat4",192,1],["directionalLightShadows","DirectionalLightShadow",208,1],["normalScale","vec2",216,0]],[2,4,24,0,1,12]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["contactA","vec4",24,6],["contactB","vec4",48,6],["lowContact","vec3",72,0],["highContact","vec3",76,0],["actorTexel","vec2",80,0],["silhouetteA","vec4",84,0],["silhouetteB","vec4",88,0],["sunMatrix","mat4",92,0],["frostBits","int",108,0],["diffuse","vec3",112,0],["emissive","vec3",116,0],["roughness","float",119,0],["metalness","float",120,0],["opacity","float",121,0],["alphaTest","float",122,0],["envMapIntensity","float",123,0],["envMapRotation","mat3",124,0],["fogColor","vec3",136,0],["fogDensity","float",139,0],["receiveShadow","bool",140,0],["ambientLightColor","vec3",144,0],["directionalLights","DirectionalLight",148,2],["pointLights","PointLight",164,2],["hemisphereLights","HemisphereLight",188,1],["directionalShadowMatrix","mat4",200,1],["directionalLightShadows","DirectionalLightShadow",216,1]],[2,0,0,1,0,24]],[[["modelMatrix","mat4",0,0],["modelViewMatrix","mat4",16,0],["projectionMatrix","mat4",32,0],["viewMatrix","mat4",48,0],["normalMatrix","mat3",64,0],["cameraPosition","vec3",76,0],["isOrthographic","bool",79,0],["lowCorner","vec3",80,0],["extent3","vec3",84,0],["lowUV","vec2",88,0],["extent2","vec2",90,0],["sunMatrix","mat4",92,0],["clipToTexture","float",108,0]],[1,0,1]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["lightScale","float",24,0],["contactA","vec4",28,6],["contactB","vec4",52,6],["lowContact","vec3",76,0],["highContact","vec3",80,0],["actorTexel","vec2",84,0],["silhouetteA","vec4",88,0],["silhouetteB","vec4",92,0],["sunMatrix","mat4",96,0],["frostBits","int",112,0],["diffuse","vec3",116,0],["emissive","vec3",120,0],["roughness","float",123,0],["metalness","float",124,0],["opacity","float",125,0],["envMapIntensity","float",126,0],["envMapRotation","mat3",128,0],["fogColor","vec3",140,0],["fogDensity","float",143,0],["receiveShadow","bool",144,0],["ambientLightColor","vec3",148,0],["directionalLights","DirectionalLight",152,2],["pointLights","PointLight",168,2],["hemisphereLights","HemisphereLight",192,1],["directionalShadowMatrix","mat4",204,1],["directionalLightShadows","DirectionalLightShadow",220,1],["normalScale","vec2",228,0]],[2,4,24,0,1,24]],[[["modelMatrix","mat4",0,0],["modelViewMatrix","mat4",16,0],["projectionMatrix","mat4",32,0],["viewMatrix","mat4",48,0],["normalMatrix","mat3",64,0],["cameraPosition","vec3",76,0],["isOrthographic","bool",79,0],["plateLow","vec3",80,0],["plateScale","vec3",84,0],["lowCorner","vec3",88,0],["extent3","vec3",92,0],["lowUV","vec2",96,0],["extent2","vec2",98,0],["sunMatrix","mat4",100,0],["clipToTexture","float",116,0]],[1,1,1]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["plateLow","vec3",24,0],["plateScale","vec3",28,0],["plateOrigin","vec4",32,0],["plateTexel","vec2",36,0],["contactA","vec4",40,6],["contactB","vec4",64,6],["lowContact","vec3",88,0],["highContact","vec3",92,0],["actorTexel","vec2",96,0],["silhouetteA","vec4",100,0],["silhouetteB","vec4",104,0],["sunMatrix","mat4",108,0],["frostBits","int",124,0],["diffuse","vec3",128,0],["emissive","vec3",132,0],["roughness","float",135,0],["metalness","float",136,0],["opacity","float",137,0],["envMapIntensity","float",138,0],["envMapRotation","mat3",140,0],["fogColor","vec3",152,0],["fogDensity","float",155,0],["receiveShadow","bool",156,0],["ambientLightColor","vec3",160,0],["directionalLights","DirectionalLight",164,2],["pointLights","PointLight",180,2],["hemisphereLights","HemisphereLight",204,1],["directionalShadowMatrix","mat4",216,1],["directionalLightShadows","DirectionalLightShadow",232,1],["normalScale","vec2",240,0]],[2,16,0,0,1,24]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["plateLow","vec3",24,0],["plateScale","vec3",28,0],["plateOrigin","vec4",32,0],["plateTexel","vec2",36,0],["contactA","vec4",40,6],["contactB","vec4",64,6],["lowContact","vec3",88,0],["highContact","vec3",92,0],["actorTexel","vec2",96,0],["silhouetteA","vec4",100,0],["silhouetteB","vec4",104,0],["sunMatrix","mat4",108,0],["frostBits","int",124,0],["diffuse","vec3",128,0],["emissive","vec3",132,0],["roughness","float",135,0],["metalness","float",136,0],["opacity","float",137,0],["envMapIntensity","float",138,0],["envMapRotation","mat3",140,0],["fogColor","vec3",152,0],["fogDensity","float",155,0],["receiveShadow","bool",156,0],["ambientLightColor","vec3",160,0],["directionalLights","DirectionalLight",164,2],["pointLights","PointLight",180,2],["hemisphereLights","HemisphereLight",204,1],["directionalShadowMatrix","mat4",216,1],["directionalLightShadows","DirectionalLightShadow",232,1]],[2,16,0,0,0,24]],[[["viewMatrix","mat4",0,0],["cameraPosition","vec3",16,0],["isOrthographic","bool",19,0],["airSun","vec3",20,0],["airSeconds","float",23,0],["plateLow","vec3",24,0],["plateScale","vec3",28,0],["plateOrigin","vec4",32,0],["plateTexel","vec2",36,0],["lightScale","float",38,0],["contactA","vec4",40,6],["contactB","vec4",64,6],["lowContact","vec3",88,0],["highContact","vec3",92,0],["actorTexel","vec2",96,0],["silhouetteA","vec4",100,0],["silhouetteB","vec4",104,0],["sunMatrix","mat4",108,0],["frostBits","int",124,0],["diffuse","vec3",128,0],["emissive","vec3",132,0],["roughness","float",135,0],["metalness","float",136,0],["opacity","float",137,0],["envMapIntensity","float",138,0],["envMapRotation","mat3",140,0],["fogColor","vec3",152,0],["fogDensity","float",155,0],["receiveShadow","bool",156,0],["ambientLightColor","vec3",160,0],["directionalLights","DirectionalLight",164,2],["pointLights","PointLight",180,2],["hemisphereLights","HemisphereLight",204,1],["directionalShadowMatrix","mat4",216,1],["directionalLightShadows","DirectionalLightShadow",232,1],["normalScale","vec2",240,0]],[2,16,38,0,1,24]],[[["modelMatrix","mat4",0,0],["modelViewMatrix","mat4",16,0],["projectionMatrix","mat4",32,0],["viewMatrix","mat4",48,0],["normalMatrix","mat3",64,0],["cameraPosition","vec3",76,0],["isOrthographic","bool",79,0],["plateLow","vec3",80,0],["plateScale","vec3",84,0],["sunMatrix","mat4",88,0],["clipToTexture","float",104,0]],[1,1,0]]].map(([table,id])=>[JSON.stringify(table),id]))
+ const single107=point.subarray(0,12),angles107=new T.Euler(),env107=new T.Matrix3()
+ let ready107=false
+ function writeVertex107(kind,base,u){
+  if(!u.sunMatrix?.value?.isMatrix4||u.clipToTexture?.value!=null)return false
+  if(kind[1]&&(!u.plateLow?.value?.isVector3||!u.plateScale?.value?.isVector3))return false
+  if(kind[2]&&(!u.lowCorner?.value?.isVector3||!u.extent3?.value?.isVector3||!u.lowUV?.value?.isVector2||!u.extent2?.value?.isVector2))return false
+  let j=base+80
+  if(kind[1]){
+   v3(a,j,u.plateLow.value);v3(a,j+4,u.plateScale.value);j+=8
+  }
+  if(kind[2]){
+   v3(a,j,u.lowCorner.value);v3(a,j+4,u.extent3.value)
+   u.lowUV.value.toArray(a,j+8);u.extent2.value.toArray(a,j+10);j+=12
+  }
+  m499(j,u.sunMatrix.value);a[j+16]=screen?1:-1
+  return true
+ }
+ function writeLight107(kind,offset,m,o,u,face){
+  if(!m.isMeshStandardMaterial||!scene.fog||!u.airSun?.value?.isVector3||typeof u.airSeconds?.value!=='number'||
+   !u.sunMatrix?.value?.isMatrix4||typeof u.frostBits?.value!=='number'||!u.lowContact?.value?.isVector3||
+   !u.highContact?.value?.isVector3||!u.actorTexel?.value?.isVector2||!u.silhouetteA?.value?.isVector4||!u.silhouetteB?.value?.isVector4)return false
+  const ca=u.contactA?.value,cb=u.contactB?.value
+  if(ca?.length!==6||cb?.length!==6)return false
+  if(u.viewMatrix?.value!=null||u.cameraPosition?.value!=null||u.isOrthographic?.value!=null||
+   u.diffuse?.value!=null||u.emissive?.value!=null||u.roughness?.value!=null||u.metalness?.value!=null||
+   u.opacity?.value!=null||u.alphaTest?.value!=null||u.envMapIntensity?.value!=null||u.envMapRotation?.value!=null||
+   u.fogColor?.value!=null||u.fogDensity?.value!=null||u.receiveShadow?.value!=null||u.ambientLightColor?.value!=null||
+   u.directionalLights?.value!=null||u.pointLights?.value!=null||u.hemisphereLights?.value!=null||
+   u.directionalShadowMatrix?.value!=null||u.directionalLightShadows?.value!=null||u.normalScale?.value!=null)return false
+  const shift=kind[1],j=offset+shift
+  if(kind[2]&&typeof u.lightScale?.value!=='number')return false
+  if(shift===16&&(!u.plateLow?.value?.isVector3||!u.plateScale?.value?.isVector3||!u.plateOrigin?.value?.isVector4||!u.plateTexel?.value?.isVector2))return false
+  m499(offset,view);v3(a,offset+16,pos);ii[offset+19]=ortho
+  v3(a,offset+20,u.airSun.value);a[offset+23]=u.airSeconds.value
+  if(shift===16){
+   v3(a,offset+24,u.plateLow.value);v3(a,offset+28,u.plateScale.value)
+   u.plateOrigin.value.toArray(a,offset+32);u.plateTexel.value.toArray(a,offset+36)
+  }
+  if(kind[2])a[offset+kind[2]]=u.lightScale.value
+  for(let i=0;i<6;i++){ca[i].toArray(a,j+24+4*i);cb[i].toArray(a,j+48+4*i)}
+  v3(a,j+72,u.lowContact.value);v3(a,j+76,u.highContact.value)
+  u.actorTexel.value.toArray(a,j+80)
+  u.silhouetteA.value.toArray(a,j+84);u.silhouetteB.value.toArray(a,j+88)
+  m499(j+92,u.sunMatrix.value);ii[j+108]=+u.frostBits.value
+  c3(a,j+112,m.color);c3(a,j+116,m.emissive,m.emissiveIntensity)
+  a[j+119]=m.roughness;a[j+120]=m.metalness;a[j+121]=m.opacity
+  if(kind[3])a[j+122]=m.alphaTest
+  a[j+122+kind[3]]=m.envMap?m.envMapIntensity:scene.environmentIntensity||0
+  const rotation=m.envMap?m.envMapRotation:scene.environmentRotation
+  if(rotation){
+   if(!ready107||!angles107.equals(rotation)){
+    ready107=true;angles107.copy(rotation)
+    env107.setFromMatrix4(rot.makeRotationFromEuler(rotation)).transpose()
+   }
+   m3(j+124,env107)
+  }
+  c3(a,j+136,scene.fog.color);a[j+139]=scene.fog.density
+  ii[j+140]=+!!o.receiveShadow;a[j+144]=a[j+145]=a[j+146]=0
+  a.set(direct,j+148);a.set(kind[5]===24?point:single107,j+164)
+  const h=j+164+kind[5]
+  a.set(hemi,h)
+  if(sun)m499(h+12,sun.matrix)
+  a.set(shadow,h+28)
+  if(kind[4]){
+   const dir=face===1?-1:1
+   a[h+36]=m.normalScale.x*dir;a[h+37]=m.normalScale.y*dir
+  }
+  return true
+ }
  function fill(program,m,o,p,face){
   const u=p.u
   if(mark*4>bytes-1024)throw Error('Too many draw ranges')
@@ -92,6 +162,8 @@ export function uniforms(r){
    m3(offset+64,o.normalMatrix);v3(a,offset+76,pos);ii[offset+79]=ortho
    i99=7
   }
+  const kind107=program.kind107??=specs107.get(JSON.stringify(program.table))||false
+  if(kind107&&(kind107[0]===1?i99===7&&writeVertex107(kind107,offset,u):writeLight107(kind107,offset,m,o,u,face)))return offset*4
   const desc99=program.desc99??=bind99(program.table)
   for(let i=i99;i<desc99.length;i++){
    const spec=desc99[i],key=spec[0],ty=spec[1],j=spec[2]+offset,n=spec[3]

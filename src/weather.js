@@ -168,6 +168,18 @@ void main(){
   c=mix(air,c,smoothstep(.021,.052,h));
  }
  c+=solarIce(mu);
+ // Tone the cloud deck alone. Keep its existing advection, sun and fine structure.
+ float cloud149=0.;
+ if(h>.052){
+   vec2 j151=hemisphere(ray),span151=vec2(.027,0.);
+   float center151=mix(textureLod(weatherA,j151,0.).g,textureLod(weatherB,j151,0.).g,weatherMix);
+   float left151=mix(textureLod(weatherA,j151-span151,0.).g,textureLod(weatherB,j151-span151,0.).g,weatherMix);
+   float right151=mix(textureLod(weatherA,j151+span151,0.).g,textureLod(weatherB,j151+span151,0.).g,weatherMix);
+   cloud149+=1.0*smoothstep(.052,.19,h)*(center151-.5*(left151+right151)+.26*(center151-.31));
+ }
+ float level149=2.66+3.48*smoothstep(-0.02265,0.01935,cloud149);
+ vec3 base149=mix(vec3(1.032,1.017,1.021),vec3(1.024,1.037,1.02),smoothstep(-0.02265,0.01935,cloud149));
+ c=mix(c,base149*level149*clamp(1.+1.74*cloud149,.84,1.14),smoothstep(.002,.115,h));
  gl_FragColor=vec4(c,0.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>

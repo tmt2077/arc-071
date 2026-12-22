@@ -85,9 +85,11 @@ export function etching(bank){
   renderer.initTexture(t)
   const gl=renderer.native?null:renderer.getContext()
   const handle=renderer.native?renderer.images.get(t).tex:renderer.properties.get(t).__webglTexture
-  for(let y=0;y<h;y+=192){
+  for(let y=0,carry108=0;y<h;y+=carry108){
    await new Promise(requestAnimationFrame)
-   const lines=Math.min(192,h-y)
+   const max108=Math.min(192,h-y)*w*4
+   const lines=carry108=(renderer.window108?.grant(3,max108,w*4)??max108)/(w*4)
+   if(!lines)continue
    if(renderer.native){
     renderer.device.queue.writeTexture({texture:handle,origin:[0,y]},pixels,{offset:y*w*4,bytesPerRow:w*4},[w,lines])
     continue

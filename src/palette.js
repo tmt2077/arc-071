@@ -55,6 +55,7 @@ export function surfaces(bank,collections){
     if(!t||!ref||applied.has(tag))continue
     const image=await b.image(ref)
     await new Promise(requestAnimationFrame)
+    while(renderer.window108&&!renderer.window108.grant(2,image.width*image.height*4,4,true))await new Promise(requestAnimationFrame)
     t.dispose();t.image.close?.();t.image=image;t.needsUpdate=true
     renderer.initTexture(t)
     applied.add(tag)
@@ -82,6 +83,7 @@ export function surfaces(bank,collections){
    if(source.byteLength){
     if(renderer.native)await renderer.images.promote(t,size,levels)
     else{
+     while(renderer.window108&&!renderer.window108.grant(2,source.byteLength,4,true))await new Promise(requestAnimationFrame)
      t.dispose();t.image={width:size,height:size};t.mipmaps=levels
      t.needsUpdate=true;renderer.initTexture(t)
     }

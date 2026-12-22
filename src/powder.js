@@ -108,8 +108,53 @@ export async function powder(bank){
   m.needsUpdate=true
  }
 }
+// 2 x 512 square, linear G from the corresponding cooked mips.
+// Input is Uint8Array from the existing decompressed record.
+function relief115(bytes){
+ if(bytes.length!==196608)throw Error('Height atlas length')
+ const out=new Uint8Array(524288)
+ for(let q=0;q<2;q++){
+  const base=q*98304,start=q*262144
+  for(let i=0;i<16384;i++){
+   const g=bytes[base+i],h=bytes[base+16384+i],j=h&63
+   const a=(g<<2)|(g>>4),b=(j<<2)|(j>>4)
+   const c=h&64?(a+b)>>1:(2*a+b)/3|0
+   const d=h&64?0:(2*b+a)/3|0
+   let p=start+((i>>7)<<11)+((i&127)<<2)
+   for(let y=0;y<4;y++,p+=512){
+    let k=bytes[base+32768+i*4+y]
+    for(let x=0;x<4;x++,k>>=2){
+     const key=k&3
+     out[p+x]=key<2?(key?b:a):(key===2?c:d)
+    }
+   }
+  }
+ }
+ return [out.subarray(0,262144),out.subarray(262144)]
+}
+
+let cached116
+function bed116(f,bank) {
+ if(!cached116){
+  const z=bank.get(bank.data.bed116),fields=[]
+  let off=0
+  for(const [x,y,w,h,pitch] of [[-22200,-5120,1665,1281,8],[-1184,-2560,513,1281,4],[1820,-2560,449,1025,5]]){
+   const u=z.slice(off,off+w*h)
+   for(let i=w;i<u.length;i++)u[i]+=u[i-w]
+   fields.push({x,y,w,h,pitch,u})
+   off+=w*h
+  }
+  cached116={fields,maps:relief115(z.subarray(off))}
+ }
+ const m=cached116.fields.find(v=>f.x0===v.x&&f.y0===v.y)
+ if(!m||f.nx+1!==m.w||f.ny+1!==m.h||f.step!==m.pitch)throw Error('Snow surface registration')
+ f.bed115=m.u
+ f.maps116=cached116.maps
+}
+
 export function heightField(f,bank,hi){
  const {nx,ny,g}=f
+ bed116(f,bank)
  const attr=g.attributes.position
  const cover=new T.BufferAttribute(bank.get(hi[6]),1,true)
  const p=new Float32Array(attr.count),uv=hi.length>8?new Float32Array(attr.count*2):half(bank.get(hi[7],Uint16Array))
@@ -330,9 +375,9 @@ function chunk93(f,s){
    const j=(y-d+1)*row+2*(x-l+1)
    const dx=(delta(j+2)-delta(j-2))/(2*h)
    const dy=(delta(j+row)-delta(j-row))/(2*h)
-   const gain=.72/Math.sqrt(1+.5*(dx*dx+dy*dy))
+   const gain=(f.x0===-22200?.42:.72)/Math.sqrt(1+.5*(dx*dx+dy*dy))
    a[k++]=half75((-dx*tx75-dy*ty75)*gain||0);a[k++]=half75((dx*ty75-dy*tx75)*gain||0)
-   a[k++]=half75(output[j]*31/255);a[k++]=half75(output[j+1]*106/255)
+   a[k++]=half75(output[j]*(f.x0===-22200?1.65:31)/255);a[k++]=half75(output[j+1]*(f.x0===-22200?2.4:106)/255)
   }
  }
  if(f.scene75.renderer?.native){

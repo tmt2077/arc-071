@@ -18,6 +18,10 @@ function unit(rig,x,y,yaw,floor){
  const hp=rig.foe?1920:240
  return {rig,p:v(x,y,floor(x,y)),yaw,max:hp,hp,lag:hp,vel:v(),push:v(),action:null,inv:0,delay:0,flash:0,hurt:0,feet:{},cycle:0}
 }
+function slipTime113(age){
+ const x=clamp((age-.12)*10)
+ return age*1.9+1.35*(.10*x*x*x*(1-.5*x)+Math.max(age-.22,0))
+}
 function nextTime(a,dt){
  let t=a.t
  const events=a.clip.ev
@@ -51,9 +55,16 @@ export class Encounter{
   this.swing75=0;this.legacy75=0;this.lastCamera78=null
   this.kick70=null
   this.round++;this.rested=false;this.time=0;this.alert=false;this.lock=this.opponent!==2;this.outcome='';this.endTime=0;this.intro=true
+  this.impulse106=Array.from({length:16},()=>({age:1,force:0,side:0}));this.hits106=0
+  this.charge107=null;this.view107=0;this.high107=0
   this.hpTonic=2;this.mana=100;this.stam=100;this.rest=0;this.winded=false;this.auto=0;this.lastSwing=null;this.stun=0;this.shake=0
   this.cd=[0,0,0,0];this.buffer=null;this.notice='';this.noticeTime=0;this.sinceAttack=20
   this.p=unit(this.rigs[0],-17740,-862,0,this.ground.floor);this.e=unit(this.rigs[1],-16540,38,0,this.ground.floor)
+  this.hallView149=null
+  if(this.opponent===2&&this.input.hallView149?.()){
+   this.p.p.copy(this.e.p);this.p.yaw=Math.PI
+   this.hallView149={yaw:0,castYaw:Math.PI,cameraRound:-1}
+  }
   this.echo=null
   this.p.rig.body.visible=true;this.p.rig.orbit.body.visible=false
   this.e.yaw=bearing(this.e,this.p)
@@ -63,6 +74,22 @@ export class Encounter{
   this.score={hits:0,received:0,parry:0,dodge:0,skills:[0,0,0,0],tracks:0,upper:0,light:0,heavy:0,heal:0,turns:0,sweeps:0}
   this.ground.reset();this.fx.reset();this.fx.sound?.reset();this.input.reset()
   for(let u of [this.p,this.e]){u.rig.phase=0;u.rig.update(u,0,0,true)}
+ }
+ hallTarget149(caster,height=205){
+  const owner=this.p.action
+  if(!owner?.hallCast149||this.e.hp||!this.input.hallView149?.())return null
+  const point=caster.p.clone().addScaledVector(forward(owner.dir),2070)
+  const floor=this.ground.floor(point.x,point.y)
+  point.z=(Number.isFinite(floor)?floor:caster.p.z)+height
+  return point
+ }
+ hallRig149(caster){
+  const point=this.hallTarget149(caster,0)
+  if(!point)return this.e.rig
+  return {
+   body:{position:point},
+   pin:key=>point.clone().add(v(0,0,key==='head'?249:205))
+  }
  }
  get gap(){if(!this.e.hp)return 2250;return Math.hypot(this.p.p.x-this.e.p.x,this.p.p.y-this.e.p.y)}
  get aim(){return this.e.hp>0&&this.p.hp>0&&this.lock&&!this.input.portrait}
@@ -75,7 +102,36 @@ export class Encounter{
   this.note(this.lock?'已锁定':'自由视角',.68)
  }
  awaken(){if(!this.alert&&!this.outcome){this.alert=true;this.e.delay=.58;this.fx.sound?.battle(true)}}
+ // A held input only enters the wind-up. No stamina, attack, or impact
+ // is committed until the matching button is released at full draw.
+ begin107(key){
+  if(!this.p.hp||this.charge107)return
+  if(this.stam<32){this.note('气力不足',.8);return}
+  this.noticeTime=0;this.charge107={key,time:0,action:null}
+  this.bufferAction('Heavy')
+ }
+ end107(key='',cancel=false){
+  const q=this.charge107
+  if(!q||(key&&q.key!==key))return
+  this.charge107=null
+  if(this.buffer?.name==='Heavy')this.buffer=null
+  const a=q.action,p=this.p
+  if(!a||p.action!==a)return
+  a.wind107=false
+  if(!cancel&&p.hp>0&&q.time>=.62&&this.stam>=32){
+   this.stam-=32;this.rest=.76;this.sinceAttack=0;this.lastSwing='Heavy'
+   this.intro=false
+   if(a.aim){this.awaken();this.auto=0}
+   this.fx.sound?.cue(8,.83)
+   return
+  }
+  this.fx.sound?.original?.interrupt(a)
+  p.action=null
+  if(!cancel&&p.hp>0)this.note('按住蓄力，蓄满松开',.78)
+ }
  bufferAction(name){
+  if(name==='Heavy'&&!this.charge107)return
+  if(name!=='Heavy'&&this.charge107)this.end107('',true)
   const p=this.p
   if(!p.hp)return
   if(name==='Heal'){
@@ -92,23 +148,37 @@ export class Encounter{
   this.buffer={name,ttl:name==='Dodge'?.36:.74};this.input.portrait=false;this.intro=false
  }
  start(u,name){
+  if(u===this.p&&name!=='Heavy'&&this.charge107)this.end107('',true)
   if(u.action)this.fx.sound?.original?.interrupt(u.action)
   const foe=u===this.e,other=foe?this.p:this.e,gap=this.gap,skill=skills.indexOf(name)
   const melee=['Light','Heavy','Chain','Hammer','Sweep','Rush'].includes(name)
   let scale=1
   if(name==='Heavy')scale=clamp((gap-180)/2210,.15,1)
   if(name==='Light'||name==='Chain')scale=clamp((gap-175)/780,.3,1)
-  if(name.startsWith('Slip'))scale=.91
+  if(name.startsWith('Slip'))scale=name==='SlipB'?1:.91
   if(name==='Fall')scale=.62
   if(name.startsWith('R85'))scale=name==='R85h'?.42:.21
   else if(name.startsWith('Flinch')||name==='Stagger')scale=foe?.21:.40
   const aim=(melee||skill>=0)&&other.hp>0&&gap<3500
   u.vel.set(0,0,0)
-  if(!foe&&!other.hp&&(melee||skill>=0))u.yaw=this.input.yaw
+  const hallCast149=!foe&&!other.hp&&(melee||skill>=0)&&!!this.hallView149&&this.input.hallView149?.()
+  if(!foe&&!other.hp&&(melee||skill>=0)){
+   if(hallCast149){
+    const camera=this.emptyView146?this.lastCamera78:null
+    const delta=camera?.clone().sub(u.p).setZ(0)
+    u.yaw=delta&&delta.lengthSq()>22500?Math.atan2(delta.y,delta.x):this.hallView149.castYaw
+   }else u.yaw=this.input.yaw
+  }
   const dir=aim?bearing(u,other):u.yaw
   u.action={name,skill,melee,t:0,age:0,scale,dir,aim,spent:new Set(),clip:u.rig.clips[name],past:new Map()}
+  if(hallCast149)u.action.hallCast149=true
   if(!foe&&skill===2){
    u.action.mark99=u.p.clone();u.action.front99=dir
+  }
+  if(!foe&&name==='Heavy'&&this.charge107){
+   this.charge107.action=u.action;u.action.wind107=true
+   this.auto=0
+   return
   }
   if(skill>=0)this.fx.sound?.cue(10+skill,.76)
   else if(name.startsWith('Slip'))this.fx.sound?.cue(6,.72)
@@ -162,7 +232,7 @@ export class Encounter{
   if(!p.hp)return
   const dir=input.direction(),moving=dir.lengthSq()>.01
   if(moving)this.intro=false
-  if(input.down('Mouse0')&&!this.buffer&&(!a||a.t>(cancel[a.name]||9)-.2))this.buffer={name:'Light',ttl:.33}
+  if(!this.charge107&&input.down('Mouse0')&&!this.buffer&&(!a||a.t>(cancel[a.name]||9)-.2))this.buffer={name:'Light',ttl:.33}
   const queued=this.buffer?.name
   const canCancel=a&&(a.t>=cancel[a.name]||a.name.startsWith('Slip')&&a.t>.58&&!active(a,'buff',800013))
   const evade=queued==='Dodge'&&a&&(a.melee||a.skill>=0)&&a.t>.30&&!(a.name==='Storm'&&a.t>15.46&&a.t<20.83)
@@ -173,21 +243,26 @@ export class Encounter{
    if(name==='Light'&&this.lastSwing==='Light'&&this.sinceAttack<5.3)name='Chain'
    const idx=skills.indexOf(name)
    const cost={Dodge:18,Light:19,Chain:24,Heavy:32,Block:8}[name]||0
-   if(this.stam<cost){this.note('气力不足',.8);return}
+    if(name==='Heavy'&&!this.charge107)return
+    if(this.stam<cost){this.end107('',true);this.note('气力不足',.8);return}
    if(idx>=0){
     if(this.cd[idx]>0)return
     this.mana=100;this.cd[idx]=delays[idx]
    }
-   if(cost){this.stam-=cost;this.rest=.76}
+    if(cost&&name!=='Heavy'){this.stam-=cost;this.rest=.76}
    if(name==='Dodge'){
     const towards=moving?Math.atan2(dir.y,dir.x):p.yaw+Math.PI
     const side=angle(towards-p.yaw)
     name=Math.cos(side)<-.55?'SlipB':Math.sin(side)<-.03?'SlipL':'SlipR'
     this.start(p,name)
+    if(a?.name==='Storm'&&a.t>=20.83&&this.fx.storm109?.owner===a&&p.action?.name===name){
+     const q=this.fx.storm109
+     q.slip=p.action;q.released=this.time;q.from=a.t
+    }
     const clip=p.action.clip,offset=rootAt(clip,clip.duration).sub(rootAt(clip,0))
     p.action.dir=angle(towards-Math.atan2(offset.y,offset.x))
    }else{
-    if(['Light','Chain','Heavy'].includes(name))this.lastSwing=name
+    if(['Light','Chain'].includes(name))this.lastSwing=name
     this.start(p,name)
    }
   }
@@ -199,7 +274,10 @@ export class Encounter{
    if(!p.action&&!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
    const pivot=p.action?.to!==undefined
    if(pivot&&moving&&Math.abs(angle(yaw-p.action.to))<55*rad)p.action.to=yaw
-   const speed=moving?(sprint?744:input.down('KeyC')||input.down('ControlLeft')?116:aim?278:416):0
+   const walk109=p.rig.clips.Step0
+   const pace109=walk109.stride/walk109.duration
+   const rush109=this.lock&&e.hp>0?278:416
+   const speed=moving?(sprint?rush109:input.down('KeyC')||input.down('ControlLeft')?Math.min(116,pace109):pace109):0
    this.walk(p,dir,speed,dt,pivot?undefined:yaw,aim)
    if(sprint&&p.vel.length()>255){
     this.stam=Math.max(0,this.stam-dt*(this.alert&&e.hp?9.2:2.2));this.rest=.76
@@ -219,19 +297,33 @@ export class Encounter{
    this.walk(e,dir,route67||gap>enter?Math.min(248,147+gap*.084):0,dt,yaw)
   else this.start(e,['Rush','Hammer','Sweep'][e.cycle++%3])
  }
- // Invoked once per displayed frame, after setting the unshaken optics.
- // The kick is angular only. Collision and player input remain independent.
- kickView70(cam,dt,portrait=0){
-  const k=this.kick70
-  if(!k)return
-  k.time+=Math.max(0,dt)
-  if(k.time>=.242){this.kick70=null;return}
-  if(portrait>=.01)return
-  const pulse=Math.exp(-16*k.time)*Math.sin(45*k.time)*k.force
-  cam.rotateX(.77*rad*pulse)
-  cam.rotateOnWorldAxis(this.kickAxis70??=v(0,1,0),-.44*rad*pulse*k.side)
+ // Absolute look orientation is owned by the camera. Each confirmed
+ // application of damage adds its own finite impulse to the rendered pose.
+ pulse106(foe,kind,power,point,terminal,returning,shield,target){
+  const shower=(kind===2||kind===3)&&power<60&&!terminal
+  const force=!foe?(shield?.77:1.25):returning?1.39:terminal?.91:power>=60||kind===0||kind==='Heavy'?1.16:shower?.33:typeof kind==='number'?.81:.84
+  const a=this.input.yaw
+  const cross=(point.y-target.p.y)*Math.cos(a)-(point.x-target.p.x)*Math.sin(a)
+  const sign=Math.abs(cross)>4?(cross>0?1:-1):((this.hits106&1)?1:-1)
+  const j=this.impulse106[this.hits106++%16];j.age=0;j.force=force;j.side=sign
+ }
+ lens106(cam,dt,close,hold){
+  let x=0,y=0,z=0,d=0
+  for(const j of this.impulse106){
+   if(j.age>=.286)continue
+   j.age+=Math.max(0,Math.min(.06,dt));const t=j.age
+   const f=j.force*Math.exp(-13.5*t)*(1-smooth(t,.188,.286))
+   x+=f*(Math.sin(57*t)+.25*Math.sin(101*t))
+   y+=f*j.side*Math.sin(71*t);z+=f*j.side*Math.sin(41*t);d+=f*Math.sin(37*t)
+  }
+  const k=close>=.01?0:1-.67*hold
+  const rx=k*1.04*Math.tanh(1.13*x),ry=.63*k*Math.tanh(y),rz=k*.16*Math.tanh(z)
+  const zoom=1.47*k*Math.tanh(d)
+  if(__TEST__)this.audit106={rx,ry,rz,zoom,k}
+  if(!k||!(rx||ry||rz||zoom))return
+  cam.rotateX(rx*rad);cam.rotateY(-ry*rad);cam.rotateZ(rz*rad)
   const h=2*Math.atan(Math.tan(.5*cam.fov*rad)*cam.aspect)
-  cam.fov=2*Math.atan(Math.tan(.5*(h-1.48*rad*pulse))/cam.aspect)/rad
+  cam.fov=2*Math.atan(Math.tan(.5*(h-zoom*rad))/cam.aspect)/rad
  }
  hit(u,power,point,kind,terminal85=false){
   const {e,p}=this,foe=u===p,t=foe?e:p
@@ -259,6 +351,7 @@ export class Encounter{
    if(kind==='Light'||kind==='Chain')this.score.light++
   }else{this.score.received++;t.inv=1.14;this.input.portrait=false}
   const acoustic=typeof kind==='number'?22+kind:kind==='Heavy'||kind==='Riposte'?21:3
+  if(!foe&&this.charge107)this.end107('',true)
   this.fx.sound?.cue(foe?acoustic:4,foe?.92:.83,this,t.p)
   if(foe){
    const strong=acoustic===21||acoustic===22||acoustic===25
@@ -275,11 +368,25 @@ export class Encounter{
   const accent=return99||finisher||!foe||big&&!spell||kind==='Riposte'
   const direction70=t.p.clone().sub(u.p).setZ(0).normalize()
   t.push.addScaledVector(direction70,big?(kind===2&&power<60?49:168):66)
-  this.shake=Math.max(this.shake,kind===2&&power<60?.27:big?1.16:spell?.43:.68)
+  this.pulse106(foe,kind,power,point,terminal85,return99,shield,t)
+  if(foe&&power>0)this.fx.clay108.strike(this,site78?.point??point,kind,power,terminal85,return99)
   if(!spell)this.stun=Math.max(this.stun,big?.061:.036)
   // The damage callback has already resolved invulnerability, contact time
   // and the actual capped damage. An armour window prevents interruption,
   // while this separate upper-body reaction may still play.
+  // Only accepted damage counts. This action owns the short accumulation
+  // window, so unspent pressure cannot leak across attacks, retries or deaths.
+  let open113=false
+  if(foe&&a?.melee&&power>0&&t.hp>0&&!active(a,'buff',800013)){
+   const carry=this.time-(a.last113??-1)<.48?(a.pressure113||0):0
+   a.last113=this.time
+   a.pressure113=carry+power
+   open113=!active(a,'armor')||a.pressure113>=33||terminal85
+   if(open113){
+    this.score.interrupts113=(this.score.interrupts113||0)+1
+    this.stun=Math.max(this.stun,spell?.025:.062)
+   }
+  }
   let reaction70=null
   if(foe&&t.hp>0){
    const pelvis70=t.rig.pin('pelvis'),lateral70=forward(t.yaw+Math.PI*.5)
@@ -289,7 +396,7 @@ export class Encounter{
    const major70=return99||power>=60||kind===0||(!spell&&(kind==='Heavy'||kind==='Riposte'))
    const volley70=(kind===2||kind===3)&&!major70
    const prev70=t.impact70
-   const allow70=terminal85||!prev70||prev70.force<.01||prev70.time>(volley70?.146:.099)||major70
+   const allow70=open113||terminal85||!prev70||prev70.force<.01||prev70.time>(volley70?.146:.099)||major70
    const force70=terminal85?1.28:major70?1.18:volley70?.78:spell?.94:1.03
    if(allow70){
     const front85=-forward(t.yaw).dot(direction70)
@@ -300,7 +407,6 @@ export class Encounter{
     t.impact70={clip:clip70,force:force70,time:0,at:this.time}
     this.kick70={time:0,force:force70,side:right70?1:-1}
     if(!spell)this.stun=Math.max(this.stun,major70?.077:.046)
-    else if(!volley70)this.shake=Math.max(this.shake,major70?.81:.58)
    }
    reaction70=t.impact70?.clip
    if(volley70)t.flash=allow70?.62:flashBefore70
@@ -309,7 +415,6 @@ export class Encounter{
   }
   if(return99){
    this.stun=Math.max(this.stun,.091)
-   this.shake=Math.max(this.shake,1.06)
    if(this.kick70)this.kick70.force=1.48
   }
   if(accent||!spell){
@@ -327,7 +432,7 @@ export class Encounter{
   // Don't re-enter the first pose on every pellet. A pulse may still
   // kick the upper body while the authored hit or armoured attack continues.
   const break95=terminal85||((big||kind===0)&&a?.t<.45&&a.name!=='R85h'&&(!a.name.startsWith('R85')||!spell||kind===0||power>=60))
-  if(foe?(!a||break95&&!armor)&&!active(a,'armor'):!armor){
+  if(foe?open113||(!a||break95&&!armor)&&!active(a,'armor'):!armor){
    this.start(t,reaction70||( !foe&&big?'Stagger':(this.score.received+this.score.hits)%2?'Flinch':'FlinchR'))
    if(foe&&t.impact70?.time===0)t.impact70.full85=true
    t.delay=.30
@@ -341,7 +446,15 @@ export class Encounter{
   const pivot=a.to!==undefined
   const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
     !foe&&a.melee?(a.name==='Heavy'?1.16:1.235):1
-  a.age+=dt;a.t=nextTime(a,dt*tempo)
+  if(a.wind107){
+   const q=this.charge107
+   if(!q||q.action!==a){u.action=null;return}
+   q.time=Math.min(.62,q.time+dt)
+   // Stretch the first 0.333 s, then follow the 0.30 source rate.
+   // Park just before the authored 0.3792 s disappearance cue.
+   a.age=.444445*q.time/.62
+   a.t=q.time>=.62?.366667:Math.min(.366667,nextTime(a,dt*(.444445/.62)))
+  }else{a.age+=dt;a.t=a.name==='SlipB'?Math.min(a.clip.duration,slipTime113(a.age)):nextTime(a,dt*tempo)}
   this.fx.sound?.live?.advance(+foe,a.name,prev,a.t,a)
   if(pivot&&!foe)return
   const gap=this.gap,to=bearing(u,t),aim=a.aim&&t.hp&&gap<3650
@@ -369,6 +482,9 @@ export class Encounter{
  resolve(u){
   const a=u.action,foe=u===this.e,t=foe?this.p:this.e
   if(!a||!u.hp||(!a.melee&&a.skill<0))return
+  if(!foe&&!a.skid104&&(a.name==='Light'&&a.t>=2.894288||a.name==='Chain'&&a.t>=3.786661)){
+   this.fx.skid104.strike(this,+(a.name==='Chain'));a.skid104=true
+  }
   let shape=null,now=null
   for(let i=0;i<a.clip.ev.length;i++){
    const event=a.clip.ev[i],[type,start,len,id,x,y,n,points]=event
@@ -404,7 +520,7 @@ export class Encounter{
   for(let k of ['noticeTime','rest','auto','shake'])this[k]=dec(this[k]||0,k==='shake'?dt*4:dt)
   this.sinceAttack+=dt
   for(let i=0;i<4;i++)this.cd[i]=dec(this.cd[i],dt)
-  if(this.buffer&&(this.buffer.ttl-=dt)<0)this.buffer=null
+  if(this.buffer&&(this.buffer.ttl-=dt)<0){this.buffer=null;if(this.charge107&&!this.charge107.action)this.end107('',true)}
   if(!(this.p.action?.skill>=0))this.mana=Math.min(100,this.mana+dt*2.5)
   if(!this.rest&&!this.p.action)this.stam=Math.min(100,this.stam+dt*22)
   if(this.stam<=1)this.winded=true
@@ -436,7 +552,8 @@ export class Encounter{
   // Both poses must be evaluated for this simulation step before testing
   // the original contact sockets. Secondary motion runs once per display frame.
   this.e.rig.solve(this.e,this.time,dt)
-  this.p.rig.locked=this.lock;this.p.rig.solve(this.p,this.time,dt,false,this.e.rig)
+  this.p.rig.walk127=this.lock&&this.e.hp>0&&(!this.input.sprint||this.winded)&&!this.input.down('KeyC')&&!this.input.down('ControlLeft')
+  this.p.rig.locked=this.lock;this.p.rig.solve(this.p,this.time,dt,false,this.hallRig149(this.p))
   orbitStep63(this,dt)
   this.contact(dt)
   this.resolve(this.p);this.resolve(this.e)
@@ -466,7 +583,54 @@ export class Encounter{
     first=first||snap
     const down=snap?0:(f.prev.z-toe.z-sink)/gapDt
     const lateral=snap?0:Math.hypot(f.prev.x-toe.x,f.prev.y-toe.y)/gapDt
-    const planted=elevation<(foe?5.2:4.7)&&elevation>-28&&(down>=-45||snap)
+    // A fast passing shoe can put the toe within the loose powder band
+    // long before reaching the real landing. Evaluate the lower of heel
+    // and ball and the speed of that contact patch, on both sides.
+    const walk114=!foe&&!u.action
+    const low114=Math.min(elevation,clearA)
+    const descending114=snap?0:((f.low114??low114)-low114)/gapDt
+    const vHeel114=f.ankle114?Math.hypot(heel.x-f.ankle114.x,heel.y-f.ankle114.y)/gapDt:lateral
+    const across114=clearA<elevation?vHeel114:lateral
+    const stable114=across114<=Math.max(107,travel*.88)*(f.bearing?1.21:1)
+    const support114=walk114&&!snap?
+     low114>-28&&low114<(f.bearing?2.9:1.65)&&Math.max(elevation,clearA)<16.5&&stable114&&(low114<.12||descending114>=-55):
+     elevation<(foe?5.2:4.7)&&elevation>-28&&(down>=-45||snap)
+    // Each pair is (time from maximum root-relative foot reach to
+    // authored marker / loop length, phase until opposite marker).
+    // The target rig contributes the *observed* peak and actual contact.
+    const advancing114=walk114&&!snap&&travel>1
+    let trigger114=true
+    if(advancing114){
+     const sync=this.sync114??=[0.049398251,0.530918690,0.080316941,0.469081310,0.033792851,0.504225873,0.038018724,0.495774127,0.039642822,0.513319559,0.052962381,0.486680441,0.034572570,0.505378471,0.010539276,0.494621529]
+     const key=side*2+(u.rig.locked?4:0)+(travel>253?8:0)
+     const reach=((heel.x-u.p.x)*u.vel.x+(heel.y-u.p.y)*u.vel.y)/travel
+     if(reach<=0){
+      f.reach114=0;f.spent114=false
+     }else if(reach>(f.reach114||0)&&!f.spent114){
+      f.reach114=reach;f.apex114=u.rig.phase
+     }
+     const age=(1+u.rig.phase-(f.apex114??u.rig.phase))%1
+     const lag=sync[key]
+     trigger114=reach>0&&!f.spent114&&age>=lag&&age<lag+sync[key+1]
+     if(trigger114&&support114&&this.notifyFoot114)
+      trigger114=!!this.notifyFoot114(side,u.rig.phase,travel,this.time)
+    }else{f.reach114=0;f.spent114=false}
+    // One continuous loaded shoe, even when the speed test sees a short turn.
+    // Preserve the original sync trigger, launch events and lift checks.
+    const prevRush128=f.afterRush128||0
+    f.afterRush128=!advancing114?0:travel>253?.12:Math.max(0,prevRush128-dt)
+    const bridge128=advancing114&&travel<=253&&f.afterRush128>0&&f.bearing&&f.spent114&&!f.bridge128&&
+     !trigger114&&!stable114&&f.low114<=.12&&low114> -28&&low114<=.12&&descending114>=-55&&
+     Math.max(elevation,clearA)<1.65&&Math.max(lateral,vHeel114)*gapDt<=3&&
+     (1+u.rig.phase-f.phase128)%1<=.04
+    const lostLock129=f.lock129===true&&!u.rig.locked
+    f.lock129=!!u.rig.locked
+    const keep129=lostLock129&&advancing114&&travel<130&&f.contact&&f.bearing&&f.hold>.12&&f.depth>.1&&
+     !trigger114&&!stable114&&!f.bridge128&&!f.spent114&&f.low114<=.12&&low114> -28&&low114<=.12&&descending114>=-55&&
+     elevation<=clearA&&clearA<=.12&&lateral*gapDt<=3&&vHeel114*gapDt<=4&&(1+u.rig.phase-f.phase128)%1<=.04
+    f.phase128=u.rig.phase;f.bridge128=!!(bridge128||keep129)
+    const planted=keep129||bridge128||support114&&(trigger114||f.bearing)
+    f.low114=low114;f.ankle114=heel
     const gap=f.last?Math.hypot(f.last.x-toe.x,f.last.y-toe.y):1e5
     const skid=!!u.action?.name?.startsWith('Slip')&&gap>22,hard=down>175
     const replant=gap>(foe?72:78)&&lateral<(foe?133:115)
@@ -474,7 +638,7 @@ export class Encounter{
     f.a=heel.clone();f.a.z=groundA
     f.b=toe.clone();f.b.z=floor
     f.gain=clamp(1-Math.max(0,elevation-3)/40)
-    const fresh=(snap||!f.contact||skid||replant)&&planted&&f.cool<=0&&(snap||gap>13)
+    const fresh=!keep129&&!bridge128&&(snap||!f.contact||skid||replant||f.wait114)&&planted&&trigger114&&(!walk114||advancing114||snap)&&f.cool<=0&&(snap||gap>13)
     const pose85=foe?null:bootPose85(u.rig,pin,sink)
     const span=f.bearing?Math.max(Math.hypot(toe.x-f.toe.x,toe.y-f.toe.y),foe?0:Math.hypot(heel.x-f.heel.x,heel.y-f.heel.y)):0
     const bearing=planted&&Math.min(elevation,clearA)<4.75
@@ -489,7 +653,7 @@ export class Encounter{
        depth:record.depth,layer:record.layer,skid,hard,lift,time:this.time})
      }else if(!lift||!foe&&travel>75)this.fx.puff(lift?b:point,travel>315||hard||skid,u.vel,foe,lift?record.depth:undefined)
     }
-    if(!bearing){f.bearing=false;f.hold=0;f.depth=0}
+    if(!bearing){f.bearing=false;f.hold=0;f.depth=0;f.wait114=false}
     if(bearing&&(fresh||carry||!f.bearing)){
      let depth=carry?f.depth:0,layer=carry?f.layer:0
      if(!carry)f.hold=0
@@ -510,6 +674,7 @@ export class Encounter{
      f.bearing=true;f.clearA=clearA;f.clearB=elevation
      target=Math.max(target,depth*(foe?.52:.77))
      if(fresh){
+      f.wait114=advancing114&&depth<=.1;f.spent114=advancing114&&depth>.1
       stepDepth=depth
       if(!snap&&depth>.1){
        if(!foe&&(!f.contact||replant)&&!skid&&(travel>25||hard))this.fx.sound?.snowStep(travel)
@@ -520,15 +685,25 @@ export class Encounter{
         if(!foe){this.score.tracks++;if(layer===2)this.score.upper++}
         if(lateral>62||hard||skid||travel>75){
          f.loaded={depth,layer,heel:(foe?f.a:heel).clone(),toe:(foe?f.b:toe).clone()}
-         signal(false,f.loaded)
+         if(walk114){
+          // The original two scuff tables consume the 57% point. Shift
+          // their inputs together to preserve the toe direction, but emit
+          // at the end actually in contact. No second burst on release.
+          const h=heel.clone(),b=toe.clone()
+          const offset114=clamp((clearA-elevation)*.061,-.38,.30)
+          const shift114=toe.clone().sub(heel).multiplyScalar(offset114)
+          h.add(shift114);b.add(shift114)
+          h.z=b.z=this.ground.floor(mix(h.x,b.x,.57),mix(h.y,b.y,.57))
+          signal(false,{heel:h,toe:b,depth,layer})
+         }else signal(false,f.loaded)
         }
        }
       }
      }
      if(f.loaded&&depth>f.loaded.depth)f.loaded={depth,layer,heel:(foe?f.a:heel).clone(),toe:(foe?f.b:toe).clone()}
     }else if(bearing&&!carry)f.bearing=false
-    if(elevation>7.5){
-     if(f.contact&&f.loaded&&down<0)signal(true,f.loaded)
+    if(walk114?(!bearing&&(low114>3.4||!stable114)):elevation>7.5){
+     if(!walk114&&f.contact&&f.loaded&&down<0)signal(true,f.loaded)
      f.contact=false;f.loaded=null
     }else if(planted)f.contact=true
     f.pose85=pose85
@@ -586,7 +761,7 @@ function orbitStep63(c,dt){
  u.base.add(delta.applyAxisAngle(axes,u.yaw))
  const mount=smooth(t,4.595,5.24)
  u.p.copy(u.base).addScaledVector(rig.lensAt(a.t,6).applyAxisAngle(axes,p.yaw),mount)
- rig.solve(u,c.time,dt,fresh,e.rig)
+ rig.solve(u,c.time,dt,fresh,c.hallRig149?.(u)??e.rig)
  rig.body.visible=visible63(table.fadesB,t)
  for(const event of act.clip.ev){
   const [type,start,len,id]=event

@@ -173,3 +173,14 @@ kbd{float:right;font:.87em Arial,sans-serif;color:#ffdd9d;letter-spacing:.04em}
 @media(max-width:760px){#tools{font-size:12px}#tools #fps{font-size:10px}#menu .practice99{align-items:flex-start}}
 
 #veil99{position:fixed;inset:0;pointer-events:none;opacity:0;will-change:opacity;background:radial-gradient(ellipse farthest-corner at 50% 50%,rgba(6,6,14,.061) 0%,rgba(8,7,16,.086) 27%,rgba(8,7,16,.16) 56%,rgba(6,6,15,.41) 83%,rgba(5,5,12,.6) 100%)}
+
+#bind107{position:absolute;left:50%;bottom:9.4%;width:clamp(144px,calc(var(--ui)*218),288px);transform:translateX(-50%);color:#f9f2df;text-shadow:0 1px 3px #090908,0 0 5px #1d170f;font-family:inherit;font-size:clamp(13px,calc(var(--ui)*17),23px);letter-spacing:.2em;text-align:center;pointer-events:none;line-height:1.9}
+#bind107 span{display:block;background:linear-gradient(90deg,transparent,rgba(27,22,18,.46) 28% 72%,transparent)}
+#bind107 div{margin:0 8%;height:clamp(3px,calc(var(--ui)*4),6px);background:#1a1613a8;outline:1px solid #fff9dd57;box-shadow:0 1px 3px #17140e83}
+#bind107 b{display:block;height:100%;transform-origin:left;background:linear-gradient(90deg,#b98b45,#ffeaaa 92%,#fffaf2);box-shadow:0 0 7px #f4ae549c}
+#bind107.full107 b{background:#fff4c9;box-shadow:0 0 10px #ffb646,0 0 2px #fff}
+#bind107.full107{color:#fff3c4}
+
+/* Life only. Keep the live inner fill, delayed damage, warning and MP/SP. */
+#stats .bar.hp,#enemy .bar{background:none;box-shadow:none}
+.meters:after,#enemy:after,#enemy .bar:before{content:none}

@@ -29,10 +29,69 @@ function clip(b,[duration,stride,n,ev,a,r,h,q,root]){
  }
  return {duration,stride,n,ev,frames,root:b.get(root,Float32Array),sz}
 }
-function sample(c,f,bones,w){
+
+function release126(phase,start,end){
+ const u=Math.max(0,Math.min(1,(phase-start)/(end-start)))
+ return 1-u*u*u*u*(5-4*u)
+}
+function stance126(rig,u,speed){
+ if(speed<=253||speed>=459||Math.abs(rig.dir)>=.35||rig.blend<.99999)return
+ const l=u.feet?.ball_l, r=u.feet?.ball_r, phase=rig.phase
+ const held=l?.bearing&&l.hold>0?l.hold:0
+ const heldR=true&&r?.bearing&&r.hold>0?r.hold:0
+ if(!(held||heldR))return
+ const orient=1-smooth(Math.abs(rig.dir),.065,.35)
+ // Preserve the actual heel-to-ball handoff. Weight the two ends separately:
+ // locked Step0/Jog heel approach and free Jog toe release.
+ if(held&&speed<324&&phase>.157&&phase<.726){
+  const blend=smooth(speed,253,276)*(1-smooth(speed,281,324))*smooth(held,0,.025)
+  const carry=.64*smooth(phase,.157,.204)+.36*smooth(phase,.174,.222)
+  const unload=.08*smooth(phase,.532,.59)+.92*smooth(phase,.587,.726)
+  knee126(rig,118,-.48*(carry-unload)*blend*orient)
+ }
+ if(speed>350){
+  const blend=smooth(speed,350,409)*(1-smooth(speed,422,459))*orient
+  if(held&&phase>.606&&phase<.745)
+   knee126(rig,118,.75*smooth(held,0,.044)*blend*smooth(phase,.606,88/121)*release126(phase,88/121,.745))
+  if(heldR&&phase>.106&&phase<.245)
+   knee126(rig,125,.71*smooth(heldR,0,.044)*blend*smooth(phase,.106,.224)*release126(phase,.224,.245))
+ }
+}
+function knee126(rig,i,dx,dy=0){
+ if(Math.abs(dx)+Math.abs(dy)<.00001)return
+ // Solve in the parent of the thigh. Rotate the original knee plane along
+ // the shortest swing, preserving both segment lengths and ankle direction.
+ const bones=rig.bones,h=bones[i],k=bones[i+1],b=bones[i+2]
+ const s=rig.k126||(rig.k126={
+  a:new T.Vector3(),c:new T.Vector3(),axis:new T.Vector3(),dest:new T.Vector3(),bend:new T.Vector3(),low:new T.Vector3(),
+  parent:new T.Quaternion(),kq:new T.Quaternion(),bq:new T.Quaternion(),arc:new T.Quaternion()})
+ const {a,c,axis,dest,bend,low,parent,kq,bq,arc}=s
+ parent.copy(bones[0].quaternion).multiply(bones[1].quaternion).multiply(bones[3].quaternion).normalize().invert()
+ kq.copy(h.quaternion).multiply(k.quaternion).normalize()
+ bq.copy(kq).multiply(b.quaternion).normalize()
+ a.copy(k.position).applyQuaternion(h.quaternion)
+ c.copy(b.position).applyQuaternion(kq)
+ const len=a.length(),shin=c.length()
+ axis.addVectors(a,c)
+ dest.set(dx,dy,0).applyQuaternion(parent).add(axis)
+ const d=dest.length()
+ if(d<Math.abs(len-shin)+.1||d>len+shin-.18)return
+ axis.normalize();dest.multiplyScalar(1/d)
+ const x=(len*len-shin*shin+d*d)/(2*d)
+ bend.copy(a).applyQuaternion(arc.setFromUnitVectors(axis,dest))
+ bend.addScaledVector(dest,-bend.dot(dest))
+ if(bend.lengthSq()<1e-8)return
+ bend.setLength(Math.sqrt(Math.max(0,len*len-x*x))).addScaledVector(dest,x)
+ low.copy(dest).multiplyScalar(d).sub(bend)
+ h.quaternion.premultiply(arc.setFromUnitVectors(a.normalize(),bend.normalize())).normalize()
+ kq.premultiply(arc.setFromUnitVectors(c.normalize(),low.normalize())).normalize()
+ k.quaternion.copy(h.quaternion).invert().multiply(kq).normalize()
+ b.quaternion.copy(kq).invert().multiply(bq).normalize()
+}
+function sample(c,f,bones,w,lo=0,hi=bones.length){
  if(w<=0)return
  const t=clamp(f)*(c.n-1),j=Math.min(c.n-2,Math.floor(t)),x=t-j,a=c.frames
- for(let i=0;i<bones.length;i++){
+ for(let i=lo;i<hi;i++){
   const l=j*c.sz+10*i,h=l+c.sz,bone=bones[i]
   pos.set(mix(a[l],a[h],x),mix(a[l+1],a[h+1],x),mix(a[l+2],a[h+2],x))
   qa.fromArray(a,l+3).slerp(qb.fromArray(a,h+3),x).normalize()
@@ -199,8 +258,23 @@ export class Rig {
     if(w>.0001)sample(q,this.phase,this.bones,m1/Math.max(.00001,idle+m0+m1))
     if(a.Jog&&fast&&effort<1)sample(this.locked?a.Lock:a.Jog,this.phase,this.bones,(1-effort)*fast*moving/Math.max(.00001,1-effort*fast*moving))
     if(fast&&effort)sample(a.Sprint,this.phase,this.bones,fast*moving*effort)
+    if(!this.foe&&!reset&&speed>253)stance126(this,u,speed)
+    else if(!this.foe&&!reset&&this.walk127&&speed>100&&speed<130)walk127(this,u,speed,a.Step0.stride/a.Step0.duration)
    }
    this.moving=speed>1
+  }
+  // The eight appended R85 clips retained source X/Y in both the first
+  // bone and the collision motor. Exactly like UE, consume planar motion once.
+  if(c&&this.foe&&act.name.startsWith('R85')){
+   const root113=this.bones[0].position
+   root113.x=0;root113.y=0
+  }
+  if(c&&act.name==='SlipB'&&act.t<.99&&!this.foe){
+   // In the verified Hero bank, 4..76 run from spine_01 to the last
+   // right arm twist. The pelvis, legs, root, face and cloth stay on SlipB.
+   const guard=this.clips.Block
+   const lead=.516667+act.t*.52
+   sample(guard,lead/guard.duration,this.bones,smooth(act.t,-.03,.224)*(1-smooth(act.t,.45,.99)),4,77)
   }
   const fade=!act ? .19 : act.name.startsWith('R85')?(act.name==='R85d'?.058:.083):act.name.startsWith('Flinch')?.074:act.name==='Fall'?.17:act.to!==undefined&&!this.foe?.071:act.name.startsWith('Slip')?.076:.124
   this.blend=clamp(this.blend+dt/fade)
@@ -251,6 +325,155 @@ async function legs(rig,key){
   if(clip.n!==view.getUint32(pos,true))throw Error('步态帧数不符')
   pos+=4
   const x=new Float32Array(buffer,pos,25*clip.n)
+  // Keep the actor limb transforms and pelvis cadence. The old secondary
+  // step table swapped contact anchors during stance (+7.03 to -7.03 cm).
+  if(id==='Jog'||id==='Lock'){
+   rig.clips[id]=clip;pos+=x.byteLength;continue
+  }
+  // The actor's own distance-matched, full-body walk is in the clip bank.
+  // Skip the former lower-body override without offsetting the run records.
+  if(id==='Step0'){
+   // Local two-link deltas from Step0. Preserve the original three-joint
+   // product so that the ankle has exactly the same orientation in space.
+   if(clip.n!==122||clip.sz!==1990||Math.abs(clip.stride-234.8823547363)>.001)throw Error('Step0 110 motion mismatch')
+   const rows110=new Int16Array([0,0,0,0,0,0,0,40,-295,-18,4,205,
+           0,-1,-1,1,0,0,0,43,-239,-19,4,172,
+           0,-8,-7,6,-3,3,0,45,-173,-19,4,126,
+           0,-44,-30,31,-13,9,0,47,-98,-20,4,66,
+           0,-144,-79,96,-37,-6,0,49,-10,-20,4,-11,
+           0,-332,-134,208,-75,-100,0,51,93,-21,4,-111,
+           0,-597,-149,350,-115,-351,0,56,214,-22,5,-236,
+           0,-907,-76,492,-148,-820,0,61,352,-24,5,-384,
+           0,-1213,110,605,-166,-1512,0,66,504,-26,5,-551,
+           0,-1469,403,673,-170,-2366,0,69,663,-27,6,-729,
+           0,-1645,746,695,-162,-3243,0,68,823,-28,6,-910,
+           0,-1734,1066,686,-150,-3984,0,65,978,-27,6,-1084,
+           0,-1760,1300,664,-139,-4497,0,57,1123,-24,5,-1248,
+           0,-1758,1427,648,-133,-4776,0,45,1252,-19,4,-1394,
+           0,-1750,1456,643,-132,-4865,0,27,1367,-12,3,-1527,
+           0,-1743,1418,648,-134,-4829,0,5,1470,-2,1,-1648,
+           0,-1749,1336,662,-140,-4729,0,-22,1562,10,-2,-1759,
+           0,-1792,1242,693,-149,-4629,0,-56,1646,25,-6,-1867,
+           0,-1886,1164,743,-163,-4594,0,-96,1726,44,-11,-1974,
+           0,-2022,1059,825,-187,-4513,0,-143,1806,65,-16,-2083,
+           0,-2189,913,940,-225,-4301,0,-195,1895,90,-23,-2203,
+           0,-2352,787,1052,-262,-4073,0,-252,1999,118,-30,-2344,
+           0,-2477,689,1139,-292,-3845,0,-312,2122,147,-38,-2510,
+           0,-2544,618,1188,-309,-3597,0,-373,2264,177,-47,-2700,
+           0,-2541,554,1198,-314,-3280,0,-435,2425,208,-56,-2917,
+           0,-2460,494,1165,-306,-2885,0,-498,2605,240,-65,-3159,
+           0,-2306,442,1091,-285,-2453,0,-561,2802,273,-74,-3425,
+           0,-2110,396,995,-258,-2075,0,-622,3007,304,-84,-3703,
+           0,-1923,300,933,-249,-1703,0,-674,3199,332,-92,-3966,
+           0,-1759,229,871,-237,-1473,0,-709,3335,351,-98,-4159,
+           0,-1609,166,808,-223,-1302,0,-721,3360,362,-103,-4199,
+           0,-1452,103,739,-207,-1147,0,-710,3254,364,-106,-4060,
+           0,-1281,44,658,-186,-1001,0,-676,3029,355,-106,-3768,
+           0,-1098,-7,568,-162,-864,0,-618,2711,333,-102,-3360,
+           0,-913,-49,473,-135,-739,0,-543,2307,301,-95,-2843,
+           0,-741,-84,384,-109,-627,0,-453,1857,260,-85,-2270,
+           0,-590,-111,305,-87,-530,0,-356,1402,212,-72,-1697,
+           0,-465,-130,240,-68,-450,0,-260,981,161,-57,-1174,
+           0,-365,-145,187,-53,-383,0,-174,627,112,-42,-741,
+           0,-287,-158,146,-41,-327,0,-103,360,69,-27,-419,
+           0,-227,-171,115,-32,-281,0,-54,180,37,-15,-206,
+           0,-183,-184,93,-26,-241,0,-23,76,17,-7,-86,
+           0,-151,-198,76,-21,-207,0,-8,26,6,-3,-29,
+           0,-130,-213,65,-18,-178,0,-2,7,2,-1,-8,
+           0,-116,-230,58,-16,-151,0,0,2,0,0,-2,
+           0,-107,-247,54,-15,-126,0,0,0,0,0,0,
+           0,-102,-264,51,-14,-101,0,0,0,0,0,0,
+           0,-99,-282,49,-13,-75,0,0,0,0,0,0,
+           0,-95,-299,47,-13,-49,0,0,0,0,0,0,
+           0,-92,-315,45,-12,-21,0,0,0,0,0,0,
+           0,-88,-330,43,-11,7,0,0,0,0,0,0,
+           0,-85,-345,40,-10,37,0,0,0,0,0,0,
+           0,-81,-358,38,-10,67,0,0,0,0,0,0,
+           0,-77,-368,36,-9,96,0,0,0,0,0,0,
+           0,-73,-376,33,-8,125,0,0,0,0,0,0,
+           0,-68,-380,31,-7,153,0,0,0,0,0,0,
+           0,-63,-381,28,-7,178,0,0,0,0,0,0,
+           0,-58,-378,25,-6,201,0,0,0,0,0,0,
+           0,-52,-370,22,-5,220,0,0,0,0,0,0,
+           0,-46,-359,19,-4,235,0,0,0,0,0,0,
+           0,-38,-345,15,-3,248,0,0,0,0,0,0,
+           0,-30,-330,12,-2,259,0,0,0,0,0,0,
+           0,-22,-311,8,-2,265,0,0,0,0,0,0,
+           0,-13,-291,5,-1,268,0,0,0,0,0,0,
+           0,-5,-268,2,0,266,0,0,0,0,0,0,
+           0,4,-243,-1,0,259,0,0,0,0,0,0,
+           0,13,-214,-4,1,245,0,0,0,0,0,0,
+           0,23,-176,-6,1,217,0,0,0,0,0,0,
+           0,38,-111,-9,1,150,0,0,0,0,0,0,
+           0,62,13,-13,1,-6,0,0,0,0,0,0,
+           0,100,199,-22,3,-249,0,0,0,0,0,0,
+           0,150,404,-38,5,-502,0,0,0,0,0,0,
+           0,207,615,-56,8,-763,0,0,0,0,0,0,
+           0,267,823,-75,11,-1027,0,0,0,0,0,0,
+           0,327,1018,-94,14,-1281,0,0,0,0,0,0,
+           0,386,1200,-114,18,-1528,0,0,0,0,0,0,
+           0,445,1376,-133,21,-1774,0,1,-1,0,0,3,
+           0,502,1544,-151,24,-2018,0,2,-1,-1,0,8,
+           0,558,1709,-170,28,-2262,0,5,-3,-2,0,16,
+           0,612,1874,-188,31,-2514,0,9,-4,-4,1,28,
+           0,664,2044,-206,34,-2777,0,14,-6,-5,1,42,
+           0,714,2220,-224,38,-3048,0,17,-8,-7,1,58,
+           0,763,2388,-246,43,-3294,0,15,-12,-6,1,79,
+           0,811,2577,-268,49,-3569,0,-1,-21,0,0,113,
+           0,857,2786,-291,54,-3867,0,-33,-38,11,-2,169,
+           0,902,3017,-315,61,-4192,0,-74,-46,25,-4,207,
+           0,945,3268,-338,67,-4544,0,-105,-37,39,-8,192,
+           0,984,3536,-361,74,-4917,0,-119,-27,48,-10,154,
+           0,1019,3813,-384,81,-5295,0,-120,-19,51,-11,102,
+           0,1051,4098,-406,89,-5682,0,-116,-16,51,-12,52,
+           0,1077,4371,-427,96,-6049,0,-110,-17,51,-12,9,
+           0,1098,4602,-447,104,-6354,0,-103,-22,49,-13,-27,
+           0,1113,4741,-467,112,-6524,0,-97,-30,48,-13,-57,
+           0,1118,4772,-486,121,-6540,0,-91,-41,46,-13,-82,
+           0,1109,4677,-499,129,-6383,0,-86,-55,44,-12,-102,
+           0,1078,4452,-504,135,-6044,0,-81,-70,42,-12,-117,
+           0,1019,4086,-498,139,-5508,0,-76,-88,40,-11,-128,
+           0,927,3613,-472,137,-4832,0,-72,-108,37,-11,-134,
+           0,806,3055,-428,129,-4052,0,-67,-129,35,-10,-137,
+           0,664,2452,-367,116,-3221,0,-61,-153,33,-9,-137,
+           0,513,1849,-296,97,-2401,0,-56,-178,30,-9,-132,
+           0,368,1297,-220,76,-1663,0,-51,-203,27,-8,-124,
+           0,241,833,-150,53,-1055,0,-45,-230,24,-7,-113,
+           0,141,479,-91,34,-599,0,-40,-257,22,-6,-98,
+           0,72,240,-48,19,-296,0,-35,-283,19,-6,-80,
+           0,31,102,-22,9,-123,0,-31,-309,17,-5,-60,
+           0,11,35,-8,3,-42,0,-26,-334,14,-4,-36,
+           0,3,10,-2,1,-11,0,-21,-358,12,-3,-11,
+           0,1,2,-1,0,-2,0,-17,-380,9,-3,15,
+           0,0,0,0,0,0,0,-13,-401,7,-2,43,
+           0,0,0,0,0,0,0,-8,-420,4,-1,72,
+           0,0,0,0,0,0,0,-4,-435,2,-1,100,
+           0,0,0,0,0,0,0,2,-447,-1,0,128,
+           0,0,0,0,0,0,0,7,-455,-4,1,155,
+           0,0,0,0,0,0,0,12,-459,-6,2,180,
+           0,0,0,0,0,0,0,17,-458,-9,2,203,
+           0,0,0,0,0,0,0,22,-451,-11,3,223,
+           0,0,0,0,0,0,0,26,-437,-12,3,236,
+           0,0,0,0,0,0,0,30,-414,-14,4,242,
+           0,0,0,0,0,0,0,34,-383,-16,4,240,
+           0,0,0,0,0,0,0,37,-344,-17,4,228,
+           0,0,0,0,0,0,0,40,-295,-18,4,205])
+   const h110=new T.Quaternion(),k110=h110.clone(),f110=h110.clone(),rot110=h110.clone(),dq110=h110.clone()
+   const apply110=(v,j)=>{
+    const x=rows110[j]/220000,y=rows110[j+1]/220000,z=rows110[j+2]/220000
+    return v.multiply(dq110.set(x,y,z,Math.sqrt(1-x*x-y*y-z*z))).normalize()
+   }
+   for(let row=0;row<clip.n;row++)for(let side=0;side<2;side++){
+    const j=row*12+side*6
+    if(!(rows110[j]|rows110[j+1]|rows110[j+2]|rows110[j+3]|rows110[j+4]|rows110[j+5]))continue
+    const a=row*clip.sz+(side?125:118)*10+3,F=clip.frames
+    h110.fromArray(F,a).normalize();k110.fromArray(F,a+10).normalize();f110.fromArray(F,a+20).normalize()
+    rot110.copy(h110).multiply(k110).multiply(f110)
+    apply110(h110,j).toArray(F,a);apply110(k110,j+3).toArray(F,a+10)
+    f110.copy(h110).multiply(k110).invert().multiply(rot110).normalize().toArray(F,a+20)
+   }
+  }
+  if(id==='Step0'){pos+=x.byteLength;continue}
   for(let j=0;j<clip.n;j++){
    const offset=j*clip.sz
    clip.frames[offset+12]+=x[j*25]
@@ -337,4 +560,25 @@ function orbitSight63(rig,t,other,second){
  neck.quaternion.premultiply(swing).normalize()
  head.quaternion.premultiply(turn).normalize()
  neck.updateMatrixWorld(true)
+}
+
+function walk127(rig,u,speed,pace){
+ if(!rig.locked||rig.blend<.99999||Math.abs(speed-pace)>=.35)return
+ const d=rig.dir,p=rig.phase,l=u.feet?.ball_l,r=u.feet?.ball_r
+ const gain=smooth(-d,.12,.208)*(1-smooth(-d,.23,.33))*(1-smooth(Math.abs(speed-pace),.08,.35))
+ if(!(gain>.00001))return
+ const c=Math.cos(d),s=Math.sin(d)
+ if(l?.bearing&&l.hold>0&&p>.16&&p<.837){
+  const w=gain*smooth(l.hold,0,.009)
+  const x=-.39*smooth(p,.16,.208)+.23*smooth(p,.26,.375)+.16*smooth(p,.518,.606)+.34*smooth(p,.775,.816)*(1-smooth(p,.82,.837))
+  const y=.18*smooth(p,.194,.246)-.89*smooth(p,.237,.512)+.71*smooth(p,.558,.79)
+  knee126(rig,118,w*(x*c-y*s),w*(x*s+y*c))
+ }
+ const t=p<.5?p+.5:p-.5
+ if(r?.bearing&&r.hold>0&&t>.180&&t<.691){
+  const w=gain*smooth(r.hold,0,.009)
+  const x=-.44*smooth(t,.191,.257)+.15*smooth(t,.28,.36)+.29*smooth(t,.47,.691)
+  const y=-.44*smooth(t,.18,.221)+.59*smooth(t,.25,.39)-.15*smooth(t,.41,.50)
+  knee126(rig,125,w*(x*c-y*s),w*(x*s+y*c))
+ }
 }

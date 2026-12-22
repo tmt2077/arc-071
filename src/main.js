@@ -10,7 +10,7 @@ import {connectGPU} from './gpu.js'
 import {prepareSoles} from './pressure.js'
 import {stage,architecture,terrain} from './world.js'
 import {optics} from './lens.js'
-import {stream} from './levels.js'
+import {stream,prepareVis120} from './levels.js'
 import {lighting} from './light.js'
 import {beginPose,endPose} from './secondary.js'
 import {actors} from './rig.js'
@@ -37,9 +37,14 @@ const keys=new Set(),input={
   keys.clear();this.yaw=.0803;this.pitch=.028798;this.zoom=1;this.portrait=false;this.mouse=false
   this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=1120;eye=0;boomLimit=Infinity;focus.copy(v(-17740,-731,-3809.32))
  },
+ hallView149(){
+  const review=__TEST__?window.review:null
+  return !(review&&!review.front146Capture&&(review.auditView||review.pullInput))
+ },
  direction(){
   const x=+keys.has('KeyW')-keys.has('KeyS'),y=+keys.has('KeyD')-keys.has('KeyA')
-  return forward(this.yaw).multiplyScalar(x).addScaledVector(forward(this.yaw+Math.PI/2),y).normalize()
+  const yaw=c?.hallView149&&!this.portrait&&this.hallView149()?c.hallView149.yaw:this.yaw
+  return forward(yaw).multiplyScalar(x).addScaledVector(forward(yaw+Math.PI/2),y).normalize()
  }
 }
 function cursor(){return document.pointerLockElement===canvas}
@@ -54,7 +59,7 @@ function enter(close=false){
 function pause(open,title='暂停'){
  if(!running)return
  paused=open;$('menu').hidden=!open;$('menuTitle').textContent=title;keys.clear()
- if(open){document.exitPointerLock?.();audio.pause(true)}
+ if(open){c.end107('',true);document.exitPointerLock?.();audio.pause(true)}
  else{audio.pause(false);capture();last=performance.now()}
 }
 function fullscreen(){
@@ -63,7 +68,7 @@ function fullscreen(){
 // Keyboard events and menu actions can arrive while the animation workers own
 // their output buffers. Start the next round at a frame boundary after all jobs return.
 let restartQueued=false
-function retry(){restartQueued=true}
+function retry(){restartQueued=true;if(paused)audio.original.retireDonut153()}
 function resetAtBoundary(){
  restartQueued=false
  $('modeNote').textContent=''
@@ -92,7 +97,7 @@ $('music').onclick=()=>{
  $('music').setAttribute('aria-pressed',String(audio.music))
 }
 $('reload').onclick=()=>location.reload()
-const actions={Digit1:'Eye',Digit2:'Fly',Digit3:'Storm',Digit4:'Ray',Numpad1:'Eye',Numpad2:'Fly',Numpad3:'Storm',Numpad4:'Ray',KeyJ:'Light',KeyK:'Heavy',Space:'Dodge',KeyQ:'Block',KeyF:'Heal'}
+const actions={Digit1:'Eye',Digit2:'Fly',Digit3:'Storm',Digit4:'Ray',Numpad1:'Eye',Numpad2:'Fly',Numpad3:'Storm',Numpad4:'Ray',KeyJ:'Light',Space:'Dodge',KeyQ:'Block',KeyF:'Heal'}
 addEventListener('keydown',e=>{
  if(!ready||e.metaKey||e.altKey)return
  let k=e.code
@@ -104,9 +109,15 @@ addEventListener('keydown',e=>{
  if(k==='KeyG'){fullscreen();return}
  if(k==='KeyM'){$('sound').click();if(!paused)c.note(audio.mute?'声音已关':'声音已开');return}
  if(k==='KeyH'||k==='F1'||k==='KeyP'||k==='Escape'){pause(!paused,k==='KeyH'||k==='F1'?'招式与操作':'暂停');return}
+ if(k==='KeyR'){
+  if(e.isComposing||e.target?.isContentEditable||e.target?.matches?.('textarea,input:not([type=range]):not([type=button])'))return
+  retry()
+  if(paused)pause(false)
+  return
+ }
  if(paused)return
  keys.add(k)
- if(k==='KeyR'||k==='Enter'&&c.outcome==='lost'){retry();return}
+ if(k==='Enter'&&c.outcome==='lost'){retry();return}
  if(k==='KeyU')clean=!clean
  if(k==='KeyI')info=!info
  if(k==='KeyE'&&c.outcome==='won'){
@@ -115,7 +126,9 @@ addEventListener('keydown',e=>{
    c.note('气血、气力和法力已恢复',2.1)
   }else c.note('沿中阶登殿，在殿门前按 E 调息')
  }
+ if(k==='KeyK'){c.begin107('KeyK');return}
  if(k==='KeyV'&&c.p.hp){
+  c.end107('',true)
   input.portrait=!input.portrait;c.intro=false;input.settling=.96;c.lock=false;c.auto=0;input.mouse=false;input.zoom=1
   if(!input.portrait){input.pitch=-.09;input.yaw=c.p.yaw}
  }
@@ -126,7 +139,7 @@ addEventListener('keydown',e=>{
  }
  if(actions[k])c.bufferAction(actions[k])
 })
-addEventListener('keyup',e=>keys.delete(e.code))
+addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyK')c?.end107('KeyK',paused||restartQueued)})
 canvas.oncontextmenu=e=>e.preventDefault()
 // A button change while another mouse button is down is a mousedown, not
 // another pointerdown. Consume it before the browser starts auto-scrolling.
@@ -141,9 +154,10 @@ canvas.onmousedown=e=>{
  if(!running||paused||!ready||(e.button!==0&&e.button!==2))return
  e.preventDefault();capture()
  keys.add('Mouse'+e.button)
- c.bufferAction(e.button===0?'Light':'Heavy')
+ if(e.button===2)c.begin107('Mouse2');else c.bufferAction('Light')
 }
-addEventListener('mouseup',e=>keys.delete('Mouse'+e.button))
+addEventListener('mouseup',e=>{keys.delete('Mouse'+e.button);if(e.button===2)c?.end107('Mouse2',paused||restartQueued)})
+addEventListener('pointercancel',()=>c?.end107('Mouse2',true))
 addEventListener('mousemove',e=>{
  if(!running||paused||!ready||c.aim||(!cursor()&&e.buttons===0))return
  if(Math.abs(e.movementX)+Math.abs(e.movementY)>420)return
@@ -152,7 +166,11 @@ addEventListener('mousemove',e=>{
  if(input.portrait){orbit+=e.movementX*.004;input.pitch=clamp(input.pitch-.0025*e.movementY,-.49,.45)}
  else {input.yaw=angle(input.yaw+.00168*e.movementX);input.pitch=clamp(input.pitch-.00157*e.movementY,-.95,.72)}
 })
-canvas.onwheel=e=>{if(running&&!paused)input.zoom=clamp(input.zoom*Math.exp(clamp(e.deltaY,-200,200)*.001),input.portrait?.272:.66,1.55)}
+canvas.onwheel=e=>{
+ if(!running||paused)return
+ const hall=c.hallView149&&!input.portrait&&input.hallView149()
+ input.zoom=clamp(input.zoom*Math.exp(clamp(e.deltaY,-200,200)*.001),input.portrait?.272:.66,hall?1.85:1.55)
+}
 addEventListener('blur',()=>{if(running&&!paused)pause(true)})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused)pause(true)})
 document.addEventListener('pointerlockchange',()=>{if(!cursor()&&running&&!paused)pause(true)})
@@ -210,6 +228,41 @@ function filter92(src,dt){
  return src.centre
 }
 
+function emptyView146(c,input,high,dt,moving){
+ // Replay cameras and portrait mode can still supply their own views.
+ if(!c.hallView149||!input.hallView149()||c.e.hp>0||input.portrait){
+  c.emptyView146=null
+  return null
+ }
+ const {p}=c,a=p.action,t=a?.t??-1
+ const casting=!!(a&&(a.melee||a.skill>=0))
+ const storm=a?.name==='Storm'||a?.name==='Storm60'
+ const lift=storm?smooth(t,.38,2.44)*(1-smooth(t,14.5,17.05)):0
+ const finish=storm?smooth(t,14.1,17.15)*(1-smooth(t,21.6,23.9)):0
+ const spread=storm?120+190*lift+226*finish:
+  a?.name==='Ray'?210:a?.name==='Fly'?120:a?.name==='Eye'?84:casting?72:0
+ const airborne=smooth(high,35,510)
+ const distance=2140+spread+70*airborne
+ const newRound=c.hallView149.cameraRound!==c.round
+ const state=c.emptyView146??(c.emptyView146={arm:distance,view:77,eyeSide:p.p.y,point:v()})
+ state.arm=mix(state.arm,distance,damp(5.9,dt))
+ state.view=mix(state.view,77+2.5*lift+1.5*finish,damp(5.4,dt))
+ state.eyeSide=mix(state.eyeSide,clamp(p.p.y,-3600,3600),damp(moving?6.9:5.0,dt))
+ state.pitch=-.063-.021*finish+.30*clamp(input.pitch,-.27,.26)
+ // Y=0 is the facade axis. Translate with the actor but look through the
+ // fixed axis so a movement pivot cannot swing the hall out of frame.
+ const reach=state.arm*input.zoom*Math.cos(state.pitch)
+ state.yaw=Math.atan2(-state.eyeSide,Math.max(1400,6480-p.p.x+reach))
+ state.point.set(p.p.x,state.eyeSide+Math.sin(state.yaw)*reach,p.p.z+272+high*.80+46*lift+34*finish)
+ c.hallView149.yaw=state.yaw
+ c.hallView149.castYaw=angle(state.yaw+Math.PI)
+ if(newRound){
+  c.hallView149.cameraRound=c.round
+  focus.copy(state.point);arm=state.arm*input.zoom;boomLimit=Infinity
+ }
+ return state
+}
+
 function camera(dt){
  const {p,e,gap,aim}=c
  const move=p.vel.length()>12
@@ -225,7 +278,8 @@ function camera(dt){
  const high=clamp(p.rig.pin('pelvis').z-p.p.z-195,0,620)
  const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&(!p.action||p.action.to!==undefined)&&!c.winded)
  const cast81=p.action?.name==='Storm'?p.action.t:-1
- const shot92=cast81>=0&&(aim||(!e.hp&&!input.mouse))&&!close&&eye<.01?cameraTrack92(c,c.track92,input.yaw,input.pitch,cast81,dt,c.lock):null
+ const front146=emptyView146(c,input,high,dt,move)
+ const shot92=!front146&&cast81>=0&&(aim||(!e.hp&&!input.mouse))&&!close&&eye<.01?cameraTrack92(c,c.track92,input.yaw,input.pitch,cast81,dt,c.lock):null
  if(shot92)c.rest92=1.22
  else{c.track92=null;c.rest92=Math.max(0,(c.rest92||0)-dt)}
  const combo=formation81(cast81)
@@ -259,15 +313,33 @@ function camera(dt){
  c.legacy75=mix(c.legacy75,(ordinary75?1:compose93)*21*(1-smooth(gap,320,860)),smoothing75)
  d-=141*c.swing75
  const impulse=Math.min(1.5,c.shake),hold99=shot92?.hold||0,kick=impulse*impulse*(1-hold99)
- const end99=cast81>=0?p.action.age-25.724631:10
+ fx.syncStorm109(c)
+ const end99=cast81>=0?p.action.age-25.724631:(fx.storm109?.carry?c.time-fx.storm109.at:10)
  shade99(end99)
  let yaw=input.yaw+orbit+(c.legacy75-77*c.swing75)*rad+kick*(.006*Math.sin(c.time*75)+.0027*Math.sin(c.time*133)),pitch=input.pitch+kick*(.0062*Math.sin(c.time*93)+.002)
+ // Preserve the control yaw. Swing the viewing arm only. A short,
+ // smooth side bias frees the blade from the back silhouette on landing.
+ const act107=p.action
+ const arg107=act107?.t||0
+ const mode107=act107?.name
+ const activity107=mode107==='Heavy'?smooth(arg107,.44,1.65)*(1-smooth(arg107,2.37,3.28)):
+  mode107==='Light'?smooth(arg107,1.63,2.56)*(1-smooth(arg107,3.07,3.62)):0
+ const weight107=(front146||close||shot92||!aim&&input.mouse)?0:activity107
+ const direction107=aim?-1:1
+ const amount107=aim?Math.max(0,1-1.42*c.swing75):1
+ c.view107=mix(c.view107,weight107*direction107*amount107,damp(5.1,dt))
+ c.high107=mix(c.high107,weight107,damp(7.0,dt))
+ yaw+=rad*34*c.view107
+ pitch=mix(pitch,Math.min(pitch,-.267),.92*c.high107)
  d-=kick*13
  const subjects81=cast81>=0&&(aim||shot92)&&!close&&eye<.01?gatherSplit81(c):null
  if(shot92&&subjects81){
   subjects81.rawPoint=shot92.point.clone()
   d=Math.max(d,shot92.dist*clamp(1/input.zoom,.8,.97))
  }else if(subjects81&&split81>0)d=mix(d,frameSplit81(c,subjects81,input.yaw,input.pitch,cast81),split81)
+ if(front146){
+  yaw=front146.yaw;pitch=front146.pitch;d=front146.arm
+ }
  arm=mix(arm,mix(d,415,eye)*mix(input.zoom,clamp(input.zoom,1,1.13),hold99),damp(6,dt))
  const rise=p.vel.length()>240&&!p.action?193:221
  let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
@@ -277,11 +349,12 @@ function camera(dt){
   target.z=mix(target.z,p.p.z+762-gather*37-358*smooth(combo,7.81,8.53),array)
   target.addScaledVector(forward(input.yaw+Math.PI/2),array*45)
  }
+ if(front146)target.copy(front146.point)
  if(!p.hp)target.copy(p.p).add(v(0,0,115))
  if(eye>0)target.lerp(p.rig.pin('head').add(v(0,0,-10+17*smooth(.63-input.zoom,.0,.33))),eye)
  if(subjects81?.point)target.lerp(subjects81.point,split81)
  if(shot92)focus.copy(filter92(shot92,dt)).lerp(shot92.point,.44*smooth(cast81,22.1,23.7))
- else focus.lerp(target,damp(c.rest92>0?6:close?9:p.action?.name==='Dodge'?7:11.5,dt))
+ else focus.lerp(target,damp(c.rest92>0?6:close?9:p.action?.name==='SlipB'?13.5:11.5,dt))
  // The swing arm and the obstacle ray share the same pivot. The tracking
  // target remains independent, so the swing cannot accumulate each frame.
  const aim75=focus.clone()
@@ -317,7 +390,7 @@ function camera(dt){
  // The recorded lens angles use a 4:3 horizontal gate with a fixed vertical field.
  // Resolve the vertical angle only once, including the continuous portrait transition.
  const vista=74+10*smooth(pitch/rad,-4,10.5)
- const fov=(shot92?shot92.fov:mix(mix(c.lock?74:runningFast?79:vista,99.4-5.2*gather,array),51,eye))-4.25*c.swing75
+ const fov=front146?.view??(shot92?shot92.fov:mix(mix(c.lock?74:runningFast?79:vista,99.4-5.2*gather,array),51,eye))-4.25*c.swing75
  cam.fov=2*Math.atan(Math.tan(rad*fov*.5)/Math.min(4/3,cam.aspect))/rad
  // Leave room for both soles during lift and recoil. Adjust the optical
  // axis about the camera only, without driving the collision arm or aim.
@@ -336,9 +409,9 @@ function camera(dt){
  clearance=Math.min(floorTrim,mix(clearance,floorTrim,damp(5.8,dt)))
  if(!array||close)clearance=0
  if(clearance<0)cam.rotateX(clearance)
- c.kickView70(cam,dt,Math.max(eye,hold99*.011))
  if(subjects81||c.fit81)fitSplit81(c,subjects81,cam,aim75,end,split81,yaw,dt)
- // One brief, zero-ended impulse anchored to the root impact, never a perpetual shake.
+ c.lens106(cam,dt,eye,hold99)
+ // End of the authored plunge, even on an empty practice field.
  if(end99>0&&end99<.376&&eye<.01){
   const w=smooth(end99,0,.036)*(1-smooth(end99,.045,.376))
   cam.rotateX(w*(.0128*Math.sin(end99*64)+.0042*Math.sin(end99*115)))
@@ -354,6 +427,15 @@ function bar(node,h,lag){
  node.querySelector('b').style.transform='scaleX('+clamp(h)+')'
  if(lag!==undefined&&node.querySelector('i'))node.querySelector('i').style.transform='scaleX('+clamp(lag)+')'
 }
+function mark113(c){
+ const e=c.e,q=e.p,dt=c.time-(e.atMark113??-1)
+ const dz=e.rig.pin('aim').z-q.z-205
+ const lift=Math.sign(dz)*clamp((Math.abs(dz)-25)*.69,0,99)
+ const fraction=dt>=0&&dt<.2&&e.lift113!==undefined?1-Math.exp(-9*dt):1
+ e.lift113=mix(e.lift113??lift,lift,fraction)
+ e.atMark113=c.time
+ return v(q.x,q.y,q.z+205+e.lift113)
+}
 function point(el,pt){
  let x=view(pt).project(s.camera)
  el.hidden=Math.abs(x.z)>1||Math.abs(x.x)>1||Math.abs(x.y)>1
@@ -367,6 +449,14 @@ function hud(dt){
  $('hurt').style.opacity=clean?0:fx.red||0
  if($('hud').hidden)return
  const {e,p,score,time}=c
+ const charge107=c.charge107,bind107=$('bind107')
+ bind107.hidden=!charge107?.action||charge107.time<.09||!p.hp||input.portrait
+ if(!bind107.hidden){
+  const done=charge107.time>=.62
+  bind107.classList.toggle('full107',done)
+  caption($('signal107'),done?'松开重击':'蓄力')
+  $('fill107').style.transform='scaleX('+clamp(charge107.time/.62)+')'
+ }
  $('area').style.opacity=c.intro&&!input.portrait&&time<6&&!c.alert?1:0
  caption($('fps'),info?fps+' FPS  ·  '+s.renderer.domElement.width+'×'+s.renderer.domElement.height+'  ':'')
  enemyBar(c,s,dt,input.portrait)
@@ -382,7 +472,7 @@ function hud(dt){
  bar(document.querySelector('.mp'),c.mana/100)
  bar(document.querySelector('.sp'),c.stam/100)
  caption($('lockState'),e.hp?(c.lock?'已锁定':'自由视角'):'无目标')
- if(c.lock&&e.hp&&p.action?.name!=='Eye'&&p.action?.name!=='Ray')point($('reticle'),e.rig.pin('aim'))
+ if(c.lock&&e.hp&&p.action?.name!=='Eye'&&p.action?.name!=='Ray')point($('reticle'),mark113(c))
  else $('reticle').hidden=true
  for(let i=0;i<4;i++){
   const slot=slots[i],delay=c.cd[i]
@@ -410,12 +500,48 @@ function hud(dt){
   caption(el,String(q.count));el.style.opacity=clamp((.8-q.age)*4);el.style.color=q.foe?'#ffedb8':'#ff8664';point(el,q.p)
  })
 }
+
+// Geometry, surface pages, actor mips and lightmaps used to reserve bandwidth
+// separately. Charge them to a single frame window while playing. Keep initial
+// drawing, the pause screen, hidden tabs and fully loaded scenes independent.
+function promotionWindow108(){
+ const keys=[0,0,0,0],bytes=[0,0,0,0]
+ let active=false,limit=0,total=0,turn=0,stamp=0,owner=-1
+ const stats={frames:0,busy:0,held:0,atomic:0,peak:0,bytes}
+ function begin(running,busy,attack){
+  active=running&&!(typeof __TEST__!=='undefined'&&__TEST__&&window.noWindow108)
+  stamp=performance.now()
+  limit=(attack&&busy?2048:busy?3072:attack?3584:5632)*1024
+  total=0;keys.fill(0);turn=(turn+1)&3;owner=-1
+  if(active){stats.frames++;if(busy)stats.busy++}
+ }
+ function grant(slot,want,align=4,atomic=false){
+  if(!active||performance.now()-stamp>180)return want
+  // Reserve a short strip for one rotating participant, including asynchronous
+  // callbacks whose RAF may run before or after main.stepFrame().
+  const reserve=slot!==turn&&!keys[turn]?Math.min(384*1024,limit>>2):0
+  const free=Math.max(0,limit-total-reserve)
+  const slice=Math.max(0,(limit>>1)-keys[slot])
+  let n=atomic?want:Math.floor(Math.min(want,free,slice)/align)*align
+  if(atomic&&n>free){
+   if(slot!==turn||owner!==-1||keys[slot]!==0)n=0
+   else {owner=slot;stats.atomic++}
+  }
+  if(n>0){total+=n;bytes[slot]+=n;keys[slot]+=n;stats.peak=Math.max(stats.peak,total)}
+  else stats.held++
+  return n
+ }
+ return {begin,grant,stats}
+}
+
 function frame(now){
  if(stopped)return
  stepFrame(now).catch(error=>{if(attempting)recover(error);else fail(error)})
 }
 async function stepFrame(now){
  const started=performance.now(),elapsed=(now-last)/1000;last=now
+ const flow108=s.renderer.window108
+ flow108?.begin(running&&!paused&&(!s.delivery.finish||s.levels.stats.pending>0),s.cost103>13||elapsed>.024,!!c.p.action)
  if(paused){s.busy103=false;if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
  const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
@@ -592,10 +718,11 @@ async function boot(token){
   const uiReady=prepareOverlay()
   s.illumination=lighting(s);s.lens=optics(s)
   ground=terrain(s)
+  const firstAudio114=audio.original.prefetch114()
   const [a,b,blade]=await actors(s.world,key)
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
-  await Promise.all([prepareSoles(key),audio.original.prepare(key).catch(err=>{console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'}),fx.init(key),ground.loading,architecture(s,progress)])
+  await Promise.all([prepareVis120(s),prepareSoles(key),audio.original.prepare(key,firstAudio114).catch(err=>{if(err?.partial114){console.warn('部分战斗音效未加载');$('sound').textContent='部分战斗音效未加载';return}console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'}),fx.init(key),ground.loading,architecture(s,progress)])
   await ambience(s,a.orbit?[a,b,a.orbit]:[a,b]);await summits(s)
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)
@@ -603,9 +730,22 @@ async function boot(token){
   s.world.updateMatrixWorld(true)
   // Keep the sun's cached depth pass free of actors and transient effects.
   a.body.visible=b.body.visible=fx.root.visible=false
-  if(s.lens)s.lens.draw()
-  else s.renderer.render(s.scene,s.camera)
-  a.body.visible=b.body.visible=fx.root.visible=true
+  // Caster-only filtering. Restore the source transforms before building collision.
+  for(const row of s.occlusion112){
+   const [o,i]=row,rowZ=i*16+14
+   row[3]=o.instanceMatrix.array[rowZ]
+   o.instanceMatrix.array[rowZ]=-1000000
+   o.instanceMatrix.needsUpdate=true
+  }
+  try{
+   if(s.lens)s.lens.draw()
+   else s.renderer.render(s.scene,s.camera)
+  }finally{
+   for(const [o,i,id,z] of s.occlusion112){
+    o.instanceMatrix.array[i*16+14]=z;o.instanceMatrix.needsUpdate=true
+   }
+   a.body.visible=b.body.visible=fx.root.visible=true
+  }
   for(let o of s.staticGroups||[])o.castShadow=false
   s.levels=stream(s,key)
   s.levels.refresh(c,.001,false,true)
@@ -658,6 +798,7 @@ async function boot(token){
   linked.finish()
   if(__TEST__)s.preheat=linked.stats
   s.sheets?.settle()
+  s.renderer.window108=promotionWindow108()
   engineControls(backend);qualityLabel();audio.prepare(all.get('k'));all.clear()
   resetAtBoundary();timer=0;frames=0;progress(1,'准备就绪')
   if(__TEST__)window.review={T,c,s,fx,input,ground,begin:enter,frameRate:()=>fps,readyMs:performance.now()}

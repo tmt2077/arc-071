@@ -178,16 +178,17 @@ export function images(renderer){
    const fmt=pixelFormat(t)
    const tex=allocate(fmt,size,size,1,levels.length,TEX|U.COPY_DST,'images')
    const budget=3*1024*1024,block=stride(fmt)
-   let left=budget,published=false
+   const next108=()=>renderer.window108?.grant(2,budget,16384)??budget
+   let left=next108(),published=false
    try{
     for(let mipLevel=0;mipLevel<levels.length;mipLevel++){
      const {width,height,data}=levels[mipLevel]
      const strideB=Math.ceil(width/4)*block
      for(let row=0;row<height;){
-      if(left<strideB){
+      while(left<strideB){
        await new Promise(requestAnimationFrame)
        if(renderer.isLost())throw Error('Texture device lost')
-       left=budget
+       left=next108()
       }
       const count=Math.min(Math.ceil((height-row)/4),Math.floor(left/strideB))
       queue.writeTexture({texture:tex,mipLevel,origin:[0,row]},data,

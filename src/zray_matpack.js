@@ -16,6 +16,19 @@ function settled80(row){
  return s
 }
 
+const variants84={"Band32":[908,[[710,"","// Ray-plane separation in cm, same depth convention as the native layer.\nfloat z67_fill26=clamp(phase.y*z67Depth/(max(.001,1.-phase.y)*594.),0.,1.);\nz67_feather*=z67_fill26;\n"]]],"Band33":[861,[[710,"","// Ray-plane separation in cm, same depth convention as the native layer.\nfloat z67_fill26=clamp(phase.y*z67Depth/(max(.001,1.-phase.y)*239.),0.,1.);\nz67_feather*=z67_fill26;\n"]]],"Band53":[755,[[342,"","\nif(phase.x < -.5){\n float y27=4.*(st.y-.5);\n float line27=max(fwidth(y27),.0001);\n float cov27=max(0.,min(.5,y27+.5*line27)-max(-.5,y27-.5*line27))/line27;\n float born27=tint.b>.5?z67Sat((st.x-tint.g)/max(1.-tint.g,.0001)):0.;\n vec2 uv27=vec2(st.x,z67Sat(y27+.5));\n float tile27=texture(t0,uv27).g;\n float live27=z67Sat(1.-born27+tile27);\n return vec3(6.25*cov27*live27*z67_see,0.,0.);\n}\n"]]],"Band54":[785,[[321,"","\nif(phase.x < -.5){\n float clock27=-phase.x-1.;\n const uint noise27[64]=uint[64](0x806f4642u,0x6e777e87u,0x787b746fu,0x50515466u,0x62625452u,0x4537445fu,0x81796448u,0x5042425cu,0x352c3449u,0x1113244au,0x80664722u,0x5b56576fu,0x240c1941u,0x151e3737u,0x7948351eu,0x575f7192u,0x45292943u,0x3a476b62u,0x674c3633u,0x514a5b7bu,0x865d3e35u,0x797998a7u,0x5660687au,0x2e2a2e45u,0xa5845633u,0xd2bcb3b5u,0x5e80a9d9u,0x222b3640u,0x98957856u,0xf6d2b6a7u,0x6f9ddcfeu,0x4759574bu,0x8e99865eu,0xe8b7a5a2u,0x6ea9f0ffu,0x4964614cu,0x94835a3bu,0xa78e819du,0x6dacddccu,0x2f2a3641u,0x8b482c22u,0x6f6a78a1u,0x7294a48au,0x0d030b3au,0x693a2f3cu,0x72787d82u,0x65767874u,0x180d183du,0x64452e40u,0x6a797869u,0x50583f5du,0x2d213e3cu,0x7652272bu,0x3d4a636eu,0x2f272736u,0x2c3a4438u,0x987a5035u,0x47627e8bu,0x311a323du,0x34444f4eu,0x997a5138u,0x7297a5a5u,0x58485b69u,0x425d676au);\n vec2 pos27a=fract(st.xy*2.+vec2(-.5,0.)*clock27)*16.+15.5;\n int x27a=int(floor(pos27a.x));int y27a=int(floor(pos27a.y));\n int j27aA=((x27a+0)&15)+16*((y27a+0)&15);\n float q27aA=float((noise27[j27aA>>2]>>uint(8*(j27aA&3)))&255u);\n int j27aB=((x27a+1)&15)+16*((y27a+0)&15);\n float q27aB=float((noise27[j27aB>>2]>>uint(8*(j27aB&3)))&255u);\n int j27aC=((x27a+0)&15)+16*((y27a+1)&15);\n float q27aC=float((noise27[j27aC>>2]>>uint(8*(j27aC&3)))&255u);\n int j27aD=((x27a+1)&15)+16*((y27a+1)&15);\n float q27aD=float((noise27[j27aD>>2]>>uint(8*(j27aD&3)))&255u);\n float a27=mix(mix(q27aA,q27aB,fract(pos27a.x)),mix(q27aC,q27aD,fract(pos27a.x)),fract(pos27a.y))*(1./255.);\n vec2 pos27b=fract(st.xy+vec2(-1.,0.)*clock27)*16.+15.5;\n int x27b=int(floor(pos27b.x));int y27b=int(floor(pos27b.y));\n int j27bA=((x27b+0)&15)+16*((y27b+0)&15);\n float q27bA=float((noise27[j27bA>>2]>>uint(8*(j27bA&3)))&255u);\n int j27bB=((x27b+1)&15)+16*((y27b+0)&15);\n float q27bB=float((noise27[j27bB>>2]>>uint(8*(j27bB&3)))&255u);\n int j27bC=((x27b+0)&15)+16*((y27b+1)&15);\n float q27bC=float((noise27[j27bC>>2]>>uint(8*(j27bC&3)))&255u);\n int j27bD=((x27b+1)&15)+16*((y27b+1)&15);\n float q27bD=float((noise27[j27bD>>2]>>uint(8*(j27bD&3)))&255u);\n float b27=mix(mix(q27bA,q27bB,fract(pos27b.x)),mix(q27bC,q27bD,fract(pos27b.x)),fract(pos27b.y))*(1./255.);\n vec2 pan27=st.xy*vec2(5.,1.)+vec2(-clock27,0.)+.1*vec2(a27,b27);\n vec2 uv27=vec2(pan27.y,1.-pan27.x);\n vec4 sample27=texture(t0,uv27);\n float base27=max(0.,sample27.r);\n float shaped27=mix(3.*base27*sqrt(base27),base27,.5);\n float uMask27=z67Sat(4.*st.x*(1.-st.x));\n float flicker27=5.*fract(sin(6.283185*6.*clock27));\n float emission27=46.875*shaped27*sample27.a*uMask27*flicker27;\n return vec3(emission27*z67_see,0.,0.);\n}\n"]]]}
+function mask84(row){
+ let s=settled80(row)
+ const entry=variants84[row.label]
+ if(!entry)return s
+ if(entry[0]!==s.length)throw Error('Shader length drift '+row.label)
+ for(const [at,old,next]of entry[1]){
+  if(!s.startsWith(old,at))throw Error('Shader content drift '+row.label)
+  s=s.slice(0,at)+next+s.slice(at+old.length)
+ }
+ return s
+}
+
 export function sources74(row,opts={}){
  const spv=!!opts.spirv
  const soft=!!opts.depth&&row.depthCm>0
@@ -59,7 +72,7 @@ export function sources74(row,opts={}){
    ' return scale>1.e-18?clamp(abs(dot(n,vView74))*inversesqrt(scale),0.,1.):1.;\n}\n'+
    '#define SURFACE_FACING facing74()\n'
  }
- fs+='#define st vST74\n#define phase vPhase74\n#define tint vTint74\n'+settled80(row)+
+ fs+='#define st vST74\n#define phase vPhase74\n#define tint vTint74\n'+mask84(row)+
   '\n#undef st\n#undef phase\n#undef tint\nvoid main(){\n vec4 result74=surface();\n'
  if(soft)fs+=row.premul?' result74*=depthFade74();\n':' result74.a*=depthFade74();\n'
  fs+=' frag74=vec4(max(result74.rgb,vec3(0.)),clamp(result74.a,0.,1.));\n}\n'
