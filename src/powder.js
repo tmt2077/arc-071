@@ -375,7 +375,7 @@ function chunk93(f,s){
    const j=(y-d+1)*row+2*(x-l+1)
    const dx=(delta(j+2)-delta(j-2))/(2*h)
    const dy=(delta(j+row)-delta(j-row))/(2*h)
-   const gain=(f.x0===-22200?.42:.72)/Math.sqrt(1+.5*(dx*dx+dy*dy))
+   const gain=(f.x0===-22200?.62:.72)/Math.sqrt(1+.5*(dx*dx+dy*dy))
    a[k++]=half75((-dx*tx75-dy*ty75)*gain||0);a[k++]=half75((dx*ty75-dy*tx75)*gain||0)
    a[k++]=half75(output[j]*(f.x0===-22200?1.65:31)/255);a[k++]=half75(output[j+1]*(f.x0===-22200?2.4:106)/255)
   }
