@@ -198,6 +198,10 @@ void main(){
  vec3 rgb169=max(vec3(0.),vec3(Y169)+(s169-vec3(q169))*gain184);
 
  rgb169=mix(rgb169,read169(vec2(.5,.025)),smoothstep(.992,.9998,ray.y));
+ float violet191=max(0.,min((rgb169.r+rgb169.b)*.5-rgb169.g,rgb169.b-rgb169.g));
+ float shift191=min(rgb169.r,.15*violet191/(.5+.2126/.7152));
+ rgb169=rgb169+vec3(-shift191,shift191*(.2126/.7152),0.);
+
  // Match sky texture to the existing linear radiance pipeline. Inverse RRT/ODT.
  vec3 yD169=clamp(rgb169,vec3(.001),vec3(.957));
  vec3 b169=vec3(.0245786)-yD169*.432951;
