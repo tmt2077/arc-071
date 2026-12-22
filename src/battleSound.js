@@ -78,7 +78,7 @@ export class BattleSound {
   const delay=Math.max(0,(d+elapsed)*.5-lead*.72)
   const events=a.beamRates||a.clip.ev
   const horizon=Math.min(1/60,interval*.70,this.minStep90*.88)
-  const plan=(at,id,gain,owned)=>{
+  const plan=(at,id,gain,owned,beam91=null)=>{
    if(!(at>a.t&&at-a.t<=horizon*10)||!id||speaker78[id]!==undefined)return
    if(this.queue90?.some(p=>p.a===a&&p.at===at&&p.id===id))return
    // Integrate the authored playback rates in the same clock as nextTime.
@@ -89,16 +89,16 @@ export class BattleSound {
    }
    if(!(remaining>0&&remaining<=horizon))return
    const voices=[]
-   this.play(id,gain,a,this.bus,delay,0,voices)
+   this.play(id,gain,a,this.bus,delay,0,voices,beam91)
    if(voices.length)(this.queue90??=[]).push({a,at,id,voices,owned})
   }
   for(const [at,id,owned]of this.timeline?.['0'+a.name]??[])plan(at,id,.57,owned)
-  for(const [type,at,,key]of a.clip.ev)if(type==='shot'){
+  for(const [type,at,len,key]of a.clip.ev)if(type==='shot'){
    if(key===80000001)plan(at,this.events.tianyan_fire,.57,false)
-   if(key===80000002||key===80000005)plan(at,this.events.tianyan_loop,.51,true)
+   if(key===80000002||key===80000005)plan(at,this.events.tianyan_loop,.51,true,[at,len])
   }
  }
- play(id,level=.57,owner=null,output=this.bus,offset78=0,rain85=0,pre90=null){
+ play(id,level=.57,owner=null,output=this.bus,offset78=0,rain85=0,pre90=null,beam91=null){
   if(!this.ctx||!this.routes?.[id])return
   const now=this.ctx.currentTime+offset78
   if(id==='a9ec3ce3ee8cce85'){
@@ -127,7 +127,7 @@ export class BattleSound {
   }
   this.stats.events++
   for(const layer of this.routes[id]){
-   const [ms,choices]=layer
+   const [authored,choices]=layer,ms=beam91?0:authored
    let i=Math.floor(Math.random()*choices.length)
    if(choices.length>1&&i===this.last.get(layer))i=(i+1)%choices.length
    if(resume86)for(let j=0;j<choices.length;j++){
@@ -142,6 +142,10 @@ export class BattleSound {
    v.connect(gain);gain.connect(output)
    v.onended=()=>{this.voices.delete(v);gain.disconnect()}
    v.rain85=rain85;v.owner=owner;v.level=gain.gain;v.speaker78=actor78;v.start78=now+ms/1000
+   if(beam91&&authored>0){
+    v.loopEnd91=beam91[0]+beam91[1]
+    v.hold91=owner?.name==='Ray'&&beam91[0]>4?.35:.10
+   }
    if(pre90)pre90.push(v)
    this.voices.add(v);v.start(now+ms/1000)
   }
@@ -162,6 +166,14 @@ export class BattleSound {
   v.stop(now+.045)
  }
  advance(side,name,prev,t,action){
+  if(!side&&action)for(const v of this.voices){
+   if(v.owner!==action||v.fading78||!(v.loopEnd91>0&&t>=v.loopEnd91))continue
+   const fade=this.ctx.currentTime+v.hold91
+   v.loopEnd91=-1
+   v.level.setValueAtTime(v.level.value,fade)
+   v.level.linearRampToValueAtTime(0,fade+.50)
+   v.stop(fade+.50)
+  }
   for(const [at,id,canStop] of notes78[side+name]??this.timeline?.[side+name]??[]){
    if(prev<at&&t>=at&&(side||!this.accept90(action,at,id)))this.play(id,side?.42:.57,canStop?action:null)
   }
