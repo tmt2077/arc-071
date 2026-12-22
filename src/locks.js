@@ -10,7 +10,7 @@ export function guides(bank,head,rig){
  const turn=new T.Quaternion(),rot=new T.Quaternion()
  const travel={Idle:[16,0],Sprint:[32,7],Jog:[32,7],Step0:[39,4],Step1:[14,0],Step2:[14,0],Step3:[14,0],Step4:[18,0],Step5:[14,0],Step6:[18,3],Step7:[14,0],
   Left:[18,0],Right:[14,0],LeftBig:[16,3],RightBig:[16,0]}
- for(const [key,[a,b]]of Object.entries(travel)){
+ if(!rig.isOrbit)for(const [key,[a,b]]of Object.entries(travel)){
   const clip=rig.clips[key]
   turn.setFromEuler(new T.Euler(b*Math.PI/180,a*Math.PI/180,0,'XYZ'))
   for(let f=0;f<clip.n;f++){

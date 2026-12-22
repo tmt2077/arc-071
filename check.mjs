@@ -30,7 +30,7 @@ const groups=read('src/records.json'),tiles=read('src/levels.json')
 const blocks=new Map()
 for(const a of [...Object.values(groups).flat(),...Object.values(tiles).flatMap(v=>v.slice(1,3)).filter(Boolean)]){
  const [code,len,hash]=a
- assert.match(code,/^[rhm][0-9]{4}$/)
+ assert.match(code,/^(?:[rhm][0-9]{4}|rv(?:mm|[csu])[0-9]{2}|lv(?:6[3-8]a|78s))$/)
  if(blocks.has(code)){assert.deepEqual(blocks.get(code),a);continue}
  blocks.set(code,a)
  const bytes=fs.readFileSync('docs/data/'+code+'.bin')

@@ -62,7 +62,7 @@ export function visibility(){
      hit.applyMatrix4(q.matrixWorld)
      const d=diff.subVectors(hit,worldRay.origin).dot(worldRay.direction)
      if(d<near||d>far)continue
-     prev=Math.min(prev,Math.max(margin===18?58:125,diff.subVectors(hit,focus).dot(front)-margin))
+     prev=Math.min(prev,margin===0?d:Math.max(margin===18?58:125,diff.subVectors(hit,focus).dot(front)-margin))
     }
    }
   }

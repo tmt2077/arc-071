@@ -1,16 +1,15 @@
 import * as T from 'three'
 import {forward,local,v} from './loader.js'
 
-// The first two groups detach at their spawn. The recall group stays on the
-// elevated weapon socket and the fourth group follows the reverse shot.
-// The last two registers share a source emitter at distinct scene anchors.
+// Preserve the crack lookup. Needle transforms come from the bound phase data.
 export function connectRanks(fx,b,e,audit){
  const raw=b.get(b.data.ranks),offset=e.__heap_base.value+131072
  const mem=e.memory.buffer
  if(raw.length+offset>mem.byteLength)throw Error('剑阵数据超出缓存')
  new Uint8Array(mem,offset,raw.length).set(raw)
- const count=e.orderCheck(offset,raw.length)
- if(!count)throw Error('剑阵数据损坏')
+ const legacyCount=e.orderCheck(offset,raw.length)
+ const count=Math.max(legacyCount,e.tellCount())
+ if(!legacyCount||!e.tellCount()||count>9600)throw Error('剑阵数据损坏')
  const pose=new Float32Array(mem,e.orderView(),38)
  const values=new Float32Array(mem,e.orderRows(),count*16)
  const stats=new Int32Array(mem,e.orderCount(),6)
@@ -21,41 +20,21 @@ export function connectRanks(fx,b,e,audit){
  fx.root.add(mesh)
  const colors=mesh.instanceColor.array,m=mesh.instanceMatrix.array
  const eye=new T.Vector3(),basis=new T.Vector3()
- const state={owner:null,low:null,high:null,shot:null,prev:-1}
  const put=(k,q)=>q.toArray(pose,3*k)
  return (p,foe)=>{
   const action=p.action
   mesh.count=0;mesh.visible=false
   audit.ranks=0
-  if(action?.name!=='Storm'){state.owner=null;return}
-  const t=action.t
-  if(state.owner!==action||state.prev>t){
-   state.owner=action;state.low=state.high=state.shot=null
-  }
-  state.prev=t
-  if(t<1.6607373||t>=10.238)return
-  const heading=forward(p.yaw)
-  const root=()=>v().setFromMatrixPosition(p.rig.bones[0].matrixWorld)
-  const latch=h=>({origin:local(root()).add(v(0,0,h)),heading:heading.clone()})
-  if(!state.low&&t>=1.7411995)state.low=latch(1200)
-  if(!state.high)state.high=latch(3500)
-  if(state.low){put(0,state.low.origin);put(4,state.low.heading)}
-  put(1,state.high.origin);put(5,state.high.heading)
-  const back=p.rig.pin('a7'),pitch=p.rig.pins.a7[4]*(Math.PI/180)
-  put(2,back);put(6,heading.clone().multiplyScalar(Math.cos(pitch)).setZ(Math.sin(pitch)))
-  if(t>=8.267621&&!state.shot){
-   const src=foe.rig.pin('sternum')
-   const dir=back.clone().sub(src).normalize()
-   state.shot={origin:src.addScaledVector(dir,-5801.2744),dir}
-  }
-  if(state.shot){put(3,state.shot.origin);put(7,state.shot.dir)}
+  if(action?.name!=='Storm'||action.t<15.49445||action.t>=19.667)return
+  const t=action.t,heading=forward(p.yaw)
   const cam=fx.s.camera
   put(8,local(eye.setFromMatrixPosition(cam.matrixWorld)))
   put(9,local(basis.setFromMatrixColumn(cam.matrixWorld,2).negate()))
   put(10,local(basis.setFromMatrixColumn(cam.matrixWorld,0)))
   put(11,local(basis.setFromMatrixColumn(cam.matrixWorld,1)))
   pose[36]=1.065/cam.projectionMatrix.elements[0];pose[37]=1.065/cam.projectionMatrix.elements[5]
-  const n=e.orders(offset,t)
+  const n=e.setCeil(p.p.x,p.p.y,p.p.z,heading.x,heading.y,heading.z,t)
+  if(n>count)throw Error('剑阵实例超出容量')
   if(__TEST__){audit.swarm=Array.from(stats);audit.maxRanks=Math.max(audit.maxRanks||0,n)}
   if(!n)return
   for(let i=0,k=0;i<n;i++,k+=16){

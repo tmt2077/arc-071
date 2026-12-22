@@ -1,3 +1,5 @@
+import {contactBurst78,tickBurst78} from './burst78.js'
+import {bindPowder76} from './scuff76.js'
 function curveAt(a,u){
  const z=Math.min(1,Math.max(0,u))*(a.length-1),i=Math.floor(z)
  return a[i]+((a[i+1]??a[i])-a[i])*(z-i)
@@ -31,6 +33,7 @@ export class Effects{
   this.ribbon.geometry.setIndex(tris);this.ribbon.frustumCulled=false;this.root.add(this.ribbon)
  }
  async init(key){
+  this.powder76=await bindPowder76(this,all.get('s').get(all.get('s').data.zs76))
   this.decorate=await ornaments(this,key)
   const b=all.get('s'),[flake,trail]=await Promise.all([1,3].map(i=>b.tex(b.data.fx[i])))
   const mist=await b.tex(b.data.powder)
@@ -74,6 +77,7 @@ export class Effects{
   this.burst(c.p.rig.pin('pelvis'),gold,1,7)
   for(let s of this.shots)s.age=.17
   this.render(c,.001)
+  this.powder76?.prime()
   const marker=new T.Object3D()
   marker.position.copy(c.p.rig.pin('pelvis'));marker.scale.setScalar(2);marker.updateMatrix()
   for(let o of this.root.children){
@@ -87,9 +91,11 @@ export class Effects{
   for(let shot of this.shots)for(let o of shot.objs)o.frustumCulled=false
  }
  reset(){
+  this.powder76?.reset()
   this.volley=81791;this.collapse=null;this.afterStorm=-1000
   for(let shot of this.shots)this.drop(shot)
   this.shots.length=this.labels.length=this.history.length=this.dust.length=0
+  this.site78=null;this.sparks78=[]
   this.impactAge=10;this.hitSpot=null;this.glow.intensity=0;this.charge=0;this.spark.count=0;this.spray.length=0
  }
  drop(s){
@@ -121,15 +127,16 @@ export class Effects{
   }
   if(this.spray.length>this.maxPowder)this.spray.splice(0,this.spray.length-this.maxPowder)
  }
- impact(point,count,foe,k){
+ impact(point,count,foe,k,site78=null){
   const color=k===1||k===2?blue:gold
-  this.burst(point,color,count>40?47:17,390)
+  if(site78)contactBurst78(this,site78,k==='Heavy')
+  else this.burst(point,color,count>40?47:17,390)
   this.hitSpot=point.clone();this.impactAge=0;this.incoming=!foe;this.hitSkill=foe?k:null;this.hitTint=new T.Color(color)
   this.labels.push({p:point.clone().add(v(0,rand()*48,70)),count,foe,age:0})
   if(!foe)this.red=.5
  }
- fire(id,n,len,c,event=[]){
-  const {p,e}=c,rig=p.rig
+ fire(id,n,len,c,event=[],second=null){
+  const {p,e}=c,rig=(second||p).rig
   if(id===80000001||id===80000002){
    const bank=this.sound?.live
    if(bank?.events)bank.play(bank.events[id===80000001?'tianyan_fire':'tianyan_loop'],.57,p.action)
@@ -140,17 +147,18 @@ export class Effects{
   if(id===80009900)this.sound?.cue(16,.62)
   if(id===80000002)this.sound?.cue(17,.87)
   if(id===80008801)this.sound?.cue(4,.83)
-  const beam=id===80000001||id===80000002,reverse=id===80009910,rain=id===80009900,final=id===80009998
+  const beam=id===80000001||id===80000002||id===80000005,reverse=id===80009910,rain=id===80009900,final=id===80009998
   if(id===80008801){this.burst(p.p.clone().addScaledVector(forward(p.yaw),195),gold,75,520);return}
   // Point formations and the reverse volley are evaluated in the rank pass.
   // The empty wave carries timing only. Never flash the player's pelvis here.
   if(id===80003101||id===80009902||id===80009999)return
   let point=e.hp?target(e):p.p.clone().addScaledVector(forward(p.yaw),2070).add(v(0,0,120))
-  const origin=beam?(id===80000001?'B_6001':'ray'):id===80009904?'B_Sword_1':'cloud'
+  if(rain&&p.action?.name==='Storm')return launch43(this,c,event,point)
+  const origin=event[8]||(beam?(id===80000001?'B_6001':'ray'):id===80009904?'B_Sword_1':'cloud')
   const from=reverse?e.rig.pin('sternum'):rig.pin(origin)
   if(reverse)point=rig.pin('cloud')
   let side=v(0,0,1).cross(point.clone().sub(from)).normalize()
-  const count=Math.max(1,n)
+  const count=beam?1:Math.max(1,n)
   for(let i=0;i<count;i++){
    const src=from.clone()
    if(rain){
@@ -161,12 +169,13 @@ export class Effects{
    }
    // Geometry is submitted by arcFlight, the same source as native.
    const objs=[],body=null
-   this.shots.push({id,beam,elapsed:0,born:event[1]||0,reverse,rain,final,objs,body,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
-    wait:rain?event[5]+len*i/count:0,life:beam?len:reverse?1.46:rain?1.32:1.15,next:.2,owner:p.action})
+   this.shots.push({id,beam,second,elapsed:0,born:event[1]||0,reverse,rain,final,objs,body,src,p:src.clone(),end:point.clone(),age:0,origin,speed:event[4]||13800,
+    wait:rain?event[5]+len*i/count:(event[5]||0),life:beam?Math.max(.12,len):reverse?1.46:rain?1.32:1.15,next:.2,owner:p.action})
   }
  }
  step(dt,c){
   if(this.collapse&&c.time-this.collapse.at>1.77)this.collapse=null
+  tickBurst78(this,dt)
   this.impactAge+=dt;this.red=Math.max(0,(this.red||0)-dt)
   for(let f of this.labels){f.age+=dt;f.p.z+=dt*126}
   while(this.labels.length&&this.labels[0].age>.8)this.labels.shift()
@@ -179,42 +188,55 @@ export class Effects{
   let touch
   for(let i=this.shots.length-1;i>=0;i--){
    let s=this.shots[i];const before=s.age
-   const sweep=s.id===80000002
+   const sweep=s.id===80000002||s.id===80000005
    s.elapsed+=dt
-   s.age=s.beam&&s.owner===p.action&&p.action?Math.max(0,p.action.t-s.born):s.age+dt
-   if(s.age>=s.life||!p.hp||(s.beam&&s.owner!==p.action)){
+   s.age=sweep&&s.owner===p.action&&p.action?Math.max(0,p.action.t-s.born):s.age+dt
+   if(s.age>=s.life+rayRelease(s)||!p.hp||(s.beam&&s.owner!==p.action)||
+      (s.second&&s.second!==c.echo)||(s.volley43&&s.age<0&&s.owner!==p.action)){
     this.drop(s);this.shots.splice(i,1);continue
    }
-   if(s.beam){
-    s.p.copy(p.rig.pin('eye_m_01'))
-    const from=p.rig.pin(s.origin),dir=sweep?p.rig.opticalAxis():target(e).sub(from).normalize()
-    const to=from.clone().addScaledVector(dir,3850)
-    // The first flash tracks the selected target. The second spell sweeps
-    // across the snow and may miss. The same finite segment drives both.
-    if(sweep){
-     let last=0
-     for(let d=80;d<=3920;d+=80){
-      let hi=Math.min(d,3850),lo=last
-      if(from.z+dir.z*hi<c.ground.floor(from.x+dir.x*hi,from.y+dir.y*hi)){
-       for(let j=0;j<7;j++){
-        const k=(lo+hi)*.5
-        if(from.z+dir.z*k<c.ground.floor(from.x+dir.x*k,from.y+dir.y*k))hi=k
-        else lo=k
-       }
-       to.copy(from).addScaledVector(dir,lo);break
-      }
-      last=d
-     }
+   if(s.volley43){
+    if(s.age<0)continue
+    if(before<0)birth43(s,c)
+    if(s.age<s.wait){
+     if(e.hp)s.end.copy(target(e))
+     s.dir.copy(s.end).sub(s.src).normalize()
+     continue
     }
+   }
+   if(s.beam){
+    if(s.age>=s.life){
+     if(s.owner?.name==='Ray')rayFollow(s,p.rig)
+     continue
+    }
+    const caster=(s.second||p).rig
+    s.p.copy(caster.pin('eye_m_01'))
+    const from=caster.pin(s.origin),aim=e.hp?target(e):s.end.clone()
+    const dir=sweep?caster.opticalAxis():aim.clone().sub(from).normalize()
+    s.src.copy(from)
+    // The native environment is the only visual stop. Damage uses the
+    // same finite ray with its existing independent cooldown and radius.
+    let floorHit=false,limit=3850
+    for(let d=80;d<=3920;d+=80){
+     let hi=Math.min(d,3850),lo=d-80
+     if(from.z+dir.z*hi>=c.ground.floor(from.x+dir.x*hi,from.y+dir.y*hi))continue
+     for(let j=0;j<7;j++){
+      const k=(lo+hi)*.5
+      if(from.z+dir.z*k<c.ground.floor(from.x+dir.x*k,from.y+dir.y*k))hi=k
+      else lo=k
+     }
+     floorHit=true;limit=lo;break
+    }
+    const stop=this.s.levels?.beam68?.(from,dir,limit)??limit
+    const wall=stop<limit&&stop>8
+    s.end.copy(from).addScaledVector(dir,wall?stop:limit)
     touch??=capsule(e)
-    const impact=e.hp?touch(from,to,35):null
-    s.contact=!!impact||to.distanceToSquared(from)<3849**2
-    if(sweep){
-     s.end.copy(to)
-     if(impact)s.end.copy(from).addScaledVector(dir,Math.max(0,impact.clone().sub(from).dot(dir)))
-    }else s.end.copy(target(e))
+    const impact=e.hp?touch(from,s.end,35):null
+    s.surface=wall?2:(floorHit||s.end.z<=c.ground.floor(s.end.x,s.end.y)+10)?1:0
+    s.contact=!!s.surface
+    if(sweep)raySample(s,c.time,dir,s.surface)
     if(impact&&s.age>=s.next&&(!s.hit||sweep)){
-     c.hit(p,sweep?17:92,impact,sweep?3:0)
+     c.hit(p,sweep?17:92,impact,s.owner?.name==='Storm'?2:sweep?3:0)
      s.hit=true;s.next=nextContact(s.next,before,s.age)
     }
    }else if(s.reverse){
@@ -240,8 +262,8 @@ export class Effects{
        this.puff(pt.clone().addScaledVector(dir,83),true,dir.multiplyScalar(-1290),false)
       }
      }
-     s.hit=true;s.p.copy(near);s.life=Math.min(s.life,s.age+.13)
-     c.hit(p,s.rain?11:s.final?82:76,near,s.id===80009904?1:2)
+     s.hit=true;s.p.copy(near);s.life=Math.min(s.life,s.age+(s.volley43?.537:.13))
+     c.hit(p,s.rain?11:s.final?82:76,near,s.id===80009904?1:2,s.id===80009998)
     }else{
      s.p.copy(end)
      if(end.z<c.ground.floor(end.x,end.y)||end.distanceToSquared(s.src)>7350**2)s.life=s.age
@@ -250,6 +272,7 @@ export class Effects{
   }
  }
  render(c,dt){
+  this.powder76?.update(c)
   const {p,e,time}=c,a=p.action,eye=p.rig.pin('eye_m_01')
   this.mist.material.uniforms.pixels.value=this.s.renderer.domElement.height
   const particles=this.spray,geo=this.mist.geometry
@@ -274,19 +297,21 @@ export class Effects{
   if(a?.melee&&a.clip.ev.some(([k,t,l])=>k==='sweep'&&a.t>=t-.17&&a.t<t+l+.14)){
    const hand=p.rig.pin(a.name==='Heavy'?'a3':'a1'),tip=p.rig.pin(a.name==='Heavy'?'a2':'a0')
    if(tip.distanceTo(hand)<56)tip.copy(hand).addScaledVector(forward(p.yaw),126)
-   if(h.length&&tip.distanceTo(h[0].b)>380)h.length=0
-   h.unshift({a:hand,b:tip,t:time})
+   if(h.length&&(tip.distanceTo(h[0].b)>184||h[0].s!==a||time-h[0].t>.076||tip.clone().sub(hand).dot(h[0].b.clone().sub(h[0].a))<=0))h.length=0
+   h.unshift({a:hand,b:tip,t:time,s:a})
   }
   while(h.length&&(time-h.at(-1).t>.19||h.length>16))h.pop()
   this.ribbon.visible=h.length>1
   if(h.length>1){
    const g=this.ribbon.geometry,attr=g.attributes.position
    h.forEach((p,i)=>{
-    const a=p.a.clone().lerp(p.b,.4+i/h.length*.56)
+    const phase=Math.min(1,i/Math.max(1,h.length-1)),envelope=Math.sin(phase*Math.PI)
+    const a=p.b.clone().addScaledVector(p.a.clone().sub(p.b).normalize(),.17+12.3*envelope)
     attr.setXYZ(i*2,a.x,a.y,a.z);attr.setXYZ(i*2+1,p.b.x,p.b.y,p.b.z)
    })
    attr.needsUpdate=true;g.setDrawRange(0,(h.length-1)*6)
   }
+  this.flyLum82=0;this.flySite82=null
   this.decorate(c)
   // Reserve one point light in the forward pass and keep the strongest
   // event. Strikes illuminate their contact, never the full material.
@@ -299,10 +324,12 @@ export class Effects{
    if(k==='sweep'&&d>=0&&d<.47)warning=Math.max(warning,1290*(1-d/.47))
   }
   const pulse=this.hitSpot?1980*clamp(1-this.impactAge/.23)**2:0
-  light.intensity=Math.max(pulse,focus,warning)
+  const contact81=this.site78?9820*this.site78.pulse*clamp(1-this.site78.age81/.218)**2:0
+  light.intensity=Math.max(pulse,focus,warning,contact81)
   if(light.intensity>0){
    light.color.setRGB(1,.777,.361)
-   if(pulse===light.intensity)light.position.copy(this.hitSpot)
+   if(contact81===light.intensity)light.position.copy(this.site78.point).addScaledVector(this.site78.normal,32)
+   else if(pulse===light.intensity)light.position.copy(this.hitSpot)
    else if(focus===light.intensity){
     light.position.copy(storm?p.rig.pin('a4'):eye).addScaledVector(storm?forward(p.yaw):p.rig.opticalAxis(),70)
     if(storm)light.color.setRGB(.52,.78,1)
@@ -312,15 +339,25 @@ export class Effects{
    }
   }
   const surge=this.s.surge
-  if(surge&&this.collapse&&surge.power.y>.001){
-   light.intensity=91830*surge.power.y
-   light.position.copy(this.collapse.pt).add(v(0,0,184));light.distance=1080
-   light.color.setRGB(1,.053,.014)
-  }else if(surge&&storm&&surge.power.x>.01){
-   light.intensity=117000*surge.power.x
-   light.color.setRGB(1,.055,.025);light.distance=2050
-   light.position.copy(p.rig.pin('a8')).add(v(0,0,-260))
-  }else light.distance=760
+  if(surge?.post63?.active&&surge.post63.Front.x<0&&surge.post63.Front.y>.01){
+   light.intensity=surge.post63.Front.y*12.566371
+   light.position.copy(c.p.rig.pin('a0'));light.distance=1300
+   light.color.setRGB(1,.0005,.0005)
+  }else if(surge?.post63&&this.collapse&&surge.post63.age>=0&&surge.post63.age<.68){
+   const f=1-surge.post63.age/.68
+   light.intensity=41700*f*f
+   light.position.copy(this.collapse.pt).add(v(0,0,173));light.distance=1080
+   light.color.setRGB(1,.079,.029)
+  }else{
+   light.distance=760
+   if(a?.name==='Ray'&&surge?.beam?.enabled&&pulse<focus)rayLight(this.shots.find(s=>s.owner===a&&s.id===80000002),light,p.rig)
+  }
+  if(a?.name==='Fly'&&this.flySite82&&this.flyLum82>light.intensity){
+   light.intensity=this.flyLum82
+   light.position.copy(this.flySite82)
+   light.distance=1300
+   light.color.setRGB(1.000000000,0.881819966,0.294507346)
+  }
   const count=Math.min(this.dust.length,820)
   this.spark.count=count
   for(let i=0;i<count;i++){
@@ -331,5 +368,97 @@ export class Effects{
   }
   this.spark.instanceMatrix.needsUpdate=true
   if(this.spark.instanceColor)this.spark.instanceColor.needsUpdate=true
+ }
+}
+
+// A shot owns the entire visual history. Sample during simulation, even if
+// no presentation frame is submitted for this tick.
+function rayStore(s,origin,heading){
+ if(s.beamTrail)return s.beamTrail
+ const state=s.beamTrail={
+  anchor:origin.clone(),aim:heading.clone(),prior:new Float32Array(96),n:0,next:-Infinity,
+  trail:new Float32Array(176*5),count:0,last:-Infinity,touch:0
+ }
+ return state
+}
+function raySample(s,clock,heading,kind){
+ const h=rayStore(s,s.p,heading)
+ if(clock>=h.next){
+  h.prior.copyWithin(3,0,45)
+  h.prior.copyWithin(51,48,93)
+  heading.toArray(h.prior,0)
+  s.p.toArray(h.prior,48)
+  h.n=Math.min(16,h.n+1)
+  h.next=clock+1/60-.002
+ }
+ if(h.count&&s.age-h.last<.0125&&kind===h.touch)return
+ if(h.count>=176){
+  h.trail.copyWithin(0,5)
+  h.count--
+ }
+ const j=5*h.count++
+ s.end.toArray(h.trail,j)
+ h.trail[j+3]=s.age
+ h.trail[j+4]=kind
+ h.touch=kind
+ h.last=s.age
+}
+function rayRelease(s){
+ if(!s.beam)return 0
+ if(s.id===80000001)return .096
+ return s.owner?.name==='Ray'&&s.born>4?.734:.38
+}
+function rayFollow(s,rig){
+ // The last obstruction fixes the length. During the optical tail only
+ // root motion and the animated sight line still move. No contact samples.
+ if(s.id===80000001)return
+ const span=s.src.distanceTo(s.end)
+ s.src.copy(rig.pin(s.origin))
+ s.p.copy(rig.pin('eye_m_01'))
+ s.end.copy(s.src).addScaledVector(rig.opticalAxis(),span)
+}
+function rayLight(s,light,rig){
+ if(!s||s.id!==80000002||s.owner?.name!=='Ray')return
+ const t=s.beamSeconds??s.elapsed
+ const crest=smooth(t,-.03,.046)*(1-smooth(t,s.born>4?.45:.32,s.born>4?.825:.672))
+ if(crest<.002)return
+ const air=s.born>4?smooth(t,-.012,.139)*(1-smooth(t,.631,.936)):0
+ const d=rig.opticalAxis()
+ light.color.setRGB(1,.547,.093)
+ light.position.copy(s.p).addScaledVector(d,116-17*air)
+ light.position.addScaledVector(v(d.y,-d.x,0).normalize(),179*air)
+ light.position.z-=77+142*air
+ light.intensity=1470+(9250+16700*air)*crest
+ light.distance=490+124*crest
+}
+
+// Phase 43 specifies 25 independent wall-time waits. Each point locks
+// to the moving back socket once at birth, follows the target until launch,
+// then continues ballistically. The delayed entries do not draw or collide.
+function birth43(s,c){
+ const at=c.p.rig.pin(s.origin).add(s.side)
+ at.z=Math.max(at.z,c.ground.floor(at.x,at.y)+32)
+ s.src.copy(at);s.p.copy(at)
+}
+function launch43(fx,c,event,point){
+ const p=c.p,plan=p.rig.castClock.volley
+ const heading=forward(p.yaw),side=v(-heading.y,heading.x,0)
+ const roll=()=>{
+  fx.volley=(Math.imul(fx.volley,196314165)+907633515)>>>0
+  return (fx.volley>>>9)/8388608
+ }
+ for(let i=0;i<plan.count;i++){
+  const a=roll()*tau
+  const dx=40*roll()-20
+  const dy=plan.radius*Math.cos(a)+(2*roll()-1)*event[11]
+  const dz=plan.radius*Math.sin(a)+(2*roll()-1)*event[12]+plan.vertical
+  const offset=heading.clone().multiplyScalar(dx).addScaledVector(side,dy).setZ(dz)
+  const s={id:80009900,beam:false,rain:true,volley43:true,ordinal:i,elapsed:0,
+    born:plan.time[i],objs:[],body:null,p:v(),src:v(),end:point.clone(),age:-plan.wait[i],
+    origin:plan.socket,speed:plan.speed,wait:plan.delay,life:plan.delay+1.028,
+    owner:p.action,side:offset}
+  birth43(s,c)
+  s.dir=s.end.clone().sub(s.src).normalize()
+  fx.shots.push(s)
  }
 }

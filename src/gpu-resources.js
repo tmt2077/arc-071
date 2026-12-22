@@ -262,7 +262,13 @@ export function images(renderer){
   }
   if(t.isCompressedTexture)compressed(rec,t)
   else if(t.isDataTexture||volume){
-   if(source.data)queue.writeTexture({texture:rec.tex},source.data,{bytesPerRow:w*stride(fmt),rowsPerImage:h},[w,h,depth])
+   const rect=t.userData?.rect75
+   if(rect&&source.data&&rec.version>=0&&depth===1&&fmt==='rgba16float'){
+    const [x,y,x1,y1]=rect
+    queue.writeTexture({texture:rec.tex,origin:[x,y,0]},source.data,
+     {offset:(y*w+x)*8,bytesPerRow:8*w,rowsPerImage:h},[x1-x,y1-y,1])
+   }else if(source.data)queue.writeTexture({texture:rec.tex},source.data,{bytesPerRow:w*stride(fmt),rowsPerImage:h},[w,h,depth])
+   if(rect)t.userData.rect75=null
   }else{
    queue.copyExternalImageToTexture({source,flipY:!!t.flipY&&!(source instanceof ImageBitmap)},{texture:rec.tex,premultipliedAlpha:!!t.premultiplyAlpha},[w,h])
   }

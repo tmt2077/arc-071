@@ -283,6 +283,16 @@ function connect(mat,key,apply){
 
 export function lighting(s){
  const plates=etching(all.get('o'))
+ const lowerBank=all.get('lv'),lowerUV=lowerBank.get(lowerBank.data.p),lowerZ=lowerBank.get(lowerBank.data.z,Int16Array)
+ if(lowerUV.length!==182*81*12*4||lowerZ.length!==182*81)throw Error('Invalid radiance table')
+ // A separate texture leaves both receiver tables below 4096 rows.
+ // Source grid order and the source surface normals match the lower carpet.
+ const bytes78=lowerBank.get(lowerBank.data.deck)
+ if(bytes78.length!==1665*1281*4)throw Error('Invalid lower receiver field')
+ const pix78=new Uint8Array(Math.ceil(bytes78.length/8192)*8192)
+ pix78.set(bytes78)
+ const atlas78=new T.DataTexture(pix78,2048,pix78.length/8192,T.RGBAFormat)
+ atlas78.minFilter=atlas78.magFilter=T.NearestFilter;atlas78.needsUpdate=true
  const bank=all.get('l'),data=bank.data
  const bytes=bank.get(data.tex),pix=new Uint8Array(Math.ceil(bytes.length/8192)*8192)
  pix.set(bytes)
@@ -339,6 +349,16 @@ export function lighting(s){
   ortho.updateMatrixWorld(true)
   transform.copy(bias).multiply(ortho.projectionMatrix).multiply(ortho.matrixWorldInverse)
   c.p.rig.boundsLight(transform,common.lightScale.value,common.silhouetteA.value)
+  if(c.echo?.rig.body.visible){
+   const a=common.silhouetteA.value,b=new T.Vector4()
+   c.echo.rig.boundsLight(transform,common.lightScale.value,b)
+   if(!c.p.rig.body.visible)a.copy(b)
+   else{
+    const x0=Math.min(a.x-a.z,b.x-b.z),x1=Math.max(a.x+a.z,b.x+b.z)
+    const y0=Math.min(a.y-a.w,b.y-b.w),y1=Math.max(a.y+a.w,b.y+b.w)
+    a.set((x0+x1)/2,(y0+y1)/2,(x1-x0)/2,(y1-y0)/2)
+   }
+  }
   c.e.rig.boundsLight(transform,common.lightScale.value,common.silhouetteB.value)
   if(__TEST__&&window.review?.noBounds)common.silhouetteA.value.set(.5,.5,2,2)
   const background=scene.background
@@ -349,6 +369,23 @@ export function lighting(s){
   renderer.render(scene,ortho)
   renderer.setRenderTarget(null);scene.overrideMaterial=null;scene.background=background
   renderer.shadowMap.autoUpdate=update
+ }
+ // The lower volume follows each staircase individually. Sample absolute
+ // world height against each of the four neighbouring columns before blending.
+ function lowerField(point,a,blend){
+  const x=clamp((point.x+22440)/120,0,180.99999),y=clamp((point.y+4800)/120,0,79.99999)
+  const i=Math.floor(x),j=Math.floor(y)
+  a.multiplyScalar(1-blend)
+  for(let u=0;u<4;u++){
+   const m=i+(u&1),n=j+(u>>1),col=m*81+n
+   const z=clamp((point.z+343-lowerZ[col]*.25)/120,0,10.99999),k=Math.floor(z),t=z-k
+   const weight=blend*(1-Math.abs(x-m))*(1-Math.abs(y-n))/255
+   const at=4*(12*col+k)
+   a.x+=weight*mix(lowerUV[at],lowerUV[at+4],t)
+   a.y+=weight*mix(lowerUV[at+1],lowerUV[at+5],t)
+   a.z+=weight*mix(lowerUV[at+2],lowerUV[at+6],t)
+   a.w+=weight*mix(lowerUV[at+3],lowerUV[at+7],t)
+  }
  }
  function probe(unit){
   let point=unit.p
@@ -362,9 +399,18 @@ export function lighting(s){
    const w=(1-Math.abs(qx-i))*(1-Math.abs(qy-h))*(1-Math.abs(qz-k))/255
    a.x+=pix[off]*w;a.y+=pix[off+1]*w;a.z+=pix[off+2]*w;a.w+=pix[off+3]*w
   }
+  if(point.x< -720){
+   const f=clamp((-720-point.x)/480,0,1)
+   lowerField(point,a,f*f*(3-2*f))
+  }
  }
  const closeShadow=detailProjection(s)
  function actor(rig){
+  if(rig.orbit){
+   actor(rig.orbit)
+   rig.orbit.body.layers.disable(3)
+   rig.orbit.hair.layers.disable(3)
+  }
   if(!rig.foe)closeShadow.assign(rig)
   rig.boundsLight=silhouette(rig)
   rig.shade=new T.Vector4(1,1,1,0)
@@ -393,7 +439,8 @@ export function lighting(s){
   return connect(mat,kind+(slot==null?'':'-carved'),shader=>{
    shader.uniforms.frostBits??={value:0}
    shader.fragmentShader='uniform int frostBits;\n'+shader.fragmentShader
-   Object.assign(shader.uniforms,common,{visibilityField:{value:atlas},fieldBase:{value:offset}})
+   const lower78=kind==='snow'&&offset===-1
+   Object.assign(shader.uniforms,common,{visibilityField:{value:lower78?atlas78:atlas},fieldBase:{value:lower78?0:offset}})
    if(placed){
     shader.vertexShader=projection+'attribute vec4 localLight;\n'+shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\n'+afterVertex+'actorCoord.z-=.00014; radianceField=localLight;')
@@ -432,10 +479,11 @@ export function lighting(s){
   })
  }
  function draw(c){
-  probe(c.p);probe(c.e)
+  probe(c.p);probe(c.e);if(c.echo)probe(c.echo)
   let i=0
   lowContact.setScalar(1e7);highContact.setScalar(-1e7)
   for(let unit of [c.p,c.e]){
+   if(!unit.rig.body.visible)continue
    for(let info of Object.values(unit.feet)){
     const {a:heel,b:toe,gain}=info
     if(heel&&toe&&i<6){

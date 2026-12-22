@@ -1,17 +1,17 @@
+import {renderBurst78} from './burst78.js'
+import {bindEmission63} from './lens.js'
 import {makeShaft} from './shaft.js'
 import {enemyStroke} from './strike.js'
-import {castDynamics} from './castDynamics.js'
 import clocks from './clock159.json'
-const [[gradeStart,gradeEnd],[echoStart,echoEnd]]=clocks.Storm.post
-const discharge=clocks.Storm.shot.find(row=>row[2]===80009998)[0]
 import lensData from './lens158.json'
 import * as T from 'three'
-import {layers} from './glints.js'
+import {matpack74} from './zray_matpack.js'
+import {geometry74} from './zray_geometry.js'
 import {all, v, view, local, forward, clamp, smooth, mix} from './loader.js'
-import code from './arcs.wasm'
+
 import {connectRanks} from './ranks.js'
 
-const build=WebAssembly.compile(code)
+
 const X=v(1),Z=v(0,0,1)
 const shifted=[0,7,8,9,10,11,12,13,20,21,22,23,24,5]
 function readCore(b,e){
@@ -93,7 +93,7 @@ function brush(b){
 }
 function resolveField(fx,b,e){
  const bank=readCore(b,e),select=brush(b)
- const limits=[48,50,64,75,44,22,48,18,24,24,15,46,16,8,4,4,4,4,4,4,6,6,6,6,10,28,112]
+ const limits=[48,50,64,256,44,22,48,18,24,24,15,46,16,8,4,4,4,4,4,4,6,6,6,6,10,28,112]
  const mtx=new T.Object3D(),rgb=new T.Color(),aim=v(),pivot=v(),across=v()
  const stack=limits.map((n,i)=>{
   const mesh=new T.InstancedMesh(i===26?fx.blade:bank[i],i===26?fx.steel:select(i),n)
@@ -104,27 +104,35 @@ function resolveField(fx,b,e){
   fx.root.add(mesh)
   return mesh
  })
- const surface=layers(fx,b)
- const raw=new Float32Array(e.memory.buffer,e.readMarks(),17*6144)
+ const pack74=matpack74(all.get('mm'),{camera:fx.s.camera})
+ const surface=geometry74(fx,pack74.materials,pack74.forkBytes,{inspect:__TEST__})
+ fx.freeCast78=()=>{surface.dispose();pack74.dispose()}
+ if(__TEST__)fx.stats78=surface.stats
+ const raw=new Float32Array(e.memory.buffer,e.readMarks(),17*24576)
  const telemetry=fx.coronaStats={rows:0,models:0,blades:0,lost:0,loss:{},peak:0,clips:[]}
  function start(){
-  surface.begin();telemetry.rows=0;telemetry.models=telemetry.blades=0;telemetry.clips.length=0
+  pack74.update(fx.s.camera,{exposure:1});surface.begin();telemetry.rows=0;telemetry.models=telemetry.blades=0;telemetry.clips.length=0
   for(let batch of stack)batch.count=0
  }
- function push(foe){
+ function push(foe,motion=-1){
   let max=e.capacity()
   telemetry.lost+=e.dropped();telemetry.rows+=max;telemetry.peak=Math.max(telemetry.peak,max)
   for(let j=0;j<max;j++){
    const x=j*17,k=raw[x],angle=raw[x+10],intensity=raw[x+14],phase=raw[x+16]
+   if(surface.mark?.(raw,x,motion,foe,e))continue
    pivot.fromArray(raw,x+1);aim.fromArray(raw,x+4);rgb.fromArray(raw,x+11)
    if(k>=60){
-    surface.line(k-60,pivot,aim,raw[x+7],raw[x+8],rgb,intensity,rgb,raw[x+15],phase)
+    surface.line(k-60,pivot,aim,raw[x+7],raw[x+8],rgb,intensity,rgb,raw[x+15],phase,motion)
    }else if(k>=30){
     if(foe)continue
     surface.sprite(k-30,pivot,raw[x+7],raw[x+8],angle,rgb,intensity,phase)
    }else{
     const m=stack[k]
     if(m.count>=limits[k]){telemetry.lost++;telemetry.loss[k]=(telemetry.loss[k]||0)+1;continue}
+    if(__TEST__){
+     const usage82=telemetry.usage82??={}
+     usage82[k]=Math.max(usage82[k]||0,m.count+1)
+    }
     const i=m.count++,long=shifted.includes(k)?Z:X
     if(k===26){
      telemetry.blades++
@@ -161,7 +169,7 @@ function resolveField(fx,b,e){
 }
 const has=(a,id)=>a.clip.ev.some(([k,t,d,n])=>k==='buff'&&id===n&&a.t>=t&&a.t<t+d)
 const gate=(a,id)=>id===0||id===-800014?!id||![800014,800015,800016,800017].some(k=>has(a,k)):id<0?!has(a,-id):has(a,id)
-const lifespan=(k,d)=>d>.0001?d:k===30?1.76:k===21||k===34?.83:k===20||k===33?.56:k===25||k===27||k===35?.55:k===24?.53:.36
+const lifespan=(k,d)=>d>.0001?d:k===30?1.76:k===21||k===34?.83:k===20||k===33?.56:k===26||k===27?1.02:k===25||k===35?.55:k===24?.53:.36
 export async function ornaments(fx,key){
  const bytes=Uint8Array.from(atob(lensData.data),ch=>ch.charCodeAt(0))
  const curves=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12))))
@@ -170,9 +178,15 @@ export async function ornaments(fx,key){
   return mix(arr[i*n+k],arr[(i+1)*n+k]??arr[i*n+k],z-i)
  }
  const b=all.get('u'),timeline=b.data.timeline
- const {exports:e}=await WebAssembly.instantiate(await build)
+ const unit80=b.get(b.data.unit80)
+ const {exports:e}=await WebAssembly.instantiate(await WebAssembly.compile(unit80))
+ const phase78=b.get(b.data.skillPhase78)
+ const phaseAt78=(e.__heap_base.value+131072+b.data.ranks[1]+15)&~15
+ if(phase78.byteLength!==e.tellBytes()||phase78.byteLength+phaseAt78>e.memory.buffer.byteLength)throw Error('技能轨迹缓存长度异常')
+ new Uint8Array(e.memory.buffer,phaseAt78,phase78.byteLength).set(phase78)
+ if(!e.bindPhase(phaseAt78,phase78.byteLength))throw Error('技能轨迹加载失败')
  const field=resolveField(fx,b,e),shaft=makeShaft(fx)
- const marks=new Float32Array(e.memory.buffer,e.readMarks(),17*6144)
+ const marks=new Float32Array(e.memory.buffer,e.readMarks(),17*24576)
  const mem=new Float32Array(e.memory.buffer)
  const [normal,white,tile,strength,roughness,metalness,gain,...tint]=b.data.steel
  const [n,em]=await Promise.all([b.tex(normal),b.tex(white)])
@@ -182,17 +196,37 @@ export async function ornaments(fx,key){
  metal.normalMap=n;metal.normalScale.set(strength,-strength);metal.roughness=roughness;metal.metalness=metalness
  let bound=false
  const localFX=fx.s.surge={focus:new T.Vector4(),tone:new T.Vector4(),echo:new T.Vector4(),power:new T.Vector4()}
+ const optical=nativeLight(e,mem,fx,localFX)
+ const grade63=await bindEmission63(fx,e,b.get(b.data.zp))
  const put=(u,k,x)=>x.toArray(mem,u+k*3)
+ const orient63=(base,rot,pitch,yaw,roll)=>{
+  const r=Math.PI/180
+  rot.multiply(new T.Quaternion().setFromEuler(new T.Euler(-roll*r,-pitch*r,yaw*r,'ZYX')))
+  put(base,16,v(1,0,0).applyQuaternion(rot))
+  put(base,17,v(0,1,0).applyQuaternion(rot))
+  put(base,18,v(0,0,1).applyQuaternion(rot))
+ }
  const screen=(p,out,edge)=>{
   const point=view(p).project(fx.s.camera)
   out.setComponent(edge,clamp(.5+.5*point.x,-.12,1.12));out.setComponent(edge+1,clamp(.5+.5*point.y,-.12,1.12))
  }
+ // Source HighLightEmitter. Use the same 120 Hz table and event time
+ // as the native effect. One shared point light remains in the scene.
+ const flyLamp82=Float32Array.from([0.0,400.0,397.1991,394.3982,391.2599,383.8487,376.4374,368.5691,358.0347,347.5003,336.6068,324.4365,312.2661,300.0522,287.7332,275.4141,263.5848,252.6042,241.6236,231.8836,223.7287,215.5738,209.628,205.7861,201.9441,199.3053,197.5187,195.732,193.75,191.6667,189.5833,187.5,185.4167,183.3333,181.25,179.1667,177.0833,175.0,172.9167,170.8333,168.75,166.6667,164.5833,162.5,160.4167,158.3333,156.25,154.1667,152.0833,150.0,147.9167,145.8334,143.75,141.6667,139.5834,137.5,135.4167,133.3334,131.25,129.1667,127.0834,125.0,122.9167,120.8334,118.75,116.6667,114.5834,112.5,110.4167,108.3334,106.25,104.1667,102.0834,100.0001,97.91673,95.8334,93.75007,91.66673,89.5834,87.50007,85.41673,83.33341,81.25008,79.16675,77.08341,75.00008,72.91675,70.83342,68.75009,66.66676,64.58343,62.5001,60.41676,58.33343,56.2501,54.16677,52.08344,50.00011,47.91678,45.83345,43.75011,41.66679,39.58346,37.50013,35.41679,33.33345,31.25012,29.16678,27.08345,25.00013,22.9168,20.83347,18.75014,16.6668,14.58347,12.50014,10.41681,8.333479,6.250149,4.16682,2.08349,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0])
  const ranks=connectRanks(fx,b,e,field.telemetry)
  const seen=new WeakMap()
  function emit(u,other,foe,c){
   const a=u.action,t=a?.t||0,name=a?.name||''
   const rig=u.rig,pin=k=>rig.pin(k),target=other.rig.pin('pelvis')
-  const base=e.stage(c.time,t,a?.skill??-1,+foe)/4
+  const motion=foe?-1:name==='Storm'?4:(a?.skill??-1)
+  const base=e.stage(c.time,t,motion,+foe)/4
+  // A fresh ArcRig is zeroed each frame in native code. No previous shot
+  // may provide the next actor's orientation, source, or lens controls.
+  mem.fill(0,base,base+144)
+  const camera=fx.s.camera
+  put(base,21,local(camera.getWorldDirection(v())).multiplyScalar(1/camera.projectionMatrix.elements[0]))
+  const lens=local(camera.position)
+  e.beamView(lens.x,lens.y,lens.z)
   const H=u.p
   put(base,0,H);put(base,1,forward(u.yaw));put(base,2,target);put(base,3,other.p)
   if(foe){
@@ -206,59 +240,89 @@ export async function ornaments(fx,key){
    const {focus,tone,echo,power}=localFX
    tone.set(0,0,1,1);echo.set(1,0,0,0);power.set(0,0,0,0)
    screen(eye,focus,0);screen(back,focus,2)
-   // The authored grade outlives the motion segment. Keep its time advancing
-   // independently, starting only after the discharge was actually reached.
-   if(name==='Storm')fx.afterStorm=t>=discharge?c.time+gradeEnd-t:-1000
-   if(name==='Storm'||c.time<fx.afterStorm){
-    const postTime=name==='Storm'?t:gradeEnd+c.time-fx.afterStorm
-    const o=e.postGrades(postTime)/4
-    tone.fromArray(mem,o);echo.set(mem[o+4],mem[o+5],smooth(postTime,1.26667,2.295)*(1-smooth(postTime,9.64,11.23351)),postTime)
-    if(postTime<echoStart||postTime>=echoEnd)echo.y=0
+   optical.begin(a,eye,rig.opticalAxis(),c)
+   if(name==='Storm'){
+    e.charge()
     screen(pin('a5'),focus,0)
-    power.x=smooth(postTime,gradeStart,echoStart)*(1-smooth(postTime,discharge,gradeEnd))
+    screen(pin('a5'),focus,2)
    }
-
-   const sh=fx.collapse
-   if(sh&&c.time>=sh.at&&c.time-sh.at<1.76){
-    e.scatterAt(sh.pt.x,sh.pt.y,sh.pt.z,c.time-sh.at,1)
-    power.y=1-smooth(c.time-sh.at,.02,.53)
-    power.z=c.time-sh.at
-    screen(sh.pt,focus,2)
-   }
-   power.w=(name==='Fly'?Math.max(0,...[.84,2.391,4.275,5.907].map(k=>1-smooth(Math.abs(t-k),0,.27))):0)
+   if(name==='Fly')power.w=Math.max(0,...[.84,2.391,4.275,5.907].map(k=>1-smooth(Math.abs(t-k),0,.27)))
+   // The contact projection runs after both emitters below.
    for(let s of fx.shots){
     if(s.beam){
-     power.w=Math.max(power.w,.74*Math.min(1,s.elapsed*12,(s.life-s.age)*13))
-     fx.charge=1
+     optical.draw(s,a,base)
     }else{
      const {src:h,p:z}=s,d=s.dir||s.end.clone().sub(z).normalize()
-     const begin=e.capacity()
-     e.flight(s.id,h.x,h.y,h.z,z.x,z.y,z.z,d.x,d.y,d.z,s.age,s.wait,s.life,+!!s.hit)
-     for(let j=begin;j<e.capacity();j++){
-      const at=17*j,id=marks[at]-60
-      if(id!==3&&id!==11)continue
-      const width=s.final?1.14:s.rain?1.72:2.25
-      marks[at+7]*=width;marks[at+8]*=width
+     if(s.age<0||s.age>=s.life)continue
+     if(s.volley43)e.rain(h.x,h.y,h.z,z.x,z.y,z.z,d.x,d.y,d.z,s.age,s.wait,s.life,+!!s.hit)
+     else{
+      if(s.id===80009904&&s.owner===a&&a&&!a.fly63)a.fly63={h:h.clone(),d:d.clone(),born:c.time-s.age}
+      e.flight(s.id,h.x,h.y,h.z,z.x,z.y,z.z,d.x,d.y,d.z,s.age,s.wait,s.life,+!!s.hit)
      }
     }
    }
+   if(name==='Fly'&&a.fly63){
+    const {h,d,born}=a.fly63
+    e.flyLine63(h.x,h.y,h.z,d.x,d.y,d.z,c.time-born-.072)
+   }
   }
-  let leader=null
+  if(!foe&&(name==='Eye'||name==='Ray')){
+   const existing=timeline[0][1][name]||[]
+   for(const [start,end] of clocks[name].warm){
+    if(t<start||t>=end||existing.some(([k,,,at])=>k===0&&Math.abs(at-start)<.001))continue
+    const joint=pin('a6')
+    e.command(0,joint.x,joint.y,joint.z,0,0,0,0,0,0,start,end-start,0,0)
+    fx.charge=Math.max(fx.charge,clamp((t-start)/(end-start)))
+   }
+  }
+  let ordinal=-1
   for(const [k,joint,id,start,duration,x,y,z,pitch,yaw,roll,index]of timeline[+foe][1][name]||[]){
-   // The two eye casts use closed radial profiles throughout, including warm-up.
-   if(!foe&&(name==='Eye'||name==='Ray'))continue
-   const age=t-start,span=lifespan(k,duration)
+   const row=!foe&&name==='Storm'?k===58?0:k===59?1:k===54?2:k===53?3:k===8?4:-1:-1
+   if(row<0&&k>=48)continue
+   ++ordinal
+   if(row>=0){
+    const age=e.wallFrame(t)-e.wallFrame(start)
+    if(age<0||age>(row===3?6.84:4.95))continue
+    const rot=rig.jointRotation(joint)
+    let point=pin(joint).add(v(x,y,z).applyQuaternion(rot))
+    if(row<2){
+     orient63(base,rot,pitch,yaw,roll)
+     const cache=a.still??=new Map()
+     if(!cache.has(index))cache.set(index,point.clone())
+     point=cache.get(index)
+     if(row===0&&age<.18)fx.collapse={pt:point.clone().add(v(0,0,-30)),at:c.time-age}
+    }else{
+     put(base,19,point)
+     const face=forward(u.yaw)
+     put(base,16,face);put(base,17,v(-face.y,face.x,0));put(base,18,Z)
+     point=u.p
+    }
+    e.later(point.x,point.y,point.z,row,start)
+    if(__TEST__)field.telemetry.clips.push(k)
+    continue
+   }
+   const age=t-start,span=k===20&&name==='Fly'&&start>5.4?1.53:lifespan(k,duration)
    if(age<0||age>=span||!gate(a,id))continue
    let pt=pin(joint)
+   if(!foe&&k===8&&name==='Fly'){
+    const sec82=e.beamClock(1,t)-e.beamClock(1,start)
+    if(sec82>=0&&sec82<1.02){
+     fx.flyLum82=flyLamp82[Math.floor(sec82*120)]*12.566371
+     fx.flySite82=pt
+    }
+   }
+   if(k===8||k===7||k===26||k===27||k===9||k===29||k===30||k===10){
+    orient63(base,rig.jointRotation(joint),pitch,yaw,roll)
+    put(base,19,k===7&&rig.pins.FX_Weapon_shandian!=null?pin('FX_Weapon_shandian'):pt)
+   }
    if(k===0)fx.charge=Math.max(fx.charge,clamp(age/span))
-   if(duration<.0001&&(k===20||k===21||k===24||k===25||k===30||k>=33)){
+   if(duration<.0001&&(k===20||k===21||k===24||k===25||k===26||k===27||k===30||k>=33)){
     const cache=a.still??=new Map()
     if(!cache.has(index))cache.set(index,pt.clone())
     pt=cache.get(index)
    }
    const before=e.capacity()
-   e.command(k,pt.x,pt.y,pt.z,x,y,z,pitch,yaw,roll,start,duration,id,index)
-   if(!foe&&k===9&&e.capacity()>before)leader=v().fromArray(marks,before*17+1)
+   e.command(k,pt.x,pt.y,pt.z,x,y,z,pitch,yaw,roll,start,duration,id,ordinal)
    if(__TEST__){
     field.telemetry.clips.push(k)
     if(window.review?.auditing){
@@ -274,15 +338,14 @@ export async function ornaments(fx,key){
    }
   }
   if(!foe){
-   castDynamics(field.surface,u,target,pin,fx,leader,localFX.power)
    e.filterBody()
   }
-  field.push(foe)
+  field.push(foe,motion)
  }
  return function update(c){
   const {p,e:foe}=c
   if(!bound){[p,foe].forEach((u,i)=>Object.assign(u.rig.pins,timeline[i][0]));bound=true}
-  field.start();fx.charge=0
+  field.start();fx.charge=0;optical.clear()
   // These four IDs come from the same welded motion table as the skin.
   const points=e.survey()/4
   if(p.action||fx.shots.length||fx.collapse){
@@ -290,14 +353,10 @@ export async function ornaments(fx,key){
    add(0,78);add(1,79);add(2,77);add(3,6)
   }
   const protection=e.sampleSpace()
-  if(p.action?.name==='Eye'||p.action?.name==='Ray'){
-   const bone=i=>v().fromArray(mem,points+i*3)
-   shaft.draw(p,p.rig.pin('a6'),p.rig.pin('a11'),fx,curves,lookup,[
-    [bone(0).lerp(bone(1),.541),23],[bone(0).lerp(bone(1),.184),20.8],
-    [bone(2).lerp(bone(0),.38),16.2],[bone(2).lerp(bone(3),.181),18.6]])
-  }else{shaft.clear();if(__TEST__)fx.inspectBeam=null}
+  shaft.clear()
   ranks(p,foe)
-  if(!fx.incoming&&p.action?.name!=='Eye'&&p.action?.name!=='Ray'&&fx.hitSpot&&fx.impactAge<.21&&fx.hitSkill!==0&&fx.hitSkill!==3){
+  renderBurst78(fx,field.surface)
+  if(!fx.site78&&!fx.incoming&&p.action?.name!=='Eye'&&p.action?.name!=='Ray'&&fx.hitSpot&&fx.impactAge<.21&&fx.hitSkill!==0&&fx.hitSkill!==3){
    const t=fx.impactAge/.21
    const color=fx.hitTint??new T.Color(1,.67,.214)
    field.surface.sprite(0,fx.hitSpot,111+79*t,88+61*t,.18,color,1-t)
@@ -320,7 +379,131 @@ export async function ornaments(fx,key){
    if(a[1]||a[2]||a[5])x[7]++
    ;(window.review.clearLog??=[]).push([key,p.action?.t||0,...a])
   }
-  localFX.active=!!(field.telemetry.rows||fx.impactAge<.21||localFX.echo.z>.001||localFX.power.w>.001)
+  localFX.active=!!(field.telemetry.rows||fx.sparks78?.length||fx.impactAge<.21||localFX.echo.z>.001||localFX.power.w>.001)
   fx.ribbon.material.opacity=.28
+  grade63(c)
  }
+}
+
+// Drive the native emitters with simulation state from Effects.step. Do not
+// derive shot times from display ticks: pause, cancels and frame skips matter.
+function nativeLight(e,mem,fx,localFX){
+ const words=new Int32Array(mem.buffer)
+ const scratch=new Float32Array(144)
+ const camera=fx.s.camera
+ const span=(t,a,b,c,d)=>smooth(t,a,b)*(1-smooth(t,c,d))
+ const frustum=localFX.beam={enabled:false,column:new T.Vector3(),height:0,front:new T.Vector3(),zenith:new T.Vector3(),
+                           flow:new T.Vector3(),vortex:new T.Vector3()}
+ const clear=()=>{
+  frustum.enabled=false;frustum.column.set(0,0,0);frustum.height=0
+  frustum.front.set(0,0,0)
+  frustum.zenith.set(0,0,0)
+  frustum.flow.set(0,0,0)
+  frustum.vortex.set(0,0,0)
+  if(__TEST__)fx.inspectBeam=null
+ }
+ const begin=(a,eye,axis,c)=>{
+  const lens=local(camera.position)
+  e.beamView(lens.x,lens.y,lens.z)
+  if(a?.name!=='Eye'&&a?.name!=='Ray')return
+  const eye69=local(view(eye).applyMatrix4(camera.matrixWorldInverse))
+  // Source behind the camera must never project an eye flare onto the floor.
+  frustum.enabled=eye69.x>camera.near
+  if(a.name==='Ray'&&frustum.enabled){
+   const hero=c.p.p
+   const floor=c.ground.floor(hero.x,hero.y)
+   frustum.height=Number.isFinite(floor)?Math.max(0,lens.z-floor):0
+   frustum.column.copy(local(v(0,1,0).transformDirection(camera.matrixWorldInverse)))
+  }
+  const t=a.t,sight=smooth(lens.sub(eye).normalize().dot(axis),-.43,.14)
+  const {tone,power}=localFX
+  let weight=0
+  for(const [at,,id] of clocks[a.name].shot){
+   const age=t-at
+   weight=Math.max(weight,sight*span(age,-.42,-.015,.035,.184))
+   if(id===80000001){
+    const gate=span(age,-.002,.012,.0507,.0815)
+    tone.x=-gate*weight*e.beamPulse(0,Math.max(0,age))
+   }else{
+    const second=at>4
+    const gap=e.beamClock(3,t)-e.beamClock(3,at)
+    if(gap<=-.05||gap>=(second?1.49:1.20))continue
+    const stop=second?1.409:1.112
+    frustum.front.set(gap+.10,second?-1:1,0)
+    power.w=Math.max(power.w,.15*span(gap,-.04,.01,stop-.268,stop))
+   }
+  }
+  power.w=Math.max(power.w,.30*weight)
+  tone.y=-weight
+ }
+ const draw=(s,a,base)=>{
+  if(!a||s.owner!==a||s.age<0||!(s.life>0))return
+  const h=s.beamTrail
+  const sweep=s.id===80000002||s.id===80000005
+  const motion=a.name==='Storm'?4:a.skill
+  const at=e.beamClock(motion,s.born)
+  const age=s.beamSeconds=e.beamClock(motion,a.t)-at
+  const life=e.beamClock(motion,s.born+s.life)-at
+  const contact=sweep?h?.touch||0:+!!s.surface
+  const from=base+33
+  scratch.set(mem.subarray(base,base+144))
+  const start=e.capacity()
+  const ptr=e.beamState(h?.n||0,h?.count||0,+!!contact,+!!s.second)/4
+  try{
+   if(s.second){
+    const u=s.second,r=u.rig
+    u.p.toArray(mem,base);forward(u.yaw).toArray(mem,base+3)
+    r.pin('eye_m_01').toArray(mem,base+18);r.pin('head').toArray(mem,base+21)
+    r.pin('spine_02').toArray(mem,base+39);r.pin('eye_m_03').toArray(mem,base+42)
+    r.opticalAxis().toArray(mem,base+45)
+   }
+   // The historical pose slots replace the camera vector in this private
+   // light rig. Copy all 16 entries, including zero samples during warm-up.
+   mem.fill(0,base+48,base+144)
+   if(h){
+    if(sweep&&motion===3){
+     h.anchor.toArray(mem,from)
+     h.aim.toArray(mem,from+3)
+    }
+    mem.set(h.prior,base+48)
+    for(let i=0;i<h.count;i++){
+     const off=5*i,out=ptr+off
+     mem[out]=h.trail[off]
+     mem[out+1]=h.trail[off+1]
+     mem[out+2]=h.trail[off+2]
+     mem[out+3]=e.beamClock(motion,s.born+h.trail[off+3])-at
+     words[out+4]=h.trail[off+4]
+    }
+   }
+   e.beam(s.end.x,s.end.y,s.end.z,s.age,s.life,+sweep)
+  }finally{
+   mem.set(scratch,base)
+   e.beamState(0,-1,0,0)
+  }
+  if(motion===3){
+   const off=s.born>4?Math.max(0,(age-life-.244)*1.044):Math.max(0,age-life)*1.72
+   const target=s.end.clone().sub(s.p)
+   frustum.zenith.copy(local(view(s.p).applyMatrix4(camera.matrixWorldInverse)))
+   frustum.flow.copy(local(view(target).transformDirection(camera.matrixWorldInverse)))
+   const head74=Math.max(0,age)+(s.born>4?.038*smooth(age,0,.012)*(1-smooth(age,.04,.119)):0)
+   frustum.vortex.set(target.length()*e.beamPulse(1,head74),
+    e.beamPulse(2,Math.max(0,off-.073))*smooth(age,0,.047),frustum.height)
+  }
+  localFX.power.w=Math.max(localFX.power.w,.69*Math.min(1,s.age*9,(s.life-s.age)*12))
+  if(s.age<s.life)fx.charge=1
+  if(__TEST__){
+   // The first node and measured half-width of the rendered primary band.
+   const rows=e.readMarks()/4
+   const band=sweep?106:103
+   fx.inspectBeam=null
+   for(let i=start;i<e.capacity();i++){
+    const j=rows+17*i
+    if(mem[j]!==band)continue
+    const first=v().fromArray(mem,j+1),last=v().fromArray(mem,j+4)
+    fx.inspectBeam=[age,first.distanceTo(s.p),mem[j+7],first.distanceTo(last),first.toArray(),last.toArray()]
+    break
+   }
+  }
+ }
+ return {clear,begin,draw}
 }

@@ -62,7 +62,9 @@ export function landscape(s,m){
   const k=t*4096+j*64+i,b=12*t,x=i/63,y=j/63
   p[3*k]=a[b]+x*a[b+4]+y*a[b+8]
   p[3*k+1]=a[b+1]+x*a[b+5]+y*a[b+9]
-  p[3*k+2]=z[k]
+  const rim67=Math.min(p[3*k]+22200,-8888-p[3*k],5120-Math.abs(p[3*k+1]))
+  const valley67=Math.min(1,Math.max(0,(rim67-19)/139))
+  p[3*k+2]=z[k]-21.5*valley67*valley67*(3-2*valley67)
   uv[k*2]=.02*(a[b+2]+x*a[b+6]+y*a[b+10])
   uv[k*2+1]=.02*(a[b+3]+x*a[b+7]+y*a[b+11])
  }

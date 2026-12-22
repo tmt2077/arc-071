@@ -129,7 +129,7 @@ export async function load(token,status,raw){
  const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0)),'AES-GCM',false,['decrypt'])
  preview(key)
  const first=Object.keys(groups).filter(k=>!late(k))
- const priority=['t','q1','q5','b0','b1','q0','q2','b2','bo','b3','q3','q4','q6','q7','q8','q9','q10','q11','q12']
+ const priority=['t','q1','q5','b0','b63','b1','q0','q2','b2','bo','b3','q3','q4','q6','q7','q8','q9','q10','q11','q12']
  const order=k=>priority.includes(k)?priority.indexOf(k):k[0]==='b'?20+(+k.slice(1)):50+(+k.slice(1))
  const more=Object.keys(groups).filter(late).sort((a,b)=>order(a)-order(b))
  const arr=first.flatMap(id=>groups[id]),total=sizeOf(arr)

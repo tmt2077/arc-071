@@ -34,8 +34,8 @@ const audio=new AudioBed()
 const keys=new Set(),input={
  down:k=>keys.has(k),get sprint(){return keys.has('ShiftLeft')||keys.has('ShiftRight')},
  reset(){
-  keys.clear();this.yaw=.0803;this.pitch=.20333;this.zoom=1;this.portrait=false;this.mouse=false
-  this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=1120;eye=0;boomLimit=Infinity;focus.copy(v(-544,-693,422))
+  keys.clear();this.yaw=.0803;this.pitch=.028798;this.zoom=1;this.portrait=false;this.mouse=false
+  this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=1120;eye=0;boomLimit=Infinity;focus.copy(v(-17740,-731,-3809.32))
  },
  direction(){
   const x=+keys.has('KeyW')-keys.has('KeyS'),y=+keys.has('KeyD')-keys.has('KeyA')
@@ -66,7 +66,7 @@ let restartQueued=false
 function retry(){restartQueued=true}
 function resetAtBoundary(){
  restartQueued=false
- c.reset();c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,131,424))
+ c.reset();c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,131,283))
 }
 $('begin').onclick=()=>enter();$('study').onclick=()=>enter(true)
 $('fullscreen').onclick=fullscreen;$('resume').onclick=()=>pause(false);$('restart').onclick=()=>{retry();pause(false)}
@@ -109,7 +109,7 @@ addEventListener('keydown',e=>{
  }
  if(k==='Tab')c.toggleLock()
  if(k==='Home'||k==='Backspace'){
-  c.intro=k==='Home';input.yaw=c.intro?.0803:0;input.pitch=c.intro?.20333:-.088
+  c.intro=k==='Home';input.yaw=c.intro?.0803:0;input.pitch=c.intro?.028798:-.088
   input.portrait=false;input.mouse=false;c.lock=false;input.zoom=1
  }
  if(actions[k])c.bufferAction(actions[k])
@@ -152,65 +152,86 @@ function camera(dt){
  eye=mix(eye,close?1:0,damp(6,dt))
  const high=clamp(p.rig.pin('pelvis').z-p.p.z-195,0,620)
  const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&(!p.action||p.action.to!==undefined)&&!c.winded)
- const combo=p.action?.name==='Storm'?p.action.t:-1
+ const cast81=p.action?.name==='Storm'?p.action.t:-1
+ const combo=formation81(cast81)
+ const split81=smooth(cast81,.42,1.32)*(1-smooth(cast81,14.15,15.92))
  const array=smooth(combo,1.266667,2.29)*(1-smooth(combo,8.31,9.47))
  const gather=smooth(combo,4.95,6.41)*(1-smooth(combo,8.14,9.09))
  let d=c.intro?1120:930+airborne*350+(runningFast?102:0)
  if(aim){
   let cast=p.action?.name
-  const ray=cast==='Eye'||cast==='Ray',rain=cast==='Storm'
+  const ray=cast==='Eye'||cast==='Ray'||(cast81>=0&&combo<0),rain=combo>=0
   const offset=ray?40:rain?19-array*10+gather*14:cast==='Fly'?24:12.5+21*(1-smooth(gap,320,860))
   const target=Math.atan2(e.p.y-p.p.y,e.p.x-p.p.x)-offset*rad
   const turnLimit=dt*(c.lock?194:152)*rad
   input.yaw=angle(input.yaw+clamp(angle(target-input.yaw),-turnLimit,turnLimit))
-  input.pitch=mix(input.pitch,(ray?-8:rain?mix(-9.3-airborne*7.6,34.8-gather*8.4-24.5*smooth(combo,7.81,8.51),array):-12.5-airborne*7.5)*rad,clamp(5*dt))
-  d+=clamp(260-.18*gap,55,240)+(rain?90:ray?-139:0)
-  if(array)d=mix(d,1510+gather*260-440*smooth(combo,7.97,8.42),array)
+  input.pitch=mix(input.pitch,(ray?-8:rain?mix(-9.3-airborne*7.6,25.4-gather*5.3-19.2*smooth(combo,7.81,8.51),array):-12.5-airborne*7.5)*rad,clamp(5*dt))
+  d+=clamp(260-.18*gap,55,240)+(rain?90:ray?-139+133*split81:0)
+  if(array)d=mix(d,1530+gather*148-315*smooth(combo,7.97,8.42),array)
   if(gap>3450)c.lock=false
  }else if(!input.mouse&&!c.intro&&input.settling>0)input.pitch=mix(input.pitch,(close?-2:-6)*rad,clamp(5.1*dt))
  if(!input.mouse||!close)orbit+=angle((close?p.yaw+169*rad-input.yaw:0)-orbit)*damp(7,dt)
  if(!close&&Math.abs(orbit)<.001)orbit=0
+ const ordinary75=aim&&!close&&!['Eye','Fly','Storm','Storm60','Ray'].includes(p.action?.name)
+ const near75=ordinary75?1-smooth(gap,345,876):0
+ const smoothing75=damp(near75>c.swing75?5.65:7.5,dt)
+ c.swing75=mix(c.swing75,near75,smoothing75)
+ c.legacy75=mix(c.legacy75,ordinary75?21*(1-smooth(gap,320,860)):0,smoothing75)
+ d-=141*c.swing75
  const impulse=Math.min(1.5,c.shake),kick=impulse*impulse
- let yaw=input.yaw+orbit+kick*(.006*Math.sin(c.time*75)+.0027*Math.sin(c.time*133)),pitch=input.pitch+kick*(.0062*Math.sin(c.time*93)+.002)
+ let yaw=input.yaw+orbit+(c.legacy75-77*c.swing75)*rad+kick*(.006*Math.sin(c.time*75)+.0027*Math.sin(c.time*133)),pitch=input.pitch+kick*(.0062*Math.sin(c.time*93)+.002)
  d-=kick*13
+ const subjects81=cast81>=0&&aim&&!close&&eye<.01?gatherSplit81(c):null
+ if(subjects81&&split81>0)d=mix(d,frameSplit81(c,subjects81,input.yaw,input.pitch,cast81),split81)
  arm=mix(arm,mix(d,415,eye)*input.zoom,damp(6,dt))
  const rise=p.vel.length()>240&&!p.action?193:221
  let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
  target.addScaledVector(forward(input.yaw+Math.PI/2),(aim?121:c.intro?131:103)*(1-eye))
  if(aim)target.addScaledVector(e.p.clone().sub(p.p).setZ(0).normalize(),Math.min(gap*.105,170))
  if(array){
-  target.z=mix(target.z,p.p.z+1068-gather*111-398*smooth(combo,7.81,8.53),array)
+  target.z=mix(target.z,p.p.z+762-gather*37-358*smooth(combo,7.81,8.53),array)
   target.addScaledVector(forward(input.yaw+Math.PI/2),array*45)
  }
  if(!p.hp)target.copy(p.p).add(v(0,0,115))
  if(eye>0)target.lerp(p.rig.pin('head').add(v(0,0,-10+17*smooth(.63-input.zoom,.0,.33))),eye)
+ if(subjects81?.point)target.lerp(subjects81.point,split81)
  focus.lerp(target,clamp(dt*(close?9:p.action?.name==='Dodge'?7:10.5)))
- const end=focus.clone().addScaledVector(forward(yaw),-arm*Math.cos(pitch));end.z-=arm*Math.sin(pitch)
+ // The swing arm and the obstacle ray share the same pivot. The tracking
+ // target remains independent, so the swing cannot accumulate each frame.
+ const aim75=focus.clone()
+ if(c.swing75>.00001){
+  aim75.addScaledVector(forward(yaw+Math.PI/2),89*c.swing75)
+  aim75.addScaledVector(forward(input.yaw+Math.PI/2),-121*c.swing75)
+  aim75.addScaledVector(e.p.clone().sub(p.p).setZ(0).normalize(),Math.min(120,0.326*gap)*c.swing75)
+  aim75.z-=39*c.swing75
+ }
+ const end=aim75.clone().addScaledVector(forward(yaw),-arm*Math.cos(pitch));end.z-=arm*Math.sin(pitch)
  if(s.levels){
-  const desired=focus.distanceTo(end)
-  let visible=s.levels.collision(focus,end,aim&&!close)
+  const desired=aim75.distanceTo(end)
+  let visible=s.levels.collision(aim75,end,aim&&!close)
   if(visible<125)visible=desired
   boomLimit=Math.min(visible,boomLimit+(desired-boomLimit)*damp(4.3,dt))
   if(!Number.isFinite(boomLimit))boomLimit=visible
-  if(boomLimit<desired)end.lerp(focus,1-boomLimit/desired)
+  if(boomLimit<desired)end.lerp(aim75,1-boomLimit/desired)
  }
  end.z=Math.max(end.z,ground.floor(end.x,end.y)+28)
+ c.lastCamera78=end.clone()
  const cam=s.camera
- cam.position.copy(view(end));cam.lookAt(view(focus))
+ cam.position.copy(view(end));cam.lookAt(view(aim75))
  // Keep the D24 quantisation interval below ~1 cm over the combat court.
  // Use smaller steps for inspection, with a continuous transition near obstructions.
- cam.near=mix(4.5,34,smooth(end.distanceTo(focus),165,466))
+ cam.near=mix(4.5,34,smooth(end.distanceTo(aim75),165,466))
  // The recorded lens angles use a 4:3 horizontal gate with a fixed vertical field.
  // Resolve the vertical angle only once, including the continuous portrait transition.
  const vista=74+10*smooth(pitch/rad,-4,10.5)
- const fov=mix(mix(c.lock?74:runningFast?79:vista,99.4-5.2*gather,array),51,eye)
+ const fov=mix(mix(c.lock?74:runningFast?79:vista,99.4-5.2*gather,array),51,eye)-4.25*c.swing75
  cam.fov=2*Math.atan(Math.tan(rad*fov*.5)/Math.min(4/3,cam.aspect))/rad
  // Leave room for both soles during lift and recoil. Adjust the optical
  // axis about the camera only, without driving the collision arm or aim.
  let floorTrim=0
  if(array&&aim&&!close){
   const low=Math.atan(.856*Math.tan(cam.fov*rad*.5))
-  const optical=Math.atan2(focus.z-end.z,Math.hypot(focus.x-end.x,focus.y-end.y))
+  const optical=Math.atan2(aim75.z-end.z,Math.hypot(aim75.x-end.x,aim75.y-end.y))
   const cs=Math.cos(yaw),sn=Math.sin(yaw)
   for(const k of ['ball_l','ball_r','foot_l','foot_r']){
    const foot=p.rig.pin(k)
@@ -222,6 +243,8 @@ function camera(dt){
  clearance=Math.min(floorTrim,mix(clearance,floorTrim,damp(5.8,dt)))
  if(!array||close)clearance=0
  if(clearance<0)cam.rotateX(clearance)
+ c.kickView70(cam,dt,eye)
+ if(subjects81||c.fit81)fitSplit81(c,subjects81,cam,aim75,end,split81,yaw,dt)
  cam.updateProjectionMatrix();cam.updateMatrixWorld()
  if(__TEST__)window.review?.auditView?.(cam)
  s.eye=eye;s.distance=cam.position.distanceTo(view(p.rig.pin('head')))
@@ -448,8 +471,8 @@ async function boot(token){
    throw error
   }
   if(__TEST__&&window.mapPrograms)observePrograms(s.renderer)
-  const linked=backend?{finish(){},get stats(){return backend.stats}}:startPrograms(s.renderer)
   const formats=rawSupport(s.renderer)
+  const linked=backend?{finish(){},get stats(){return backend.stats}}:startPrograms(s.renderer,formats)
   s.blockTextures=formats
   inDelivery=true
   const delivery=await load(token,progress,formats)
@@ -464,7 +487,7 @@ async function boot(token){
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
   await Promise.all([prepareSoles(key),audio.original.prepare(key).catch(err=>{console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'}),fx.init(key),ground.loading,architecture(s,progress)])
-  await ambience(s,[a,b]);await summits(s)
+  await ambience(s,a.orbit?[a,b,a.orbit]:[a,b]);await summits(s)
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)
   c.pose(.016);camera(.016);fx.render(c,.016)
@@ -551,3 +574,208 @@ else{
 addEventListener('hashchange',()=>location.reload())
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();paused=true;$('cover').hidden=false;fail(Error('图形设备已断开，请重新载入。'))})
 
+
+// The double cast and the sword formation share an animation, not a camera clock.
+const keys81=[15.23,1.26,15.49,1.68,16.6,2.53,18.11,4.86,19.23,5.98,19.66667,7.826,20.019,8.30,20.53,8.93,21.39,9.50]
+function formation81(t){
+ if(t<keys81[0])return -1
+ for(let i=2;i<keys81.length;i+=2){
+  if(t<=keys81[i])return mix(keys81[i-1],keys81[i+1],(t-keys81[i-2])/(keys81[i]-keys81[i-2]))
+ }
+ return 9.5
+}
+
+
+// Test only visible subjects. A hidden actor can be parked well below the court.
+// Measure socket positions after the render interpolator has updated the rig.
+function gatherSplit81(c){
+ const body=[],fit=[]
+ for(const u of [c.p,c.echo]){
+  if(!u?.rig.body.visible)continue
+  const pelvis=u.rig.pin('pelvis'),dz=pelvis.z-u.p.z
+  if(dz< -115||dz>3500)continue
+  const head=u.rig.pin('Bip001-HeadNub')
+  if(dz<=3100)body.push(head.clone().add(v(0,0,55)),pelvis.clone().sub(v(0,0,145)))
+  if(dz>= -91)fit.push(head.add(v(0,0,37)),pelvis,u.rig.pin('ball_l').sub(v(0,0,9)),u.rig.pin('ball_r').sub(v(0,0,9)))
+ }
+ if(c.e.hp){
+  const centre=c.e.rig.pin('pelvis')
+  if(body.length)body.push(centre.clone().add(v(0,0,90)),c.e.p.clone().sub(v(0,0,19)))
+  fit.push(centre.add(v(0,0,97)),c.e.p.clone().sub(v(0,0,23)))
+ }
+ return {body,fit}
+}
+// The authored primary actor crosses the floor while hidden. Ease the
+// composition toward its returning location before the visibility switch.
+// The forecast reads the baked root track only. It cannot move any actor.
+function anticipate81(c,pose,t){
+ const u=c.p,a=u.action
+ if(!c.echo?.rig.body.visible||!a||!pose.body.length)return
+ const dz=u.rig.pin('pelvis').z-u.p.z
+ const visible=dz>=0&&u.rig.body.visible
+ const ch=a.clip,hz=(ch.n-1)/ch.duration,vNow=t*hz
+ const stop=Math.min(ch.n-1,Math.floor(vNow+.40*hz))
+ const fade=u.rig.castClock.orbit.fadesA
+ const blink=visible&&fade.find(([s,e])=>e-s<.2&&t<=e&&t>e-.4)
+ if(visible&&!blink)return
+ const p=u.rig.pins.pelvis
+ if(!Number.isInteger(p))return
+ for(let i=Math.ceil(blink?blink[1]*hz:vNow);i<=stop;i++){
+  const at=i/hz,z=ch.frames[i*ch.sz+p*10+2]
+  if(z<70||z>=3100||fade.some(f=>at>=f[0]&&at<f[1]))continue
+  const k=2*Math.min(ch.n-2,Math.floor(vNow)),df=vNow-Math.floor(vNow)
+  const ax=(ch.root[2*i]-mix(ch.root[k],ch.root[k+2],df))*a.scale
+  const ay=(ch.root[2*i+1]-mix(ch.root[k+1],ch.root[k+3],df))*a.scale
+  const co=Math.cos(a.dir),si=Math.sin(a.dir)
+  const preview=u.p.clone().add(v(co*ax-si*ay,si*ax+co*ay,z))
+  const phase=1-smooth(at-t,.04,.4)
+  const centre=pose.body[0].clone().lerp(pose.body[pose.body.length-1],.5)
+  const above=centre.clone().lerp(preview.clone().add(v(0,0,225)),phase)
+  const crossing=ch.frames[(i-1)*ch.sz+p*10+2]<-91
+  if(crossing)preview.z=u.p.z
+  const below=centre.lerp(preview.sub(v(0,0,215)),phase)
+  pose.body.push(above,below)
+  if(!blink)pose.fit.push(above,below)
+  return
+ }
+}
+function frameSplit81(c,pose,yaw,pitch,t){
+ anticipate81(c,pose,t)
+ const air=Math.max(smooth(t,2.86,3.65)*(1-smooth(t,4.49,5.1)),
+                    smooth(t,4.60,5.01)*(1-smooth(t,11.63,12.8)))
+ const point=c.p.p.clone().lerp(c.e.p,.40)
+ point.z+=236+412*air
+ let dist=980+800*air
+ if(pose.body.length){
+  const f=forward(yaw).multiplyScalar(Math.cos(pitch)).setZ(Math.sin(pitch))
+  const r=forward(yaw+Math.PI/2),u=f.clone().cross(r)
+  const lo=v(Infinity,Infinity,Infinity),hi=v(-Infinity,-Infinity,-Infinity)
+  for(const q of pose.body){
+   const p=q.clone().sub(point),local=v(p.dot(f),p.dot(r),p.dot(u))
+   lo.min(local);hi.max(local)
+  }
+  lo.lerp(hi,.5)
+  point.addScaledVector(f,.75*lo.x).addScaledVector(r,.90*lo.y).addScaledVector(u,.96*lo.z)
+  point.z=Math.max(point.z,c.p.p.z+207+385*air)
+  for(const q of pose.body){
+   const p=q.clone().sub(point)
+   dist=Math.max(dist,Math.max(Math.abs(p.dot(r))/.648,Math.abs(p.dot(u))/.369)-p.dot(f)+66)
+  }
+ }
+ pose.rawPoint=point.clone()
+ if(c.fit81?.anchor){
+  const shift=c.fit81.anchor,axis=forward(yaw)
+  if(shift>20){
+   const test=point.clone().addScaledVector(axis,-shift-172)
+   const distance=s.levels?.collision(point,test,true)??(shift+172)
+   // A wide wall may block the forecast. Stay on the near side of that
+   // surface even if the camera probe ignores sub-125 cm collisions.
+   const safe=distance>=shift+171.98?shift:clamp(distance-153,0,shift)
+   point.addScaledVector(axis,-safe)
+  }
+ }
+ pose.point=point
+ return Math.min(3050,dist)
+}
+function fitSplit81(c,pose,cam,pivot,end,split,yaw,dt){
+ if(!pose){c.fit81=null;return}
+ const state=c.fit81?.owner===c.p.action?c.fit81:(c.fit81={owner:c.p.action,tilt:0,wide:0,pull:0})
+ if(split>.01&&pose.body.length){
+  const aim=forward(yaw),room=pivot.distanceTo(end)
+  let lead=0
+  for(const q of pose.body){
+   lead=Math.max(lead,pose.rawPoint.clone().sub(q).dot(aim))
+  }
+  const anchor=Math.min(lead*1.12,Math.max(0,arm-room),1410)*split
+  state.anchor=mix(state.anchor||0,anchor,damp(anchor>(state.anchor||0)?25:4,dt))
+ }else state.anchor=0
+ const ratio=Math.min(4/3,cam.aspect)
+ const normal=2*Math.atan(Math.tan(rad*cam.fov*.5)*ratio)
+ let tilt=0,wide=0
+ if(split>.01&&pose.body.length){
+  const heading=forward(yaw)
+  let lower=Infinity,upper=-Infinity
+  for(const q of pose.body){
+   const diff=q.clone().sub(end)
+   const angle=Math.atan2(diff.z,Math.max(20,diff.dot(heading)))
+   lower=Math.min(lower,angle);upper=Math.max(upper,angle)
+  }
+  const half=Math.atan(.82*Math.tan(normal*.5)/ratio)
+  const aim=v(0,0,-1).applyQuaternion(cam.quaternion)
+  const base=Math.asin(clamp(aim.y,-1,1))
+  const target=upper-lower<2*half?clamp(base,upper-half,lower+half):(upper+lower)*.5
+  tilt=clamp(target-base,-28*rad,28*rad)*split
+  const needed=2*Math.atan(ratio*Math.tan(clamp((upper-lower)*.5,0,61*rad))/.82)
+  wide=clamp(needed-normal,0,26*rad)*split
+ }
+ const ease=damp(6.25,dt),rise=damp(23.3,dt)
+ state.tilt=mix(state.tilt,tilt,Math.abs(tilt)>Math.abs(state.tilt)?rise:ease)
+ state.wide=mix(state.wide,wide,wide>state.wide?rise:ease)
+ cam.rotateX(state.tilt)
+ cam.fov=2*Math.atan(Math.tan((normal+state.wide)*.5)/ratio)/rad
+ // Fit only after the main collision ray and hit reaction. Respect the
+ // true browser aspect instead of guessing a fixed 1920 x 1080 screen.
+ const inv=cam.quaternion.clone().invert()
+ const halfH=Math.tan(cam.fov*rad*.5)*.892,halfW=halfH*cam.aspect
+ let pull=0
+ for(const q of pose.fit){
+  const viewPos=view(q).sub(cam.position).applyQuaternion(inv)
+  pull=Math.max(pull,Math.max(Math.abs(viewPos.x)/halfW,Math.abs(viewPos.y)/halfH)+viewPos.z)
+ }
+ pull=Math.min(pull,1620)
+ state.pull=mix(state.pull,pull,damp(pull>state.pull?27:4.5,dt))
+ let blocked=false
+ if(state.pull>.25){
+  const eyeAxis=v(0,0,-1).applyQuaternion(cam.quaternion)
+  const axis=v(-eyeAxis.z,eyeAxis.x,eyeAxis.y)
+  const back=end.clone().addScaledVector(axis,-state.pull)
+  // Trace from the pivot, never from a lens already close to a wall.
+  // The scene probe ignores the first 38 cm of any segment.
+  const span=pivot.distanceTo(back)
+  const available=s.levels?.collision(pivot,back,true)??span
+  let move=available<span-1e-4?0:state.pull
+  back.copy(end).addScaledVector(axis,-move)
+  const floor=ground.floor(back.x,back.y)+28
+  if(back.z<floor&&axis.z>.0001)move=clamp((end.z-floor)/axis.z,0,move)
+  end.addScaledVector(axis,-move)
+  end.z=Math.max(end.z,ground.floor(end.x,end.y)+28)
+  cam.position.copy(view(end));c.lastCamera78=end.clone()
+  blocked=pull-move>5
+ }
+ // If a wall stops the extension, re-centre optically within the visible
+ // crop, keeping player yaw, collision, shot aim and roll unchanged.
+ const relax=damp(6.3,dt),attack=damp(25,dt)
+ if(blocked||state.shift||state.lift||state.expand){
+  const need=(which,half)=>{
+   const inverse=cam.quaternion.clone().invert()
+   let lo=Infinity,hi=-Infinity
+   for(const q of pose.fit){
+    const rel=view(q).sub(cam.position).applyQuaternion(inverse)
+    const a=Math.atan2(rel[which],-rel.z)
+    lo=Math.min(lo,a);hi=Math.max(hi,a)
+   }
+   if(hi<lo)return 0
+   return hi-lo>half*2?.5*(hi+lo):clamp(0,hi-half,lo+half)
+  }
+  const drift=(current,target)=>{
+   const v=mix(current||0,target,Math.abs(target)>Math.abs(current||0)?attack:relax)
+   return Math.abs(v)<.00005?0:v
+  }
+  const half=Math.tan(cam.fov*rad*.5)
+  const shift=need('x',Math.atan(.865*cam.aspect*half))
+  state.shift=drift(state.shift,blocked?clamp(-shift,-32*rad,32*rad):0)
+  cam.rotateOnWorldAxis(v(0,1,0),state.shift)
+  const lift=need('y',Math.atan(.887*half))
+  state.lift=drift(state.lift,blocked?clamp(lift,-19*rad,19*rad):0)
+  cam.rotateX(state.lift)
+  const inverse=cam.quaternion.clone().invert()
+  let high=0
+  for(const q of pose.fit){
+   const rel=view(q).sub(cam.position).applyQuaternion(inverse)
+   high=Math.max(high,Math.max(Math.abs(rel.x)/cam.aspect,Math.abs(rel.y))/Math.max(40,-rel.z))
+  }
+  const extra=clamp(2*Math.atan(high/.927)/rad-cam.fov,0,Math.max(0,Math.min(15,94-cam.fov)))
+  state.expand=drift(state.expand,extra)
+  cam.fov=Math.min(95,cam.fov+state.expand)
+ }
+}

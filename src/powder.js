@@ -11,6 +11,7 @@ uniform sampler2D grainA;
 uniform sampler2D grainB;
 uniform sampler2D grainNear;
 uniform sampler2D crystals;
+uniform sampler2D grainEdge80;
 varying float baseWeight;
 varying vec3 powderPoint;
 `
@@ -18,55 +19,87 @@ const tint=`
  vec2 tc=vec2(-powderPoint.z,powderPoint.x);
  vec2 frostUV=(tc-trackExtent.xy)*trackExtent.zw;
  vec4 impression=texture2D(track,frostUV);
- float compact=impression.r;
- float lip=impression.g;
- float weight=mix(baseWeight,.38,.17*compact);
+ float compact=clamp(impression.b,0.,1.);
+ float lip=clamp(impression.a,0.,1.);
+ float weight=mix(baseWeight,.38,.098*compact);
  vec3 baseSnow=mix(texture2D(snowB,vMapUv*1.5).rgb,texture2D(map,vMapUv).rgb,weight);
  vec3 grains=mix(texture2D(grainB,vMapUv*1.5).rgb,texture2D(grainA,vMapUv).rgb,weight);
- vec3 tinge=mix(vec3(1.),vec3(.069173,.175563,.265625),compact*.76);
+ vec3 tinge=mix(vec3(1.),vec3(.069173,.175563,.265625),compact*.28);
  diffuseColor.rgb*=baseSnow*mix(tinge,vec3(1.085,1.091,1.095),lip);
- diffuseColor.rgb*=(.89+.11*grains.b)*vec3(1.26,1.234,1.184);
+ diffuseColor.rgb*=vec3(1.26,1.234,1.184);
 `
 export async function powder(bank){
- const [d,n,b,bn,grainA,grainB,fine,large]=await Promise.all([...bank.data.s,...bank.data.winter].map((k,i)=>bank.tex(k,i===0||i===2)))
+ if(!bank.data.edge80)throw Error('Snow edge normal missing from surface packet')
+ const [d,n,b,bn,grainA,grainB,fine,large,edge80]=await Promise.all([...bank.data.s,...bank.data.winter,bank.data.edge80].map((k,i)=>bank.tex(k,i===0||i===2)))
  return (field,m)=>{
   const {x0,y0,nx,ny,step}=field
-  const w=nx*step,h=ny*step
-  const pitch=2,cols=Math.ceil(w/pitch)+1,rows=Math.ceil(h/pitch)+1
-  const values=new Uint8Array(cols*rows*4)
-  const texture=new T.DataTexture(values,cols,rows)
-  texture.minFilter=texture.magFilter=T.LinearFilter;texture.needsUpdate=true
-  field.pressure={values,cols,rows,pitch,texture}
-  m.map=d;m.normalMap=n;m.normalScale.set(.88,-.88)
+  const {texture,pitch,cols,rows}=init75(field,m)
+  m.map=d;m.normalMap=n;m.normalScale.set(1,-1)
   const prepare=m.onBeforeCompile,signature=m.customProgramCacheKey()
-  m.customProgramCacheKey=()=>signature+'-relief'
+  m.customProgramCacheKey=()=>signature+'-relief80'
   m.onBeforeCompile=(shader,renderer)=>{
    prepare(shader,renderer)
-   const assign={track:texture,trackExtent:new T.Vector4(x0-1,y0-1,1/(cols*pitch),1/(rows*pitch)),
-    snowB:b,normalB:bn,grainA,grainB,grainNear:fine,crystals:large}
+   // Preserve the original visibility interpolation on inserted vertices.
+   // Only the touched snow material has a nonzero lattice scale.
+   const lookup75='radianceField=texelFetch(visibilityField,ivec2(indexField & 2047,indexField >> 11),0);'
+   if(shader.vertexShader.includes('uniform int fieldBase;')&&shader.vertexShader.includes(lookup75)){
+    shader.uniforms.lattice75={value:new T.Vector4(0,0,0,0)}
+    shader.vertexShader='uniform vec4 lattice75;\n'+shader.vertexShader.replace(lookup75,
+     lookup75+`
+     if(lattice75.z>0.){
+      vec2 grid75=(position.xy-lattice75.xy)*lattice75.z;
+      ivec2 ij75=ivec2(floor(grid75));
+      vec2 f75=fract(grid75);
+      int width75=int(lattice75.w);
+      int key75=fieldBase+ij75.x+width75*ij75.y;
+      // At an exact final column/row the vertex already has a valid
+      // referencePoint. Only fractional coordinates need neighbours.
+      if(f75.x>0.00005||f75.y>0.00005){
+       bool other75=f75.x+f75.y>1.;
+       int i0=other75?key75+width75+1:key75;
+       int i1=other75?key75+width75:key75+1;
+       int i2=other75?key75+1:key75+width75;
+       vec2 w75=other75?1.-f75:f75;
+       if(w75.x<0.00005)i1=i0;
+       if(w75.y<0.00005)i2=i0;
+       vec4 l0=texelFetch(visibilityField,ivec2(i0&2047,i0>>11),0);
+       vec4 l1=texelFetch(visibilityField,ivec2(i1&2047,i1>>11),0);
+       vec4 l2=texelFetch(visibilityField,ivec2(i2&2047,i2>>11),0);
+       radianceField=l0*(1.-w75.x-w75.y)+l1*w75.x+l2*w75.y;
+      }
+     }`)
+   }
+   const assign={track:texture,trackExtent:new T.Vector4(x0-pitch*.5,y0-pitch*.5,1/(cols*pitch),1/(rows*pitch)),
+    snowB:b,normalB:bn,grainA,grainB,grainNear:fine,crystals:large,grainEdge80:edge80}
    for(let [name,t]of Object.entries(assign))shader.uniforms[name]={value:t}
    shader.vertexShader='attribute float cover; varying float baseWeight; varying vec3 powderPoint;\n'+shader.vertexShader
     .replace('#include <fog_vertex>','#include <fog_vertex>\nbaseWeight=cover;powderPoint=wPosition.xyz;')
    shader.fragmentShader=depthHeader+shader.fragmentShader
     .replace('#include <map_fragment>',tint)
-    .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(clamp(grains.r,.55,1.),.385,compact);')
+    .replace('#include <roughnessmap_fragment>','float roughnessFactor=mix(grains.r,.50,compact);')
     .replace('#include <normal_fragment_maps>',`
-     float micro=1.-smoothstep(1000.,1500.,length(vViewPosition));
+     float micro=clamp((1500.-vViewPosition.z)/500.,0.,1.);
      vec3 bulk=mix(texture2D(normalB,vNormalMapUv*1.5).xyz,texture2D(normalMap,vNormalMapUv).xyz,weight)*2.-1.;
      vec3 nearSnow=texture2D(grainNear,vNormalMapUv*2.5).xyz*2.-1.;
      vec3 flake=texture2D(crystals,vNormalMapUv*4.5).xyz*2.-1.;
-     vec3 mass=normalize(mix(bulk,nearSnow,weight*.76)+vec3(flake.xy*.44*micro,0.));
+     vec3 rim80=mix(bulk,nearSnow,baseWeight);
+     vec3 edge80=texture2D(grainEdge80,vNormalMapUv*1.25).xyz*2.-1.;
+     vec3 mass=mix(rim80,edge80,.10*lip)+vec3(flake.xy*.34*micro,0.);
      mass.xy*=normalScale;
+     mass.xy+=impression.rg;
      normal=normalize(tbn*mass);
-     vec2 doff=trackExtent.zw*2.;
-     vec2 xl=texture2D(track,frostUV-vec2(doff.x,0.)).rg;
-     vec2 xr=texture2D(track,frostUV+vec2(doff.x,0.)).rg;
-     vec2 yd=texture2D(track,frostUV-vec2(0.,doff.y)).rg;
-     vec2 yu=texture2D(track,frostUV+vec2(0.,doff.y)).rg;
-     vec2 der=vec2(dot(xr-xl,vec2(1.,-.39)),dot(yu-yd,vec2(1.,-.39)));
-     normal=normalize(normal+mat3(viewMatrix)*vec3(der.y,0.,-der.x)*1.09);
-     diffuseColor.rgb*=1.-compact*.19;
+
     `)
+    .replace('#include <aomap_fragment>',`
+     #include <aomap_fragment>
+     // Local cavity affects ambient response only. Do not tint the
+     // albedo again after mixing in the exported snow shadow colour.
+     float occlusion80=grains.b*mix(1.,.70,compact);
+     reflectedLight.indirectDiffuse*=occlusion80;
+     reflectedLight.indirectSpecular*=occlusion80;
+    `)
+    .replace('#include <lights_physical_fragment>',T.ShaderChunk.lights_physical_fragment
+      .replace('material.specularColor = vec3( 0.04 );','material.specularColor = vec3(0.08*mix(.33,.39,compact));'))
     .replace('#include <opaque_fragment>',`
      float sparkle=smoothstep(.989,.9999,dot(normalize(mat3(viewMatrix)*vec3(.75,.44,.51)+normalize(vViewPosition)),normal));
      outgoingLight+=vec3(.18,.2,.22)*sparkle*micro*(1.-compact);
@@ -79,86 +112,325 @@ export function heightField(f,bank,hi){
  const {nx,ny,g}=f
  const attr=g.attributes.position
  const cover=new T.BufferAttribute(bank.get(hi[6]),1,true)
- const p=new Float32Array(attr.count),uv=half(bank.get(hi[7],Uint16Array))
+ const p=new Float32Array(attr.count),uv=hi.length>8?new Float32Array(attr.count*2):half(bank.get(hi[7],Uint16Array))
  for(let i=0;i<p.length;i++){
   const col=i%(nx+1),row=(i-col)/(nx+1)
   p[i]=i
+  if(hi.length>8){
+   const t=hi[7]
+   uv[2*i]=t[0]+col*t[2]+row*t[4]
+   uv[2*i+1]=t[1]+col*t[3]+row*t[5]
+  }
  }
  for(let i=0;i<uv.length;i++)uv[i]*=.02
  g.setAttribute('uv',new T.BufferAttribute(uv,2))
  g.setAttribute('referencePoint',new T.BufferAttribute(p,1))
  g.setAttribute('cover',cover)
- f.rest=g.attributes.normal.array.slice()
- f.lo=f.z.length;f.hi=0
 }
-import {solve,reliefRange} from './pressure.js'
-export function stampField(f,heel,toe,foe,power,side,frame){
- const {nx,ny,x0,y0,g,a,step,z}=f
- const {values,rows,cols,pitch,texture}=f.pressure
- const dx=toe.x-heel.x,dy=toe.y-heel.y,len=Math.max(2,Math.hypot(dx,dy))
- const rx=dx/len,ry=dy/len,r=foe?19.2:9.25
- let pad=r*1.8,left=Math.min(heel.x,toe.x)-x0-pad,right=Math.max(heel.x,toe.x)-x0+pad
- let bottom=Math.min(heel.y,toe.y)-y0-pad,top=Math.max(heel.y,toe.y)-y0+pad
- const u=clamp(Math.floor(left/pitch),1,cols-2),v0=clamp(Math.floor(bottom/pitch),1,rows-2)
- const u2=clamp(Math.ceil(right/pitch),1,cols-2),v2=clamp(Math.ceil(top/pitch),1,rows-2)
- const falloff=foe?.57:.83
- let maxDepth=0
- if(!foe){
-  const patch=solve(f,heel,toe,side,frame)
-  if(!patch)return 0
-  if(!patch.changed)return patch.touch?1:0
-  ;({maxDepth,left,right,bottom,top}=patch)
- }else for(let j=v0;j<=v2;j++){
-  for(let i=u;i<=u2;i++){
-   let x=x0+i*pitch-heel.x,y=y0+j*pitch-heel.y,t=x*rx+y*ry,q=clamp(t/len)
-   let waist=1-.23*Math.exp(-(((q-.32)/.17)**2))+.09*q
-   const drift=.047*Math.sin(i*.91+j*.42)+.03*Math.cos(j*1.42-i*.73)
-   const d=Math.max(0,Math.hypot(x-dx*q,y-dy*q)/(r*waist)+drift)
-   if(d>1.54)continue
-   const idx=(i+j*cols)*4
-   let imprint=(1-smooth(d,1.1-falloff,1.1))*(.80+.11*q+.045*Math.sin(t*.48+drift)+.035*Math.cos(i*1.45+j))
-   let ridge=Math.exp(-(((d-1.04)*3.05)**2))*(.47+.27*Math.sin(t*.36)+.14*Math.cos(2*i-j))
-   const heightIndex=Math.round(i*pitch/step)+(nx+1)*Math.round(j*pitch/step)
-   const cover=clamp(g.attributes.cover.getX(heightIndex))**.65
-   imprint*=cover*Math.min(power,9.6)/9.6
-   const depth=Math.max(values[idx],Math.round(imprint*255*8/reliefRange))
-   values[idx]=Math.min(255,depth)
-   values[idx+1]=Math.max(values[idx+1],Math.round(ridge*cover*power*.32/reliefRange*255))*(1-smooth(depth,0,38*30/reliefRange))
-   maxDepth=Math.max(maxDepth,depth*reliefRange/255)
+import {press75,tap75,relief75,compact75,stage78} from './pressure.js'
+const brick75=8,tile75=64
+const tx75=Math.cos(-125.595863*Math.PI/180),ty75=Math.sin(-125.595863*Math.PI/180)
+const half75=T.DataUtils.toHalfFloat
+function track75(width=1,height=1){
+ const tex=new T.DataTexture(new Uint16Array(width*height*4),width,height,T.RGBAFormat,T.HalfFloatType)
+ tex.minFilter=tex.magFilter=T.LinearFilter;tex.generateMipmaps=false
+ tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;tex.needsUpdate=true
+ return tex
+}
+function init75(f,m){
+ const fine=Math.max(1,Math.ceil(f.step*.5)),pitch=f.step/fine
+ // An unmarked field has a single shared clear sample. No full-size texture,
+ // no device-memory fallback, and no change to the physical sample spacing.
+ const p={pages:new Map(),sleeping:new Map(),tiles:new Map(),marks:[],dirty:new Set(),fine,pitch,
+  cols:f.nx*fine+1,rows:f.ny*fine+1,tileCols:Math.ceil(f.nx/tile75),tileRows:Math.ceil(f.ny/tile75),
+  material:m,texture:track75(),rebuilds:0,transfer:0}
+ f.pressure=p
+ p.tap=(i,j,c)=>tap75(p,i,j,c)
+ p.stats=()=>{
+  let vertices=0,triangles=0,texels=0,bricks=0,geometryBytes=0
+  for(const t of p.tiles.values()){
+   const g=t.mesh?.geometry
+   if(!g)continue
+   vertices+=g.attributes.position.count;triangles+=g.index.count/3;texels+=t.width*t.height;bricks+=t.blocks.size
+   geometryBytes+=Object.values(g.attributes).reduce((a,b)=>a+b.array.byteLength,0)+g.index.array.byteLength
   }
-  texture.addUpdateRange((j*cols+u)*4,(u2-u+1)*4)
+  return {pitch,sleeping:p.sleeping.size,pages:p.pages.size,cpuBytes:p.pages.size*16384,tiles:p.tiles.size,vertices,triangles,bricks,geometryBytes,textureBytes:texels*8,rebuilds:p.rebuilds,transfer:p.transfer}
  }
- texture.needsUpdate=true
- const U=Math.max(1,Math.floor(left/step)),V=Math.max(1,Math.floor(bottom/step))
- const U2=Math.min(nx-1,Math.ceil(right/step)),V2=Math.min(ny-1,Math.ceil(top/step))
- const attr=g.attributes.position,norm=g.attributes.normal
- f.lo=Math.min(f.lo,(V-1)*(nx+1)+U-1)
- f.hi=Math.max(f.hi,(V2+1)*(nx+1)+U2+1)
- for(let j=V;j<=V2;j++){
-  for(let i=U;i<=U2;i++){
-   const k=i+j*(nx+1),idx=(Math.round(j*step/pitch)*cols+Math.round(i*step/pitch))*4
-   const delta=n=>(values[n+1]-values[n])*reliefRange/255
-   const stride=cols*4
-   // Reconstruct the 8 cm simulation grid with a separable tent filter.
-   let sum=0
-   for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++){
-    const n=idx+y*stride+x*4
-    if(n>=0&&n<values.length&&Math.floor(n/stride)===Math.floor(idx/stride)+y)sum+=delta(n)*(4-Math.abs(y))*(4-Math.abs(x))
+ return p
+}
+function sector75(f,key,tx,ty){
+ const p=f.pressure,x=tx*tile75,y=ty*tile75
+ const width=Math.min(f.nx-x,tile75)*p.fine+1,height=Math.min(f.ny-y,tile75)*p.fine+1
+ const texture=track75(width,height),extent=new T.Vector4(f.x0+x*f.step-.5*p.pitch,f.y0+y*f.step-.5*p.pitch,1/(width*p.pitch),1/(height*p.pitch))
+ const source=p.material,m=source.clone()
+ m.customProgramCacheKey=source.customProgramCacheKey
+ m.onBeforeCompile=(shader,renderer)=>{
+  source.onBeforeCompile(shader,renderer)
+  shader.uniforms.track={value:texture}
+  shader.uniforms.trackExtent={value:extent}
+  if(shader.uniforms.lattice75)shader.uniforms.lattice75={value:new T.Vector4(f.x0,f.y0,1/f.step,f.nx+1)}
+ }
+ const sector={x,y,key,links:new Set(),saved:null,u:x*p.fine,v:y*p.fine,width,height,texture,m,mesh:null,blocks:new Map(),grow:false,rect:null}
+ p.tiles.set(key,sector)
+ return sector
+}
+// carpet() groups 128x128 bounded index windows in a shared stream. Suppress
+// only the coarse triangles we actually replace. Seams on the unchanged
+// surface stay collinear because the fine grid uses exactly its two planes.
+function replace75(f,b,restore=false){
+ const index=f.g.index,ar=index.array,unit=128
+ const top=Math.floor(b.y/unit)*unit,left=Math.floor(b.x/unit)*unit
+ const cols=Math.min(unit,f.nx-left),rows=Math.min(unit,f.ny-top)
+ const begin=(top*f.nx+left*rows+(b.y-top)*cols+b.x-left)*6,len=b.nx*6
+ if(!restore)b.original=new ar.constructor(len*b.ny)
+ for(let i=0;i<b.ny;i++){
+  const offset=begin+i*cols*6
+  if(restore)ar.set(b.original.subarray(i*len,(i+1)*len),offset)
+  else{
+   if(ar[offset]!==b.x+(b.y+i)*(f.nx+1))throw Error('Snow index grouping changed')
+   b.original.set(ar.subarray(offset,offset+len),i*len)
+   ar.fill(ar[offset],offset,offset+len)
+  }
+  index.addUpdateRange(offset,len)
+ }
+ index.needsUpdate=true
+}
+function register75(f,x,y,left,bottom,right,top){
+ const p=f.pressure,key=x+y*p.tileCols,step=tile75*p.fine
+ const l=Math.max(x*step,left),r=Math.min((x+1)*step+1,p.cols,right)
+ const d=Math.max(y*step,bottom),t=Math.min((y+1)*step+1,p.rows,top)
+ if(l>=r||d>=t)return
+ const s=p.tiles.get(key)||restore75(f,key)||sector75(f,key,x,y),ext=s.rect
+ s.rect=ext?[Math.min(l,ext[0]),Math.min(d,ext[1]),Math.max(r,ext[2]),Math.max(t,ext[3])]:[l,d,r,t]
+ p.dirty.add(s)
+ const edge=3*p.fine,w=brick75*p.fine
+ const x0=Math.max(0,Math.floor((l-s.u-edge)/w)),y0=Math.max(0,Math.floor((d-s.v-edge)/w))
+ const x1=Math.min(Math.floor((s.width-2)/w),Math.floor((r-s.u+edge)/w))
+ const y1=Math.min(Math.floor((s.height-2)/w),Math.floor((t-s.v+edge)/w))
+ for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+  const id=i+8*j
+  if(!s.blocks.has(id))append75(f,s,id)
+ }
+ return s
+}
+function append75(f,s,id){
+ const p=f.pressure,bx=s.x+(id%8)*brick75,by=s.y+(id>>3)*brick75
+ const nx=Math.min(f.nx-bx,brick75),ny=Math.min(f.ny-by,brick75)
+ const block={x:bx,y:by,nx,ny,u:bx*p.fine,v:by*p.fine,w:nx*p.fine+1,h:ny*p.fine+1}
+ replace75(f,block);s.blocks.set(id,block);s.grow=true
+}
+function release75(f,s){
+ const o=s.mesh
+ if(!o)return
+ const gpu=f.scene75.renderer?.streams
+ if(gpu){
+  gpu.forget(o)
+  for(const attr of Object.values(o.geometry.attributes))gpu.drop(attr)
+  gpu.drop(o.geometry.index)
+ }
+ o.geometry.dispose()
+}
+function build75(f,s){
+ const p=f.pressure,nx=f.nx,stride=nx+1
+ let n=0,t=0
+ for(const b of s.blocks.values()){b.base=n;n+=b.w*b.h;t+=6*(b.w-1)*(b.h-1)}
+ const xyz=new Float32Array(3*n),uv=new Float32Array(2*n),normal=new Float32Array(3*n),rest=new Float32Array(n)
+ const cover=new Uint8Array(n),rgb=new Uint8Array(3*n).fill(255),ref=new Float32Array(n),indices=new (n>65535?Uint32Array:Uint16Array)(t)
+ const src=f.g.attributes,baseUV=src.uv.array,low=src.cover.array,z=f.z,baseNormal=src.normal.array
+ let cursor=0,existing=0
+ // Block insertion order is stable. Preserve existing vertices when another
+ // brick joins, then fill only the new area and reapply this step's deltas.
+ if(s.mesh){
+  const old=s.mesh.geometry,pa=old.attributes
+  existing=pa.position.count
+  xyz.set(pa.position.array);uv.set(pa.uv.array);normal.set(pa.normal.array)
+  cover.set(pa.cover.array);ref.set(pa.referencePoint.array);rest.set(s.rest)
+  indices.set(old.index.array);cursor=old.index.count
+ }
+ for(const b of s.blocks.values()){
+  if(b.base<existing)continue
+  for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){
+  const k=b.base+j*b.w+i,fx=b.x+i/p.fine,fy=b.y+j/p.fine
+  const a=Math.min(Math.floor(fx),nx-1),d=Math.min(Math.floor(fy),f.ny-1),base=a+stride*d
+  const u=fx-a,v=fy-d,other=u+v>1
+  const k0=other?base+stride+1:base,k1=other?base+stride:base+1,k2=other?base+1:base+stride
+  const w1=other?1-u:u,w2=other?1-v:v,w0=1-w1-w2
+  const height=z[k0]*w0+z[k1]*w1+z[k2]*w2
+  xyz[3*k]=f.x0+fx*f.step;xyz[3*k+1]=f.y0+fy*f.step
+  rest[k]=height;xyz[3*k+2]=rest[k]
+  for(let c=0;c<2;c++)uv[k*2+c]=baseUV[k0*2+c]*w0+baseUV[k1*2+c]*w1+baseUV[k2*2+c]*w2
+  cover[k]=Math.round(low[k0]*w0+low[k1]*w1+low[k2]*w2)
+  ref[k]=Math.round(fx)+Math.round(fy)*stride
+  for(let c=0;c<3;c++)normal[3*k+c]=baseNormal[3*k0+c]*w0+baseNormal[3*k1+c]*w1+baseNormal[3*k2+c]*w2
+  if(i+1===b.w||j+1===b.h)continue
+  indices[cursor++]=k;indices[cursor++]=k+1;indices[cursor++]=k+b.w
+  indices[cursor++]=k+b.w;indices[cursor++]=k+1;indices[cursor++]=k+b.w+1
+  }
+ }
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.BufferAttribute(xyz,3).setUsage(T.DynamicDrawUsage))
+ g.setAttribute('normal',new T.BufferAttribute(normal,3))
+ g.setAttribute('color',new T.BufferAttribute(rgb,3,true))
+ g.setAttribute('cover',new T.BufferAttribute(cover,1,true))
+ g.setAttribute('uv',new T.BufferAttribute(uv,2))
+ g.setAttribute('referencePoint',new T.BufferAttribute(ref,1))
+ g.setIndex(new T.BufferAttribute(indices,1))
+ g.computeBoundingBox();g.boundingBox.expandByScalar(16);g.boundingSphere=g.boundingBox.getBoundingSphere(new T.Sphere())
+ if(!s.mesh){
+  const o=new T.Mesh(g,s.m)
+  o.matrixAutoUpdate=false;o.renderOrder=2;o.receiveShadow=true
+  f.scene75.world.add(o);s.mesh=o
+ }else{
+  release75(f,s);s.mesh.geometry=g
+ }
+ s.rest=rest;s.grow=false;p.rebuilds++
+}
+function write75(f,s){
+ const p=f.pressure,[l,d,r,t]=s.rect,h=p.pitch,tex=s.texture,a=tex.image.data
+ const output=stage78(p,l,d,r,t),row=2*(r-l+2)
+ const delta=k=>output[k+1]-output[k]
+ for(let y=d;y<t;y++){
+  let k=((y-s.v)*s.width+l-s.u)*4
+  if(!f.scene75.renderer?.native)tex.addUpdateRange(k,4*(r-l))
+  for(let x=l;x<r;x++){
+   const j=(y-d+1)*row+2*(x-l+1)
+   const dx=(delta(j+2)-delta(j-2))/(2*h)
+   const dy=(delta(j+row)-delta(j-row))/(2*h)
+   const gain=.72/Math.sqrt(1+.5*(dx*dx+dy*dy))
+   a[k++]=half75((-dx*tx75-dy*ty75)*gain||0);a[k++]=half75((dx*ty75-dy*tx75)*gain||0)
+   a[k++]=half75(output[j]*31/255);a[k++]=half75(output[j+1]*106/255)
+  }
+ }
+ if(f.scene75.renderer?.native){
+  const e=tex.userData.rect75,x=l-s.u,y=d-s.v,x1=r-s.u,y1=t-s.v
+  tex.userData.rect75=e?[Math.min(e[0],x),Math.min(e[1],y),Math.max(e[2],x1),Math.max(e[3],y1)]:[x,y,x1,y1]
+ }
+ tex.needsUpdate=true;p.transfer+=8*(t-d)*(r-l)
+ const rebuilding=s.grow
+ if(rebuilding)build75(f,s)
+ {
+  const attr=s.mesh.geometry.attributes.position
+  for(const b of s.blocks.values()){
+   const x0=Math.max(l,b.u),y0=Math.max(d,b.v),x1=Math.min(r,b.u+b.w),y1=Math.min(t,b.v+b.h)
+   if(x0>=x1||y0>=y1)continue
+   for(let y=y0;y<y1;y++){
+    const start=b.base+(y-b.v)*b.w+x0-b.u
+    for(let x=x0;x<x1;x++){
+     const k=start+x-x0
+     attr.array[3*k+2]=s.rest[k]+delta((y-d+1)*row+2*(x-l+1))
+    }
+    if(!rebuilding)attr.addUpdateRange(3*start,3*(x1-x0))
    }
-   a[k*3+2]=z[k]+sum/256
   }
-  attr.addUpdateRange((j*(nx+1)+U)*3,(U2-U+1)*3)
+  attr.needsUpdate=true
  }
- for(let j=Math.max(1,V-1);j<=Math.min(ny-1,V2+1);j++){
-  for(let i=Math.max(1,U-1);i<=Math.min(nx-1,U2+1);i++){
-   const k=i+j*(nx+1),d=nx+1
-   const x=attr.getZ(k-1)-attr.getZ(k+1),y=attr.getZ(k-d)-attr.getZ(k+d)
-   const scale=1/Math.hypot(x,y,step*2)
-   norm.setXYZ(k,x*scale,y*scale,step*2*scale)
-  }
-  norm.addUpdateRange((j*(nx+1)+U-1)*3,(U2-U+3)*3)
- }
- attr.needsUpdate=norm.needsUpdate=true
- return foe?maxDepth:1
+ const e=s.saved
+ s.saved=e?[Math.min(e[0],l),Math.min(e[1],d),Math.max(e[2],r),Math.max(e[3],t)]:s.rect
+ s.rect=null
 }
-
+function dispose75(f,s){
+ for(const b of s.blocks.values())replace75(f,b,true)
+ if(s.mesh){f.scene75.world.remove(s.mesh);release75(f,s)}
+ s.texture.dispose();s.m.dispose()
+}
+// Only the drawable copies become dormant. Retain the original four-channel
+// pressure field, the order of occupied blocks and any shared-edge links.
+function sleep75(f,s){
+ const p=f.pressure
+ p.sleeping.set(s.key,{x:s.x,y:s.y,key:s.key,links:s.links,saved:s.saved,ids:Array.from(s.blocks.keys())})
+ p.tiles.delete(s.key)
+ dispose75(f,s)
+}
+function restore75(f,key){
+ const p=f.pressure,first=p.sleeping.get(key)
+ if(!first)return
+ const queue=[first]
+ for(let n=0;n<queue.length;n++){
+  const item=queue[n]
+  if(!p.sleeping.delete(item.key))continue
+  const s=sector75(f,item.key,item.x/tile75,item.y/tile75)
+  s.links=item.links;s.rect=item.saved
+  for(const id of item.ids)append75(f,s,id)
+  p.dirty.add(s)
+  for(const link of item.links){
+   const mate=p.sleeping.get(link)
+   if(mate)queue.push(mate)
+  }
+ }
+ return p.tiles.get(key)
+}
+function visible75(f,player,enemy){
+ if(!player)return
+ const p=f.pressure
+ const z=p.center75,ex=enemy?.x,ey=enemy?.y
+ if(!p.pending75&&z&&Math.abs(z.x-player.x)+Math.abs(z.y-player.y)<40&&
+   (ex==null?z.ex==null:Math.abs(z.ex-ex)+Math.abs(z.ey-ey)<40))return
+ p.center75={x:player.x,y:player.y,ex,ey}
+ const distance=(s,a)=>{
+  const u=(a.x-f.x0)/f.step-s.x,v=(a.y-f.y0)/f.step-s.y
+  const dx=Math.max(0,-u,u-tile75),dy=Math.max(0,-v,v-tile75)
+  return (dx*dx+dy*dy)*f.step*f.step
+ }
+ const near=s=>enemy?Math.min(distance(s,player),distance(s,enemy)):distance(s,player)
+ // An impression straddling two or four sectors must leave and return as
+ // one unit. Never drop just one side of a shared border.
+ const visited=new Set()
+ for(const key of p.tiles.keys()){
+  if(visited.has(key))continue
+  const group=new Set([key])
+  let keep=false
+  for(const k of group){
+   visited.add(k)
+   const s=p.tiles.get(k)
+   if(!s)continue
+   for(const link of s.links)group.add(link)
+   if(p.dirty.has(s)||near(s)<2400*2400)keep=true
+  }
+  if(!keep)for(const k of group){
+   const s=p.tiles.get(k)
+   if(s)sleep75(f,s)
+  }
+ }
+ let nearest=null,min=1800*1800,waiting=0
+ for(const s of p.sleeping.values()){
+  const d=near(s)
+  if(d>=1800*1800)continue
+  if(d<min){min=d;nearest=s}
+  waiting++
+ }
+ // Refill one connected group per frame to keep uploads bounded during a
+ // turn. A stamp always restores its own group immediately via register75.
+ if(nearest)restore75(f,nearest.key)
+ p.pending75=waiting>1
+}
+export function commit75(f,player,enemy){
+ const p=f.pressure
+ if(!p)return
+ const stride=p.fine*tile75
+ for(const [l,d,r,t] of p.marks){
+  const lo=Math.max(0,Math.floor((l-1)/stride)),hi=Math.min(p.tileCols-1,Math.floor(r/stride))
+  const y0=Math.max(0,Math.floor((d-1)/stride)),y1=Math.min(p.tileRows-1,Math.floor(t/stride))
+  let first
+  for(let y=y0;y<=y1;y++)for(let x=lo;x<=hi;x++){
+   const s=register75(f,x,y,l,d,r,t)
+   if(!s)continue
+   if(!first)first=s
+   else{first.links.add(s.key);s.links.add(first.key)}
+  }
+ }
+ p.marks.length=0
+ visible75(f,player,enemy)
+ for(const s of p.dirty)write75(f,s)
+ p.dirty.clear()
+}
+export function reset75(f){
+ const p=f.pressure
+ if(!p)return
+ for(const s of p.tiles.values())dispose75(f,s)
+ p.sleeping.clear();p.center75=null;p.pending75=false
+ p.dirty.clear();p.tiles.clear();p.pages.clear();p.marks.length=0;p.transfer=0;p.rebuilds=0
+}
+export function stampField(f,heel,toe,foe,power,side,frame){
+ return press75(f,heel,toe,foe?-1:side,frame)
+}
+export {compact75}

@@ -1,6 +1,6 @@
 # 雪阙 · ARC 071
 
-在雪地里与守卫交手，沿石阶登殿。浏览器优先使用 WebGPU，在设备不支持时使用 WebGL 2。两条渲染路径共用同一套模型、动作、音轨和战斗逻辑。画面由当前电脑生成，游玩时无需本地引擎、客户端或远程视频。
+在下广场的雪地里与守卫交手，开场相距 15 米。可在广场施展四种法术，沿石阶登殿。浏览器优先使用 WebGPU，在设备不支持时使用 WebGL 2。两条渲染路径共用同一套模型、动作、音轨和战斗逻辑。画面由当前电脑生成，游玩时无需本地引擎、客户端或远程视频。
 
 ## 试玩
 
@@ -10,8 +10,8 @@
 
 | 浏览器支持的纹理 | 入殿所需资源 | 计入后台补载 |
 | --- | ---: | ---: |
-| BC1、BC3、BC5 与 sRGB | 141 MiB | 514 MiB |
-| 兼容格式 | 135 MiB | 254 MiB |
+| BC1、BC3、BC5 与 sRGB | 224 MiB | 619 MiB |
+| 兼容格式 | 218 MiB | 359 MiB |
 
 表中未计入页面、载入预览和按视野调入的几何数据。载入时标有「实机预览」的画面来自同一浏览器版本，入殿时切换到实时渲染。浏览器允许本地缓存时会复用校验通过的加密分块，重新打开只需下载缺失或更新的分块。无痕窗口关闭、浏览器清理缓存或可用空间不足时可能需要重新下载。
 
@@ -58,7 +58,7 @@ WebGPU 使用独立的 WGSL 着色器、顶点和索引缓冲、图形与计算�
 clang --target=wasm32 -O3 -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=closest -Wl,--export=__heap_base -Wl,--initial-memory=262144 -Wl,--strip-all -o src/probes.wasm src/probes.c
 clang --target=wasm32 -O3 -ffp-contract=off -mbulk-memory -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=begin -Wl,--export=cue -Wl,--export=render -Wl,--export=bind -Wl,--export=__heap_base -Wl,--export=battle -Wl,--export=silence -Wl,--initial-memory=262144 -Wl,--strip-all -o src/acoustic.wasm src/acoustic.c
 clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=advance -Wl,--export=couple -Wl,-z,stack-size=131072 -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/fabric.wasm src/fabric.c
-clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=stage -Wl,--export=command -Wl,--export=beam -Wl,--export=scatterAt -Wl,--export=flight -Wl,--export=readMarks -Wl,--export=capacity -Wl,--export=dropped -Wl,--export=colorTable -Wl,--export=postGrades -Wl,--export=survey -Wl,--export=sampleSpace -Wl,--export=filterBody -Wl,--export=orderView -Wl,--export=orderRows -Wl,--export=orderCount -Wl,--export=orderCheck -Wl,--export=orders -Wl,--export=__heap_base -Wl,--initial-memory=8388608 -Wl,--max-memory=8388608 -Wl,--strip-all -o src/arcs.wasm src/arcs.c
+clang --target=wasm32 -std=c23 -fno-math-errno -ffp-contract=off -fno-builtin -nostdlib -O3 -fvisibility=hidden -Wl,--no-entry -Wl,--export-all -Wl,--initial-memory=50331648 -Wl,--strip-all -Wl,--stack-first -Wl,-z,stack-size=524288 src/arcs.c -o src/arcs.wasm
 clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=sweep -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/tresses.wasm src/tresses.c
 ```
 

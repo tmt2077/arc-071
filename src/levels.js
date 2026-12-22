@@ -62,7 +62,10 @@ export function stream(s,key){
  let serial=0,clock=0,frame=0,lastPose=v(1e7),lastQ=new T.Quaternion(),update=true,lastLens=0
  const frustum=new T.Frustum(),projection=new T.Matrix4(),expanded=new T.Matrix4(),model=new T.Matrix4(),eye=v()
  const source=new T.Matrix4(),box=new T.Box3(),copies=new Map()
+ const lowerWalk=new T.Box3(v(-5620,-5620,410),v(5620,2000,23000))
+ const lowerParts=new Set([417,429,433,434,436,441,442,443,445,446,447,448,473,474,475,476,477,478,481,545,546,553,556,557])
  const bvh=visibility()
+ const static68=staticRay68(bvh)
  const tempMesh=new T.Mesh(),cast=new T.Raycaster(),hits=[],sight=[]
  function group(base){
   let {part,base:offset,stride}=base.userData,entry=levels[part],g=base.geometry
@@ -101,8 +104,10 @@ export function stream(s,key){
     if(row.card)row.card.bound++
     else if(__TEST__)console.warn('unpaired range',part,e.slice(12,15))
    }
+   row.lower=lowerWalk.intersectsBox(box)
    if(row.mask!==65535)watch.tested++
-   if(row.r>76&&row.r<15000&&box.distanceToPoint(v(0,200,0))<12000&&row.category!==4&&mat.alphaTest<.001){sight.push(row);bvh.setup(row)}
+   if(row.r>76&&row.r<15000&&(row.lower||box.distanceToPoint(v(0,200,0))<12000)&&row.category!==4&&mat.alphaTest<.001){sight.push(row);bvh.setup(row)}
+   static68.add(row)
    set.list.push(row)
   }
   base.frustumCulled=false
@@ -526,7 +531,8 @@ export function stream(s,key){
     const centerDist=eye.distanceTo(q.sphere.center)
     const pixels=q.r*factor/Math.max(40,centerDist)
     if(pixels<.52||centerDist-q.r>418000)continue
-    if(!set.entry){set.batch[2].push(q);continue}
+    if(!set.entry||(!set.entry[1]&&!set.entry[2])){set.batch[2].push(q);continue}
+    const availableTop80=set.entry[1]?.[4]??set.entry[6]
     const d=q.box.distanceToPoint(eye),cat=q.category
     const main=Math.min(d,q.box.distanceToPoint(player)*.92+120)
     const bias=cat===3?1.34:cat===2?1.05:cat===0?.83:1
@@ -536,7 +542,7 @@ export function stream(s,key){
     const remain=scale*(q.active===0?1.17:1)
     let tier=2
     if(!beyond&&((weight<1160*remain&&measure>58)||(weight<1700*remain&&measure>355)||main<430*remain))tier=0
-    else if((measure>28&&weight<4850*scale)||(measure>74&&weight<10400*scale)||measure>288||main<1350*scale)tier=set.entry[2]?1:(!beyond&&weight<4640*scale&&measure>19&&set.entry[1][4]<95000?0:2)
+    else if((measure>28&&weight<4850*scale)||(measure>74&&weight<10400*scale)||measure>288||main<1350*scale)tier=set.entry[2]?1:(!beyond&&weight<4640*scale&&measure>19&&availableTop80<95000?0:2)
     if(beyond&&set.entry[2]&&pixels>87)tier=1
     if(beyond&&set.part>=203&&set.part<=205&&pixels>133&&centerDist-q.r<95000)tier=1
     if(set.entry[2]&&(set.part>=206&&set.part<=208||set.part===274)&&pixels>23/scale)tier=1
@@ -545,7 +551,7 @@ export function stream(s,key){
     const mountain=beyond&&pixels>23&&tier===1
     q.ridge=mountain
     q.steep=mountain&&centerDist<131000&&((set.part>=203&&set.part<=205)||set.part===225)
-    if(set.part>=236&&set.part<=253&&pixels>5&&set.entry[1][4]<51000){
+    if(set.part>=236&&set.part<=253&&pixels>5&&availableTop80<51000){
      // Keep the complete near mesh. Only use the intermediate surface if
      // meshopt's error, projected at the closest bound, falls below a third pixel.
      const error=set.entry[4]*q.stretch*factor/Math.max(d,1)
@@ -571,7 +577,7 @@ export function stream(s,key){
      // A few detailed eaves project better at the resident tier than the intermediate.
      // Skip that tier entirely and reserve dense transfers for larger silhouettes.
      const visibleEdge=pixels>Math.max(142,projected*1.8)
-     tier=!beyond&&main<6200*remain&&visibleEdge&&main<Math.max(2300,scale*1440000/set.entry[1][4]*1140)?0:2
+     tier=!beyond&&main<6200*remain&&visibleEdge&&main<Math.max(2300,scale*1440000/availableTop80*1140)?0:2
     }
     // A resident silhouette error well under a pixel does not need a streamed
     // draw. Retain full density close by and preserve the thin skyline.
@@ -590,9 +596,19 @@ export function stream(s,key){
      if(tier===1)q.ridge=true
     }
     if(!strong&&filter<.96&&q.band===2&&!q.steep&&pixels<22/filter&&q.r<12000)tier=2
+    // Keep openwork and threshold silhouettes. Render the large roof in
+    // its inspected intermediate tier until its projected error is visible.
+    if(q.lower&&lowerParts.has(set.part)){
+     const detail=(pixels>Math.max(17,projected*.62)&&main<8300*remain)||main<1320*remain
+     if(detail){
+      const coarse=set.entry[2]&&main>1260&&set.entry[4]*q.stretch*factor/Math.max(d,1)<(q.active===0?.68:.83)
+      tier=coarse?1:0
+     }
+    }
+    if(tier===0&&!set.entry[1])tier=1
     if(tier===2){if(q.active!==2)stats.changes++;q.active=2;set.batch[2].push(q);continue}
     if(tier<2){
-     if(set.entry[2]&&set.entry[1][4]>320000&&!set.tiers[0])want(q,1,.12+score*.74)
+     if(set.entry[2]&&availableTop80>320000&&!set.tiers[0])want(q,1,.12+score*.74)
      want(q,tier,score+set.entry[1+tier][1]/(tier===0?1800000:3400000))
     }
     q.d=d;q.area=measure;q.want=tier;q.order=score
@@ -611,7 +627,7 @@ export function stream(s,key){
    if(level<2)wanted++
    for(;level<2;level++){
     if(!set.tiers[level])continue
-    const cost=set.entry[1+((set.part>=236&&set.part<=253)?0:level)][4]
+    const cost=set.entry[1+((set.entry[1]&&set.part>=236&&set.part<=253)?0:level)][4]
     if(q.contour&&(level===1||!set.entry[2]))break
     if(level===1&&(q.steep||set.part===278&&q.d<5000))break
     if(level===1&&q.ridge&&cost<=ridgeBudget){ridgeBudget-=cost;break}
@@ -687,7 +703,54 @@ export function stream(s,key){
   }
   return {w,h,removed,full,slim,changed,total,peak,rect:[x0,y0,x1,y1],candidates}
  }
- return {refresh,stats,sets,ranges,prime,collision,probe:__TEST__?probeVisibility:null,
+ return {refresh,stats,sets,ranges,prime,collision,beam68:static68.trace,probe:__TEST__?probeVisibility:null,
   limit:__TEST__?n=>{forceLimit=n;update=true}:null,inspect:__TEST__?inspect:null,clear:()=>{update=true}}
 }
 
+// Use the permanent indexed triangles. The camera's radius, near clamp,
+// occluder catch-up and view-dependent draw list do not affect a shot.
+function staticRay68(bvh){
+ const columns=new Map(),wide=[]
+ const origin=v(),heading=v(),ray=new T.Ray(origin,heading)
+ const tile=1152
+ let serial=0,closest=0
+ function add(q){
+  // Geometries registered by stream() are static architecture. Exclude
+  // distant cards and cutout foliage just as the camera visibility pass does.
+  if(q.set.fold||q.category===4||q.set.base.material.alphaTest>.00099)return
+  const lo=q.box.min,hi=q.box.max
+  const x0=Math.floor(lo.x/tile),x1=Math.floor(hi.x/tile)
+  const z0=Math.floor(lo.z/tile),z1=Math.floor(hi.z/tile)
+  if((x1-x0+1)*(z1-z0+1)>25){wide.push(q);return}
+  for(let a=x0;a<=x1;a++)for(let b=z0;b<=z1;b++){
+   const key=a*65536+b
+   let slot=columns.get(key)
+   if(!slot){slot=[];columns.set(key,slot)}
+   slot.push(q)
+  }
+ }
+ function walk(list){
+  if(!list)return
+  for(let i=0;i<list.length;i++){
+   const q=list[i]
+   if(q.beamTest68===serial)continue
+   q.beamTest68=serial
+   if(q.box.distanceToPoint(origin)>closest||!ray.intersectsBox(q.box))continue
+   if(!q.partition)bvh.setup(q)
+   closest=bvh.closest(q,ray,origin,heading,closest,8.000001,closest,0)
+  }
+ }
+ function trace(a,d,limit){
+  if(limit<=8||!d.lengthSq())return limit
+  // Native (forward,right,up) -> Three (right,up,-forward).
+  origin.set(a.y,a.z,-a.x);heading.set(d.y,d.z,-d.x).normalize()
+  const ex=origin.x+limit*heading.x,ez=origin.z+limit*heading.z
+  const x0=Math.floor(Math.min(origin.x,ex)/tile),x1=Math.floor(Math.max(origin.x,ex)/tile)
+  const z0=Math.floor(Math.min(origin.z,ez)/tile),z1=Math.floor(Math.max(origin.z,ez)/tile)
+  serial++;closest=limit
+  for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)walk(columns.get(x*65536+z))
+  walk(wide)
+  return closest
+ }
+ return {add,trace}
+}
