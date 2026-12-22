@@ -11,7 +11,7 @@ const reserve74={
  51:3072,54:1536,57:32,58:192,59:192,60:2048,61:2816,62:320,
  69:72,70:20,71:128,72:48,73:48,74:48,75:16,76:48,77:1792,
  78:160,79:12,80:256,81:64,82:64,83:27392,84:64,86:32,87:32,
- 88:320,89:32,90:416,91:80,92:128,93:40,94:20,95:96,96:96
+ 88:320,89:32,90:416,91:80,92:128,93:40,94:20,95:96,96:96,97:16,98:20,99:16
 }
 const sprite74=[69,69,69,71,72,73,74,76,75,77,77,77,69,69]
 const attr74=['position','uv','tint','phase']
@@ -67,11 +67,12 @@ function install74(item,n){
  geo.setAttribute('uv',new T.BufferAttribute(uv,2))
  geo.setAttribute('st',geo.attributes.uv)
  geo.setAttribute('tint',new T.BufferAttribute(new Float32Array(4*vertices),4))
- geo.setAttribute('phase',new T.BufferAttribute(new Float32Array(2*vertices),2))
+ const dim186=item.id>=97?3:2;geo.setAttribute('phase',new T.BufferAttribute(new Float32Array(dim186*vertices),dim186))
  geo.setDrawRange(0,0)
  const writers=[]
+ if(item.id>=97)geo.setAttribute('axis187',new T.BufferAttribute(new Float32Array(3*vertices),3))
  let bytes=index.byteLength
- for(const name of attr74){
+ for(const name of (item.id>=97?[...attr74,'axis187']:attr74)){
   const a=geo.attributes[name]
   bytes+=a.array.byteLength
   if(name==='uv'&&topology)continue
@@ -101,7 +102,7 @@ export function geometry74(fx,materials,forkBytes,options={}){
  const entries={},batches=[],loss={},unknown={}
  const stats={frames:0,grows:0,bytes:0,active:0,vertices:0,indices:0,upload:0,peakVertices:0,peakIndices:0}
  const fork=pick74(materials,78)||pick74(materials,79)?forks74(forkBytes):null
- for(let id=0;id<98;id++){
+ for(let id=0;id<100;id++){
   const mat=pick74(materials,id)
   if(!mat)continue
   const topology=fork?.[id]??null
@@ -178,7 +179,7 @@ export function geometry74(fx,materials,forkBytes,options={}){
  const A=new T.Vector3(),B=new T.Vector3(),H=new T.Vector3(),U=new T.Vector3()
  const P=new T.Vector3(),Q=new T.Vector3(),R=new T.Vector3(),S=new T.Vector3()
  const c0=new T.Color()
- function quad(id,a,b,ca,cb,t,strip){
+ function quad(id,a,b,ca,cb,t,strip,lum186=0,flip187=0){
   const grid=cells74(id),last=grid*grid-1
   const f=Math.max(0,Math.min(1,t))*last,i0=Math.floor(f),frac=f-i0
   const steps=grid>1?2:1
@@ -195,19 +196,30 @@ export function geometry74(fx,materials,forkBytes,options={}){
    const {position,uv,tint,phase}=item.geo.attributes
    position.setXYZ(j,P.x,P.y,P.z);position.setXYZ(j+1,Q.x,Q.y,Q.z)
    position.setXYZ(j+2,R.x,R.y,R.z);position.setXYZ(j+3,S.x,S.y,S.z)
-   uv.setXY(j,u,v);uv.setXY(j+1,u,v+span);uv.setXY(j+2,u+span,v+span);uv.setXY(j+3,u+span,v)
+   if(id>=97){
+    const ax187=H.z/Math.max(.00001,H.length())*(flip187&1?-1:1)
+    const by187=U.z/Math.max(.00001,U.length())*(flip187&2?1:-1)
+    const nz187=right.y*up.x-right.x*up.y
+    for(let k=0;k<4;k++)item.geo.attributes.axis187.setXYZ(j+k,ax187,by187,nz187)
+   }
+   if(flip187){
+    const left=flip187&1?u+span:u,top=flip187&2?v+span:v
+    const right187=flip187&1?u:u+span,bottom=flip187&2?v:v+span
+    uv.setXY(j,left,top);uv.setXY(j+1,left,bottom);uv.setXY(j+2,right187,bottom);uv.setXY(j+3,right187,top)
+   }else uv.setXY(j,u,v);uv.setXY(j+1,u,v+span);uv.setXY(j+2,u+span,v+span);uv.setXY(j+3,u+span,v)
    for(let i=0;i<4;i++){
     const c=i<2?ca:cb
-    tint.setXYZW(j+i,channel74(c.r),channel74(c.g),channel74(c.b),channel74((i<2?a:b)*gain))
+    if(id>=97)tint.setXYZW(j+i,c.r,c.g,c.b,(i<2?a:b)*gain)
+    else tint.setXYZW(j+i,channel74(c.r),channel74(c.g),channel74(c.b),channel74((i<2?a:b)*gain))
     let gap158=0
-    if(id===72||id===73||id===97){
+    if(id===72||id===73||id>=97){
      const vertex158=i===0?P:i===1?Q:i===2?R:S
-     const z158=(id===97?entries[72]:item).terrain26?.floor?.(vertex158.x,vertex158.y)
+     const z158=(id>=97?entries[72]:item).terrain26?.floor?.(vertex158.x,vertex158.y)
      const d158=Number.isFinite(z158)?(vertex158.z-z158)/Math.max(3,eye.z-z158):1
      const ratio161=id===72?594/150:id===73?239/300:1
-     gap158=d158<=0||d158>=1?d158:d158*ratio161/(1+d158*(ratio161-1))
+     gap158=id>=97||d158<=0||d158>=1?d158:d158*ratio161/(1+d158*(ratio161-1))
     }
-    phase.setXY(j+i,id>=42?t:0,gap158)
+    if(id>=97)phase.setXYZ(j+i,t,gap158,lum186);else phase.setXY(j+i,id>=42?t:0,gap158)
    }
   }
  }
@@ -230,8 +242,8 @@ export function geometry74(fx,materials,forkBytes,options={}){
    P.copy(S);Q.copy(R)
   }
  }
- function sprite(id,p,w,h,theta,c,a,t=0){
-  if(id!==9){
+ function sprite(id,p,w,h,theta,c,a,t=0,lum186=0,flip187=0){
+  if(id!==9&&id<97){
    const z=H.crossVectors(right,up).dot(U.subVectors(p,eye)),r=Math.max(w,h)
    const lo=Math.max(34,.39*r),hi=Math.max(143,1.63*r)
    const weight=Math.max(0,Math.min(1,(z-lo)/(hi-lo)))
@@ -242,7 +254,7 @@ export function geometry74(fx,materials,forkBytes,options={}){
   U.copy(up).multiplyScalar(x*h).addScaledVector(right,-y*h)
   P.copy(p).sub(H).add(U);Q.copy(p).sub(H).sub(U)
   R.copy(p).add(H).sub(U);S.copy(p).add(H).add(U)
-  quad(id,a,a,c,c,t,false)
+  quad(id,a,a,c,c,t,false,lum186,flip187)
  }
  function mark(row,x,motion,foe,e){
   const k=row[x]

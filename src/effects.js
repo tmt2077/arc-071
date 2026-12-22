@@ -1,3 +1,4 @@
+import {uploadInstances} from './gpu-geometry.js'
 import {clay108} from './clay108.js'
 import {groundStrokes104} from './skid104.js'
 const body22=Float32Array.from([1,2.00705361,4.01737595,6.0652914,8.11649227,10.1849384,12.2534323,14.3220787,16.3842831,18.4327965,20.465126,22.473175,24.4520454,26.3993053,28.3011341,30.1672668,31.9684696,33.7331467,35.4101334,37.0530205,38.5822144,40.0829849,41.4407959,42.77911,43.9419556,45.0893631,46.04179,46.9673996,47.6963768,48.3765984,48.8618011,49.2730522,49.4941444,49.6386757,49.6470985,49.6447601,49.6287193,49.6059456,49.5769539,49.5403442,49.4986534,49.448494,49.3943481,49.3309288,49.2645836,49.1881905,49.1098862,49.0208092,48.9307976,48.8293266,48.7269554,48.6142731,48.4998322,48.3761864,48.2499695,48.1156082,47.9778976,47.8330727,47.6841583,47.5291138,47.3692856,47.2042732,47.0338135,46.8590813,46.6782837,46.4940758,46.3032265,46.1097908,45.9091797,45.706768,45.496685,45.2855492,45.0662727,44.8463249,44.6184807,44.389679,44.1538506,43.9164734,43.6729088,43.4272499,43.1762009,42.9225464,42.6642609,42.4028969,42.1376228,41.8688431,41.5968246,41.3209114,41.0424004,40.7596474,40.4748917,40.185585,39.8948364,39.5992584,39.3027611,39.0012054,38.6992111,38.3919601,38.0843124,37.7720642,37.459053,37.1420479,36.8239632,36.5024567,36.1795845,35.853817,35.5264473,35.1966705,34.8650932,34.5315552,34.1960487,33.8590012,33.5198631,33.1795502,32.8370667,32.4937401,32.1481934,31.8020935,31.453783,31.1051693,30.7543755,30.40341,30.050499,29.6973763,29.3426933,28.9877052,28.6314983,28.2749348,27.91745,27.5595932,27.2010784,26.8422203,26.4829254,26.123354,25.7635288,25.403532,25.0434227,24.6832867,24.3231373,23.9631519,23.6032181,23.2436714,22.884201,22.525383,22.1666222,21.808815,21.4511032,21.0945034,20.7381382,20.3829937,20.0282574,19.6748161,19.3219986,18.9705086,18.6198978,18.2706089,17.922493,17.5756474,17.2303123,16.8861637,16.5439014,16.2026978,15.8637991,15.5257959,15.1905384,14.8559675,14.5246449,14.1937656,13.8666687,13.539897,13.2171421,12.8949184,12.5765982,12.2592144,11.9455795,11.6333227,11.3246145,11.0177746,10.7142563,10.4131212,10.1150227,9.81987667,9.52745628,9.23859024,8.95209503,8.66979599,8.38947392,8.11402988,7.84012651,7.57182503,7.30459213,7.04372978,6.78342247,6.53027296,6.27771664,6.03198481,5.78747845,5.54940939,5.31323862,5.08308363,4.85553694,4.63353777,4.41490126,4.20131254,3.99187636,3.78694177,3.58699608,3.39097238,3.2008028,3.01392865,2.83382058,2.65634608,2.48659468,2.31877589,2.15966272,2.00173831,1.85355115,1.7061857,1.56880307,1.4326961,1.30595887,1.1813978,1.06555033,0.952820182,0.848112822,0.74750334,0.654184401,0.565983653,0.484301507,0.408797592,0.339000612,0.276482791,0.218821317,0.169574589,0.124290995,0.0886055976,0.0559542067,0.0341201276,0.0143492846,0.00664913468])
@@ -27,11 +28,12 @@ export class Effects{
   this.glow=new T.PointLight(0xffcf82,0,760,2)
   this.root.add(this.glow)
   this.volley=81791;this.shots=[];this.dust=[];this.labels=[];this.history=[]
+  this.beamDirection=v();this.shotTail=v()
   this.unit=new T.CylinderGeometry(.55,1,1,9,1,true)
   this.steel=new T.MeshStandardMaterial({color:0x86a7bc,emissive:0x243745,metalness:.8,roughness:.23,side:T.DoubleSide})
   this.sparkMat=new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})
   this.spark=new T.InstancedMesh(this.unit,this.sparkMat,820);this.spark.frustumCulled=false;this.spark.count=0
-  this.spark.setColorAt(0,new T.Color(1,1,1));this.root.add(this.spark);this.tmp=new T.Object3D()
+  this.spark.setColorAt(0,new T.Color(1,1,1));this.root.add(this.spark);this.tmp=new T.Object3D();this.sparkDirection=new T.Vector3();this.sparkColor=new T.Color()
   this.ribbon=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:0xffdaa8,transparent:true,opacity:.34,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}))
   this.ribbon.geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(16*6),3))
   const tris=[];for(let i=0;i<30;i+=2)tris.push(i,i+1,i+2,i+1,i+3,i+2)
@@ -251,8 +253,8 @@ export class Effects{
     }
     const caster=(s.second||p).rig
     s.p.copy(caster.pin('eye_m_01'))
-    const from=caster.pin(s.origin),aim=e.hp?target(e):s.end.clone()
-    const dir=sweep?caster.opticalAxis():aim.clone().sub(from).normalize()
+    const from=caster.pin(s.origin)
+    const dir=sweep?caster.opticalAxis():this.beamDirection.subVectors(e.hp?target(e):s.end,from).normalize()
     s.src.copy(from)
     // The native environment is the only visual stop. Damage uses the
     // same finite ray with its existing independent cooldown and radius.
@@ -289,7 +291,7 @@ export class Effects{
     if(s.age<s.wait){s.end.copy(pt);continue}
     if(!s.dir)s.dir=s.end.clone().sub(s.src).normalize()
     const length=s.speed*Math.min(dt,s.age-s.wait)
-    const end=s.p.clone().addScaledVector(s.dir,length)
+    const end=this.shotTail.copy(s.p).addScaledVector(s.dir,length)
     touch??=capsule(e)
     const near=e.hp?touch(s.p,end,39):null
     if(near){
@@ -421,13 +423,16 @@ export class Effects{
   const count=Math.min(this.dust.length,820)
   this.spark.count=count
   for(let i=0;i<count;i++){
-   const f=this.dust[i],t=1-f.age/f.life,o=this.tmp
-   o.position.copy(f.p);o.scale.set(f.size*t,Math.max(2,f.v.length()*.057)*t,f.size*t)
-   o.quaternion.setFromUnitVectors(Y,f.v.clone().normalize());o.updateMatrix()
-   this.spark.setMatrixAt(i,o.matrix);this.spark.setColorAt(i,f.color.clone().multiplyScalar(t))
+   const f=this.dust[i],t=1-f.age/f.life,o=this.tmp,speed=f.v.length()
+   o.position.copy(f.p);o.scale.set(f.size*t,Math.max(2,speed*.057)*t,f.size*t)
+   o.quaternion.setFromUnitVectors(Y,this.sparkDirection.copy(f.v).multiplyScalar(1/(speed||1)));o.updateMatrix()
+   this.spark.setMatrixAt(i,o.matrix);this.spark.setColorAt(i,this.sparkColor.copy(f.color).multiplyScalar(t))
   }
-  this.spark.instanceMatrix.needsUpdate=true
-  if(this.spark.instanceColor)this.spark.instanceColor.needsUpdate=true
+  if(count){
+   const native=this.s.renderer.native
+   uploadInstances(this.spark.instanceMatrix,count,native)
+   if(this.spark.instanceColor)uploadInstances(this.spark.instanceColor,count,native)
+  }
  }
 }
 

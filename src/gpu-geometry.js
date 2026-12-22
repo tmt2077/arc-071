@@ -1,5 +1,15 @@
 // Vertex streams retain the original precision. A three-component SNORM8
 // vector uses the first three components of a four-byte WebGPU attribute.
+// The batch rewrites every active row before draw, starting at index zero.
+export function uploadInstances(attribute,count,native){
+ if(native){
+  const range=attribute.activeUpload??={start:0,count:0}
+  range.count=count*attribute.itemSize
+  attribute.clearUpdateRanges()
+  attribute.updateRanges.push(range)
+ }
+ attribute.needsUpdate=true
+}
 export function geometryBuffers(renderer){
  const {device,memory}=renderer,usage=GPUBufferUsage
  const entries=new WeakMap(),arrays=new WeakMap(),descriptors=new Map()

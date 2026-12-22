@@ -39,6 +39,33 @@ function partition(g){
 }
 export function visibility(){
  const models=new WeakMap(),ray=new T.Ray(),a=v(),b=v(),c=v(),hit=v(),work=[],diff=v()
+ const inverse=v()
+ function intersects(node,limit){
+  const {min,max}=node.b,o=ray.origin
+  const {x,y,z}=inverse
+  let a=((x>=0?min.x:max.x)-o.x)*x,b=((x>=0?max.x:min.x)-o.x)*x
+  const c=((y>=0?min.y:max.y)-o.y)*y,d=((y>=0?max.y:min.y)-o.y)*y
+  if(a>d||c>b)return false
+  if(c>a||a!==a)a=c
+  if(d<b||b!==b)b=d
+  const e=((z>=0?min.z:max.z)-o.z)*z,f=((z>=0?max.z:min.z)-o.z)*z
+  if(a>f||e>b)return false
+  if(e>a||a!==a)a=e
+  if(f<b||b!==b)b=f
+  return !(b<0||a>limit)
+ }
+ function beamScale(matrix,dir){
+  const m=matrix.elements,{x,y,z}=dir
+  if(m[3]||m[7]||m[11]||m[15]!==1)return 0
+  const a=m[0]*x+m[4]*y+m[8]*z,b=m[1]*x+m[5]*y+m[9]*z,c=m[2]*x+m[6]*y+m[10]*z
+  const scale=Math.sqrt(a*a+b*b+c*c)/dir.lengthSq()
+  return Number.isFinite(scale)?scale:0
+ }
+ function beamLimit(distance,scale){
+  const t=distance*scale
+  // Include boxes at the world-to-local cut despite floating point error.
+  return t+Math.max(.0001,Math.abs(t)*1e-8)
+ }
  function setup(row){
   const geometry=row.set.base.geometry
   const key=geometry.index
@@ -48,12 +75,15 @@ export function visibility(){
  }
  function closest(q,worldRay,focus,front,prev,near,far,margin){
   ray.copy(worldRay).applyMatrix4(q.toLocal)
+  inverse.set(1/ray.direction.x,1/ray.direction.y,1/ray.direction.z)
+  const scale=margin===0?beamScale(q.toLocal,worldRay.direction):0
+  let limit=scale?beamLimit(Math.min(prev,far),scale):Infinity
   const {tree,order,ix,xyz}=q.partition
   let count=0
   work[count++]=tree
   while(count){
    const n=work[--count]
-   if(!ray.intersectsBox(n.b))continue
+   if(!intersects(n,limit))continue
    if(n.l){work[count++]=n.l;work[count++]=n.r;continue}
    for(let j=n.lo;j<n.hi;j++){
     const t=order[j]*3
@@ -63,6 +93,7 @@ export function visibility(){
      const d=diff.subVectors(hit,worldRay.origin).dot(worldRay.direction)
      if(d<near||d>far)continue
      prev=Math.min(prev,margin===0?d:Math.max(margin===18?58:125,diff.subVectors(hit,focus).dot(front)-margin))
+     if(scale)limit=beamLimit(Math.min(prev,far),scale)
     }
    }
   }

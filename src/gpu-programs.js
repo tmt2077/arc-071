@@ -106,8 +106,10 @@ export async function programs(r){
    else if(name==='directionalShadowMap')t=sun?.map?.depthTexture
    else t=p.u[name]?.value||m[name]||(name==='envMap'?scene.environment:null)
    if(!t?.isTexture)throw Error('Texture '+name+' missing at stage '+prog.index)
+   const old=refs[i]
+   if(old?.owner100===t&&(old.version===t.version||old.rendered||t.renderTarget))continue
    const record=images.get(t)
-   if(refs[i]!==record){changed=true;refs[i]=record}
+   if(old!==record){changed=true;refs[i]=record}
   }
   if(changed){
    // Cache by ordered resource identity, scoped to the program and device.
@@ -139,13 +141,17 @@ export async function programs(r){
   }
   return cache.group
  }
+ const latest183=new WeakMap()
  function setup(g,m,o,scene,face,target,negative){
-  const p=plan(m,r)
   const stamp=face+(+!!target.rt)*4+target.ms*8+(+negative)*64+(+!!target.depth)*128+(target.fmt==='rgba16float'?256:0)
+  const hint=latest183.get(o)
+  if(hint&&hint.mat===m&&hint.g===g&&hint.draws[stamp])return hint.draws[stamp]
+  const p=plan(m,r)
   let a=p.web
   if(!a)p.web=a=new WeakMap()
   let draws=a.get(o)
   if(!draws||draws.geometry!==g){draws={geometry:g};a.set(o,draws)}
+  if(!Array.isArray(o.material))latest183.set(o,{mat:m,g,draws})
   if(draws[stamp])return draws[stamp]
   const key=family(p,m,o,g,scene,!target.rt,face)
   const pair=(!r.bc&&data.keys[key+'-compat'])||data.keys[key]
@@ -159,13 +165,34 @@ export async function programs(r){
   const fields=store[f.index]??={}
   return draws[stamp]={p,v,f,fields,pipe,streamsForDraw,vtex:{refs:[]},ftex:{refs:[]}}
  }
+ const before183=T.Object3D.prototype.onBeforeRender,after183=T.Object3D.prototype.onAfterRender
+ const material183=T.Material.prototype.onBeforeRender
+ let epoch183=0
  function issue(pass,state,target,scene,sun,row,face){
   const {m,o,g}=row,entry=setup(g,m,o,scene,face,target,row.negative)
   if(state.pipe!==entry.pipe){pass.setPipeline(entry.pipe);state.pipe=entry.pipe}
   const {v,f,p,fields,streamsForDraw}=entry
   params.bind(pass,v,f,m,o,p,face,fields)
-  const vg=textureGroup(entry.vtex,v,p,m,o,scene,sun)
-  const fg=textureGroup(entry.ftex,f,p,m,o,scene,sun)
+  const custom=o.onBeforeRender!==before183||o.onAfterRender!==after183||m.onBeforeRender!==material183
+  if(custom||!state.epoch183)state.epoch183=++epoch183
+  let vg,fg
+  if(!custom&&!o.isSkinnedMesh&&m.isMeshStandardMaterial&&o.material===m){
+   const stamp=state.epoch183
+   if(!v.textures.length)vg=nullGroup
+   else if(p.epoch183===stamp&&p.vertex183===v)vg=p.group183
+   else{
+    vg=textureGroup(entry.vtex,v,p,m,o,scene,sun)
+    p.group183=vg;p.vertex183=v;p.epoch183=stamp
+   }
+   if(fields.epoch183===stamp)fg=fields.group183
+   else{
+    fg=textureGroup(entry.ftex,f,p,m,o,scene,sun)
+    fields.group183=fg;fields.epoch183=stamp
+   }
+  }else{
+   vg=textureGroup(entry.vtex,v,p,m,o,scene,sun)
+   fg=textureGroup(entry.ftex,f,p,m,o,scene,sun)
+  }
   if(state.v!==vg){pass.setBindGroup(1,vg);state.v=vg}
   if(state.f!==fg){pass.setBindGroup(2,fg);state.f=fg}
   streams.bind(pass,streamsForDraw,state)

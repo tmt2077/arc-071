@@ -29,18 +29,18 @@ export function stage(canvas,backend=null){
  world.matrixWorldNeedsUpdate=true
  scene.add(world)
  const sky=new T.HemisphereLight(new T.Color(.583,.761,1),new T.Color(.667,.777,.992),3.76)
- const sun=new T.DirectionalLight(new T.Color(.976,.969,.776),20.55)
- const origin=view(v(-6200,-85,-1164)),offset=view(v(-.51,.75,.44)).multiplyScalar(24000)
+ const sun=new T.DirectionalLight(new T.Color(.976,.969,.776),19.105817)
+ const origin=view(v(-6200,-85,-1164)),offset=view(v(0.301985862,0.829699338,0.469471563)).multiplyScalar(24000)
  sun.target.position.copy(origin);sun.position.copy(origin).add(offset)
  sun.castShadow=true;sun.shadow.mapSize.set(renderer.capabilities.maxTextureSize>=6144?6144:4096,4096)
- Object.assign(sun.shadow.camera,{left:-17400,right:17400,top:10600,bottom:-10600,near:100,far:52000})
+ Object.assign(sun.shadow.camera,{left:-17400,right:17400,top:12500,bottom:-11200,near:100,far:52000})
  sun.shadow.camera.updateProjectionMatrix()
  sun.shadow.bias=-.000037;sun.shadow.normalBias=3.4;sun.shadow.radius=10.4
  sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true
  const fill=new T.DirectionalLight(0xcadffb,.55)
  const portrait=new T.PointLight(0xfff8f2,0,730,2)
  scene.add(sky,sun,sun.target,fill,fill.target,portrait)
- const sunvec=offset.clone().normalize()
+ const sunvec=view(v(-.51,.75,.44)).normalize()
  // The sky receives completed ranges from a separate radiance integration.
  const dome=new T.Mesh(new T.SphereGeometry(448000,48,24),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,uniforms:{dir:{value:sunvec},t:{value:0}},
@@ -368,13 +368,13 @@ export function terrain(s){
  s.plazaSnow91=fields[2]
  landscape(s,layer('field'),curb97)
  s.highlands=ranges(s,layer('ridge'))
+ const rise=(x,a,b,h)=>clamp((x-a)/(b-a))*h
  function floor(x,y){
   if(x< -9290)return fields[2].height(clamp(x,-22200,-9290),clamp(y,-5120,5119.99))
   if(x< -955)return stairs(x,y)
   const low=fields[0].height(x,y)
   if(x<600)return low
-  const ramp=(a,b,h)=>clamp((x-a)/(b-a))*h
-  const high=ramp(670,1850,481)+ramp(3200,3815,231)+ramp(6080,6620,193)+ramp(6870,6990,29)
+  const high=rise(x,670,1850,481)+rise(x,3200,3815,231)+rise(x,6080,6620,193)+rise(x,6870,6990,29)
   return Math.max(fields[1].height(x,y),mix(low,high,smooth(x,600,680)))
  }
  function active75(x,y){

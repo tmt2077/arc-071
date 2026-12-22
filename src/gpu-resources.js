@@ -104,9 +104,22 @@ export function images(renderer){
   })
   samplers.set(key,obj);return obj
  }
+ // A binding loses its identity on replacement, disposal or promotion.
+ // Use actual objects, not potentially repeated image identifiers.
+ function attach100(image,record){
+  const old=bindings.get(image)
+  if(old)old.owner100=null
+  record.owner100=image
+  bindings.set(image,record)
+ }
+ function detach100(image){
+  const old=bindings.get(image)
+  if(old)old.owner100=null
+  bindings.delete(image)
+ }
  function wrap(image,tex,dim,levels){
   const record={tex,dim,levels,view:tex.createView({dimension:dim}),samp:image?sampler(image):null,one:[],version:-1}
-  if(image)bindings.set(image,record)
+  if(image)attach100(image,record)
   return record
  }
  function layer(record,l=0,f=0){
@@ -153,8 +166,8 @@ export function images(renderer){
   frames.set(rt,rec)
   function remove(){
    rt.removeEventListener('dispose',remove)
-   frames.delete(rt);bindings.delete(t)
-   if(rt.depthTexture)bindings.delete(rt.depthTexture)
+   frames.delete(rt);detach100(t)
+   if(rt.depthTexture)detach100(rt.depthTexture)
    for(const part of [target.tex,rec.attachment,rec.depth?.tex,rec.resolved?.tex])if(part)memory.release(part)
   }
   rt.addEventListener('dispose',remove)
@@ -167,7 +180,7 @@ export function images(renderer){
  function releaseImage(e){
   const t=e.target;t.removeEventListener('dispose',releaseImage)
   const binding=bindings.get(t)
-  if(binding){memory.release(binding.tex);bindings.delete(t)}
+  if(binding){memory.release(binding.tex);detach100(t)}
  }
  // Write compressed 4x4 block rows to a private texture. Publish the new
  // view only after all its levels have reached the queue, so a simultaneous
@@ -228,7 +241,7 @@ export function images(renderer){
     generate(commands,rec);queue.submit([commands.finish()])
     rec.samp=sampler(t);rec.version=t.version
     if(__TEST__)rec.streamed=true
-    bindings.set(t,rec);t.addEventListener('dispose',releaseImage)
+    attach100(t,rec);t.addEventListener('dispose',releaseImage)
     image.data=null
    }
   }

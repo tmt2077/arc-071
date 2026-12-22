@@ -2,7 +2,13 @@ import * as T from 'three'
 import {v,local,clamp,mix,smooth} from './loader.js'
 // All releases are in the montage's local time. Resolve on the posed sample,
 // irrespective of collision queries, target survival, frame rate or hit stop.
+
+async function inflate186(text){
+ const bytes=Uint8Array.from(atob(text),s=>s.charCodeAt(0))
+ return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
+}
 export async function groundStrokes104(fx,b){
+ const emit186=new Float32Array(await inflate186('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'))
  const [data,albedo,normal]=b.data.skid104,raw=b.get(data)
  const bytes=raw.byteOffset%4?raw.slice():raw
  const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
@@ -163,6 +169,7 @@ export async function groundStrokes104(fx,b){
    surface.sprite(6,flake151,half,half,get(7)*Math.PI/23040,snowTint151,opacity,get(6)/(15*256))
   }
  }
+ const mirror187='00000000000000000100032032331113130202122121303132'
  const rows157=Array.from({length:50},()=>({at:v(),color:new T.Color()}))
  const order161=[],delta161=v(),forward161=v()
  const compare161=(a,b)=>a.id-b.id||b.distance-a.distance
@@ -264,21 +271,21 @@ export async function groundStrokes104(fx,b){
    const instant=age*60,lo=Math.floor(instant),phase=instant-lo
    state.front=mix(front113[2*lo],front113[2*lo+2],phase)/16
    stroke.pressure=mix(front113[2*lo+1],front113[2*lo+3],phase)/8192*smooth(age,.083,.19)
-   // Index the existing ice flight readback. Start points are physical
-   // shards, trails follow the previous 2 captured positions, never rays.
+   // Expose moving ice for half a recorded frame, projected from its
+   // measured sub-frame position instead of a long triangular ribbon.
    if(age<.27){
     const slots=track.flake
     const after=1-smooth(age,.057,.27)
+    const lag187=Math.max(0,tc-.5),j187=Math.floor(lag187),k187=Math.min(j187+1,track.frames-1),a187=lag187-j187
     for(let k114=0;k114<32;k114++){
      const i=k114*7
      place(slots,i)
-     const from=(Math.max(0,j-2)*slots.n+i)*8
-     const dx=slots.data[from]/16,dy=slots.data[from+1]/16
-     const dz=j?slots.data[from+2]/16:0
+     const from=(j187*slots.n+i)*8,to=(k187*slots.n+i)*8,f=slots.data
+     const dx=mix(f[from],f[to],a187)/16,dy=mix(f[from+1],f[to+1],a187)/16
+     const dz=mix(f[from+2],f[to+2],a187)/16
      const e=spray114[count114++]
      e.from.copy(p)
      e.to.set(at.x+dx*cs-dy*sn,at.y+dy*cs+dx*sn,at.z+dz)
-     e.to.lerp(e.from,.17)
      e.w=val(slots,i,3)/32
      e.angle=val(slots,i,5)*Math.PI/23040
      e.gain=after*Math.min(1,.43+.116*e.w)
@@ -288,6 +295,7 @@ export async function groundStrokes104(fx,b){
      const flash=.68+.32*Math.abs(Math.sin(k114*2.399963+age*26))
      const neckFade=sheenGuard(e.from.x,e.from.y,e.from.z,e.w,neck,eye)
      const face=smooth(clearance,5,19)*neckFade*white*pulse*flash
+     e.gain*=neckFade*white*smooth(clearance,0,5)
      if(k114%3!==2)drawFacet142(e,k114,(k114%3)*2-1,age,face)
      if(k114%3===1||k114%5===0){
       const width=4.7+3.09*e.w
@@ -306,7 +314,7 @@ export async function groundStrokes104(fx,b){
     if(!(plume156[j156+7]||plume156[j156+707]))continue
     const read156=n=>mix(plume156[j156+n],plume156[j156+700+n],a156)
     const opacity156=read156(7)/32767
-    if(opacity156<.001)continue
+    if(opacity156<=0)continue
     const x0=read156(0)/8,y0=read156(1)/8
     const x156=at.x+x0*cs-y0*sn,y156=at.y+x0*sn+y0*cs,z156=at.z+read156(2)/8
     let tilt156=read156(5)*Math.PI/11520
@@ -317,13 +325,16 @@ export async function groundStrokes104(fx,b){
     }
     const item157=rows157[active157++]
     item157.at.set(x156,y156,z156)
-    item157.id=iu<15?72:iu<35?73:97
+    item157.id=iu<15?97:iu<35?98:99
+    const loc186=t156*20+iu-15
+    item157.emission=iu>=15&&iu<35?mix(emit186[loc186],emit186[loc186+20],a156):0
+    item157.flip187=mirror187.charCodeAt(iu)-48
     item157.angle=tilt156
     item157.w=read156(3)/16
     item157.h=read156(4)/16
     item157.frame=read156(6)/256
     item157.opacity=opacity156
-    const normalization157=8192*2.83
+    const normalization157=8192
     item157.color.setRGB(read156(11)/normalization157,read156(12)/normalization157,read156(13)/normalization157)
     state.fog++
    }
@@ -335,11 +346,11 @@ export async function groundStrokes104(fx,b){
   for(let j=0;j<active157;j++){
    const m=order161[j]=rows157[j]
    delta161.subVectors(m.at,s.eye)
-   m.distance=m.id===72?delta161.dot(forward161):delta161.lengthSq()
+   m.distance=m.id===97?delta161.dot(forward161):delta161.lengthSq()
   }
   order161.sort(compare161)
   for(const m of order161){
-   s.sprite(m.id,m.at,m.w,m.h,m.angle,m.color,m.opacity,m.frame)
+   s.sprite(m.id,m.at,m.w,m.h,m.angle,m.color,m.opacity,m.frame,m.emission,m.flip187)
   }
   if(stroke?.kind===2&&stroke.ringGround151)drawRingSnow151(s,state.age,stroke.at,stroke)
   for(let i=0;i<sheenCount;i++){
@@ -349,7 +360,11 @@ export async function groundStrokes104(fx,b){
   for(let k114=0;k114<count114;k114++){
    const e=spray114[k114]
    if(e.gain<.004)continue
-   s.line(3,e.from,e.to,.92*e.w,.04,ice114,e.gain,ice114,0)
+   delta161.subVectors(e.to,e.from)
+   const u187=delta161.dot(s.right),v187=delta161.dot(s.up)
+   const axis187=.5*Math.hypot(u187,v187)
+   q.copy(e.from).lerp(e.to,.5)
+   s.sprite(0,q,e.w+axis187,e.w,Math.atan2(v187,u187),ice114,e.gain*e.w/Math.max(.001,e.w+axis187))
    if(!(k114&1))s.sprite(0,e.from,5.5*e.w,4.6*e.w,e.angle,ice114,e.gain*.81)
   }
   for(let i=0;i<lit;i++){
@@ -359,6 +374,6 @@ export async function groundStrokes104(fx,b){
    s.line(3,e.from,q,e.radius*.36,.04,core,e.gain*1.79,hot,.09*e.gain)
   }
  }
- return {work,draw,strike,reset,flyChips,wave:()=>stroke?.kind===2&&stroke.pressure>0?{at:stroke.at,radius:state.front,amplitude:stroke.pressure,age:state.age}:null,active:()=>!!stroke,state:__TEST__?state:null,
+ return {work,draw,strike,reset,flyChips,hasImpactGlow:()=>stroke?.kind===2&&state.age>=0&&state.age<.27,wave:()=>stroke?.kind===2&&stroke.pressure>0?{at:stroke.at,radius:state.front,amplitude:stroke.pressure,age:state.age}:null,active:()=>!!stroke,state:__TEST__?state:null,
   prime(){shard142Mesh.visible=true;shard142Mesh.count=1;shard142Mesh.setMatrixAt(0,new T.Matrix4());for(const m of models){m.visible=true;m.count=1;m.setMatrixAt(0,new T.Matrix4())}}}
 }

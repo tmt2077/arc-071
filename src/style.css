@@ -184,3 +184,6 @@ kbd{float:right;font:.87em Arial,sans-serif;color:#ffdd9d;letter-spacing:.04em}
 /* Life only. Keep the live inner fill, delayed damage, warning and MP/SP. */
 #stats .bar.hp,#enemy .bar{background:none;box-shadow:none}
 .meters:after,#enemy:after,#enemy .bar:before{content:none}
+
+#frameMeter{position:absolute;left:max(1.42%,env(safe-area-inset-left));top:max(1.25%,env(safe-area-inset-top));font:600 clamp(12px,calc(16.5 * var(--ui)),24px)/1.1 "Segoe UI",Arial,sans-serif;letter-spacing:.045em;font-variant-numeric:tabular-nums;color:#fff7e3;pointer-events:none;text-shadow:0 1px 2px #050706,0 0 5px #050706df;white-space:nowrap}
+#detailPlay{top:max(4.4%,calc(1.25% + 16px))}

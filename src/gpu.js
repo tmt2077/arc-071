@@ -167,6 +167,35 @@ export async function connectGPU(canvas,onFail){
   renderPass(root,cam)
   if(single)submit()
  }
+ let stamp187=null,depth187=null,group187=null
+ function stampDepth187(pass,fmt,source){
+  // The scene camera already resolved its four MSAA samples into R32F.
+  // The nearest of the covered pixels prevents a rear glint leaking through
+  // a silhouette. Rebuild the binding after a viewport resize.
+  if(!stamp187){
+   const shader=device.createShaderModule({label:'Light visibility',code:`
+    @group(0) @binding(0) var sceneZ:texture_2d<f32>;
+    @vertex fn v(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
+      return vec4f(vec2f(f32((i<<1u)&2u),f32(i&2u))*2.-1.,0.,1.);
+    }
+    @fragment fn f(@builtin(position) pos:vec4f)->@builtin(frag_depth) f32{
+      let hi=vec2i(textureDimensions(sceneZ))-1;
+      let lo=vec2i(pos.xy)*2;
+      let end=min(hi,lo+vec2i(1));
+      return min(min(textureLoad(sceneZ,lo,0).x,textureLoad(sceneZ,end,0).x),
+                 min(textureLoad(sceneZ,vec2i(end.x,lo.y),0).x,textureLoad(sceneZ,vec2i(lo.x,end.y),0).x));
+    }`})
+   const depthLayout=device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'unfilterable-float'}}]})
+   stamp187=device.createRenderPipeline({label:'Emitter occlusion',layout:device.createPipelineLayout({bindGroupLayouts:[depthLayout]}),
+    vertex:{module:shader,entryPoint:'v'},fragment:{module:shader,entryPoint:'f',targets:[{format:fmt,writeMask:0}]},
+    depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'always'}})
+  }
+  if(source!==depth187){
+   group187=device.createBindGroup({layout:stamp187.getBindGroupLayout(0),entries:[{binding:0,resource:source}]})
+   depth187=source
+  }
+  pass.setPipeline(stamp187);pass.setBindGroup(0,group187);pass.draw(3)
+ }
  function renderPass(root,cam){
   count=0;solid.length=glass.length=lights.length=0;sun=null
   projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
@@ -183,6 +212,7 @@ export async function connectGPU(canvas,onFail){
   const desc={colorAttachments:[ca]}
   if(rec.depth)desc.depthStencilAttachment={view:rec.depth.view,depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'store'}
   const pass=r.encoder.beginRenderPass(desc),state=[]
+  if(target?.depthOrigin187)stampDepth187(pass,rec.fmt,r.images.frame(target.depthOrigin187).resolved.view)
   if(target?.scissorTest){
    const q=target.scissor
    pass.setScissorRect(q.x,q.y,Math.min(q.z,w-q.x),Math.min(q.w,h-q.y))

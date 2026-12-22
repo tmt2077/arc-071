@@ -1,4 +1,4 @@
-import {clamp} from './loader.js'
+import {clamp,v} from './loader.js'
 
 // The capsule follows the head and the pelvis through the current interpolated
 // pose. Both the attack path and the spine are finite, possibly zero-length.
@@ -8,8 +8,9 @@ export function capsule(unit){
  last.z-=unit.rig.foe?26:12
  const axis=last.sub(first)
  const height=axis.lengthSq(),size=unit.rig.foe?151.2:62
+ const delta=v(),offset=v()
  return function sweep(a,b,radius){
-  const delta=b.clone().sub(a),offset=a.clone().sub(first)
+  delta.subVectors(b,a);offset.subVectors(a,first)
   const len=delta.lengthSq(),u=delta.dot(offset),v=axis.dot(offset),w=delta.dot(axis)
   let i=0,j=0
   if(len<1.e-7){
@@ -24,6 +25,6 @@ export function capsule(unit){
   }
   offset.addScaledVector(delta,i).addScaledVector(axis,-j)
   if(offset.lengthSq()>(size+radius)**2)return null
-  return offset.clampLength(0,size).add(first).addScaledVector(axis,j)
+  return offset.clampLength(0,size).add(first).addScaledVector(axis,j).clone()
  }
 }

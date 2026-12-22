@@ -293,6 +293,9 @@ export function lighting(s){
  if(bytes78.length!==1665*1281*4)throw Error('Invalid lower receiver field')
  const pix78=new Uint8Array(Math.ceil(bytes78.length/8192)*8192)
  pix78.set(bytes78)
+ // The lower carpet now receives direct occlusion from the cached static depth
+ // map rendered with the actual sun. Drop the obsolete baked solar term only.
+ for(let k=2;k<bytes78.length;k+=4)pix78[k]=255
  const atlas78=new T.DataTexture(pix78,2048,pix78.length/8192,T.RGBAFormat)
  atlas78.minFilter=atlas78.magFilter=T.NearestFilter;atlas78.needsUpdate=true
  const bank=all.get('l'),data=bank.data
@@ -341,7 +344,7 @@ export function lighting(s){
     }`
  }
  s.renderer.initRenderTarget(buffer)
- const sunDir=view(v(-.51,.75,.44)).normalize(),right=v().crossVectors(v(0,1),sunDir).normalize(),up=v().crossVectors(sunDir,right).normalize()
+ const sunDir=s.sun.position.clone().sub(s.sun.target.position).normalize(),right=v().crossVectors(v(0,1),sunDir).normalize(),up=v().crossVectors(sunDir,right).normalize()
  ortho.layers.set(2)
  function shadow(c){
   const {renderer,scene}=s
@@ -395,7 +398,7 @@ export function lighting(s){
    const at=4*(12*col+k)
    a.x+=weight*mix(lowerUV[at],lowerUV[at+4],t)
    a.y+=weight*mix(lowerUV[at+1],lowerUV[at+5],t)
-   a.z+=weight*mix(lowerUV[at+2],lowerUV[at+6],t)
+   a.z+=weight*255
    a.w+=weight*mix(lowerUV[at+3],lowerUV[at+7],t)
   }
  }

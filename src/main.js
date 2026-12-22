@@ -28,7 +28,7 @@ const slots=arts.map((name,i)=>{
  a.ring=a.querySelector('circle:last-child');a.timer=a.querySelector('label')
  $('arts').append(a);return a
 })
-let s,c,fx,ground,running=false,paused=false,clean=false,info=false,fps=0,last=0,frames=0,timer=0,ready=false
+let s,c,fx,ground,running=false,paused=false,clean=false,info=false,fps=0,last=0,ready=false
 let orbit=0,arm=1120,focus=v(),eye=0,boomLimit=Infinity,clearance=0
 const audio=new AudioBed()
 const keys=new Set(),input={
@@ -458,7 +458,7 @@ function hud(dt){
   $('fill107').style.transform='scaleX('+clamp(charge107.time/.62)+')'
  }
  $('area').style.opacity=c.intro&&!input.portrait&&time<6&&!c.alert?1:0
- caption($('fps'),info?fps+' FPS  ·  '+s.renderer.domElement.width+'×'+s.renderer.domElement.height+'  ':'')
+ caption($('fps'),info?s.renderer.domElement.width+'×'+s.renderer.domElement.height+'  ':'')
  enemyBar(c,s,dt,input.portrait)
  bar($('enemy').querySelector('.bar'),e.hp/e.max,e.lag/e.max)
  $('stats').hidden=$('arts').hidden=input.portrait
@@ -534,6 +534,27 @@ function promotionWindow108(){
  return {begin,grant,stats}
 }
 
+// A monotonic, rolling second of completed game frames. One sample per draw.
+const meter181=$('frameMeter'), times181=new Float64Array(512)
+let begin181=0,end181=0,paint181=-1,shown181=-1
+function reset181(){
+ begin181=end181=0;paint181=shown181=-1;fps=0
+ if(!meter181.hidden)meter181.hidden=true
+}
+document.addEventListener('visibilitychange',reset181)
+function sample181(now){
+ if(!running||paused||document.hidden){if(end181)reset181();return}
+ if(end181>begin181&&now<=times181[(end181-1)&511])return
+ times181[end181++&511]=now
+ // Keep one point either side of the window, including long visible stalls.
+ if(end181-begin181>512)begin181=end181-512
+ while(end181-begin181>2&&times181[(begin181+1)&511]<=now-1000)begin181++
+ const span=now-times181[begin181&511]
+ if(span<250||now-paint181<245)return
+ fps=Math.round((end181-begin181-1)*1000/span)
+ paint181=now
+ if(shown181!==fps){meter181.textContent=fps+' FPS';shown181=fps;meter181.hidden=false}
+}
 function frame(now){
  if(stopped)return
  stepFrame(now).catch(error=>{if(attempting)recover(error);else fail(error)})
@@ -542,7 +563,7 @@ async function stepFrame(now){
  const started=performance.now(),elapsed=(now-last)/1000;last=now
  const flow108=s.renderer.window108
  flow108?.begin(running&&!paused&&(!s.delivery.finish||s.levels.stats.pending>0),s.cost103>13||elapsed>.024,!!c.p.action)
- if(paused){s.busy103=false;if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
+ if(paused){if(end181)reset181();s.busy103=false;if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
  const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
  const dt=auditStep||clamp(elapsed,.0001,.1)
@@ -574,17 +595,14 @@ async function stepFrame(now){
  if(probe)marks.push(performance.now())
  s.imageIndex=((s.imageIndex||0)+1)>>>0
  s.illumination.draw(c)
+ sample181(now)
  if(running)fx.sound?.live?.measure90(started)
  if(probe){marks.push(performance.now());probe(elapsed,c,s,marks)}
  if(__TEST__&&running)window.review?.inspectFrame?.()
  const cost103=Math.min(40,performance.now()-started)
  s.cost103=(s.cost103??cost103)*.842+cost103*.158
  s.meter?.update(elapsed*1000,running&&info&&!clean,performance.now()-started)
- frames++;timer+=elapsed
- if(timer>=1){
-  fps=Math.round(frames/timer);frames=timer=0
 
- }
 }
 // Warm the same font faces, alpha masks, glyphs and ring path used by the overlay.
 // This happens under the loading screen, before combat input is accepted.

@@ -268,19 +268,8 @@ function flyGroundDraw140(c,state,emit,chip){
 }
 
 
-// Projected from the existing hall camera probes into three ground-altitude bands.
-const ridgeMist154=[[26950,-42100,11250,7150,1850,25,0.31,0.51,-0.065],[43050,-49300,15950,8000,2050,33,0.255,2.14,0.096],[20250,-24700,6700,4050,1100,31,0.255,5.16,-0.069],[25750,-23900,10400,4600,1750,27,0.356,1.19,0.043],[36100,-23150,14550,5400,1800,31,0.306,3.89,-0.087],[42300,-17650,24300,7900,1950,34,0.255,3.31,0.093],[56700,-12550,36600,9600,2150,34,0.249,1.86,-0.048],[55950,-8100,31900,7300,2950,30,0.276,4.26,0.106],[40100,25450,15400,5550,1950,32,0.297,2.72,-0.084],[34100,31600,11300,5600,1600,27,0.337,5.18,0.036],[36050,42250,12300,6450,1900,30,0.323,3.07,-0.095],[28000,43200,9350,4700,1950,26,0.367,1.77,0.074],[33350,55100,11700,6200,2000,29,0.382,3.83,-0.042],[39000,66700,12200,5100,1750,33,0.31,4.9,0.089]]
-function mistRidgeDraw154(time,emit){
- for(const [x,y,z,w,h,phase,base,offset,tilt] of ridgeMist154){
-  const swing=time*.105+offset,travel=Math.sin(swing),surge=Math.sin(swing*.68+1.34)
-  emit(x+245*surge,y+508*travel,z+133*surge,
-    w*(1+.048*surge),h*(1+.095*travel),tilt+.032*Math.sin(swing*.57),
-    phase+2.7*Math.sin(swing*.89),base*(.88+.12*surge))
- }
-}
-
 function layer76(maps,smoke,projection76){
- const count=slots76*(smoke?10:200)+(smoke?72+ridgeMist154.length:224)
+ const count=slots76*(smoke?10:200)+(smoke?72:224)
  const uniforms={projection76:{value:projection76},depthNow:{value:maps[0]},tile76:{value:maps[smoke?2:0]},normal76:{value:maps[smoke?3:1]}}
  if(smoke)Object.assign(uniforms,{sheet76:{value:maps[4]},speckle76:{value:maps[5]},grain76:{value:maps[6]},seconds76:{value:0}})
  const material=new T.ShaderMaterial({uniforms,vertexShader:vertex76,fragmentShader:smoke?smoke76:ice76,transparent:true,
@@ -349,7 +338,7 @@ export function powderRuntime76(fx,packets,maps,options={}){
  const projection76=new T.Vector4(),ice=layer76(maps,false,projection76),fog=layer76(maps,true,projection76)
  const layers=[ice,fog]
  fx.root.add(ice.mesh,fog.mesh)
- const active=[],steam=[],pool=Array.from({length:slots76*10+72+ridgeMist154.length},()=>({}))
+ const active=[],steam=[],pool=Array.from({length:slots76*10+72},()=>({}))
  const stats={launches:0,runs:0,foes:0,rejected:0,ice:0,clouds:0,quads:0,peakIce:0,peakClouds:0,live:0}
  const down=(a,b)=>b.depth-a.depth
  let now=-Infinity,disabled=false,iceN=0,fogN=0
@@ -408,10 +397,7 @@ export function powderRuntime76(fx,packets,maps,options={}){
   flyGround140=flyGroundStep140(c,flyGround140)
   stats.disc=0
   smokeMainVis=smokeStepVis(c.p,0,smokeMainVis);smokeEchoVis=smokeStepVis(c.echo,1,smokeEchoVis)
-  stats.ridge=0
-  const walker=c.p?.p
-  const ridge154=!!walker&&walker.x>=-22800&&walker.x<8500&&Math.abs(walker.y)<4300
-  if(!ridge154&&!active.length&&!fx.skid104?.active()&&!stormSnow139&&!flyGround140&&!smokeMainVis&&!smokeEchoVis){
+  if(!active.length&&!fx.skid104?.active()&&!stormSnow139&&!flyGround140&&!smokeMainVis&&!smokeEchoVis){
    fx.skid104?.flyChips?.begin();fx.skid104?.flyChips?.end()
    ice.flush(0);fog.flush(0);stats.ice=stats.quads=stats.clouds=0
    return
@@ -540,27 +526,14 @@ export function powderRuntime76(fx,packets,maps,options={}){
    }
   }
   smokeDrawVis(smokeMainVis);smokeDrawVis(smokeEchoVis)
-  let ridgeCount154=0
-  if(ridge154)mistRidgeDraw154(now,(x,y,z,w,h,angle,phase,alpha)=>{
-   const depth=(x-ex)*fx0+(y-ey)*fy+(z-ez)*fz
-   if(depth<5200||depth>142000)return
-   // Native depth first, then the installed soft-depth edge. Fade near the
-   // ridges when the avatar comes out of the courtyard inspection area.
-   alpha*=smooth76(depth,5200,9700)*(1-smooth76(depth,117000,142000))
-   const bit=pool[steam.length]
-   if(!bit||alpha<.003)return
-   bit.x=x;bit.y=y;bit.z=z;bit.w=w;bit.h=h;bit.angle=angle;bit.t=clamp76(phase,0,63)
-   bit.alpha=alpha;bit.depth=depth;bit.run=false;bit.floor=z-2.2*h
-   steam.push(bit);ridgeCount154++
-  })
   steam.sort(down)
   for(const b of steam){
    const first=Math.floor(b.t),part=b.t-first
    quad(fog,fogN++,b.x,b.y,b.z,b.w,b.h,b.angle,8,first,b.alpha,2*Number(b.run)+part,b.floor)
   }
   ice.flush(iceN);fog.flush(fogN)
-  stats.ice=iceN;stats.clouds=steam.length-ridgeCount154;stats.quads=iceN+fogN-ridgeCount154;stats.ridge=ridgeCount154
-  stats.peakIce=Math.max(iceN,stats.peakIce);stats.peakClouds=Math.max(stats.clouds,stats.peakClouds)
+  stats.ice=iceN;stats.clouds=steam.length;stats.quads=iceN+fogN
+  stats.peakIce=Math.max(iceN,stats.peakIce);stats.peakClouds=Math.max(steam.length,stats.peakClouds)
  }
  function prime(){
   for(const o of layers){o.mesh.visible=true;o.geo.setDrawRange(0,6)}
