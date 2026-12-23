@@ -208,7 +208,7 @@ export function sheets(s){
   }
   for(const page of pages.values())if(page.relevant)used.push(page)
   pages.clear()
-  rate(v(-862,-3869.35,17740),true)
+  rate(v(-229,-3869.35,18016),true)
   let uploaded194=0
   notify194?.(0,used.length)
   await queue(used,4,async p=>{
@@ -216,7 +216,7 @@ export function sheets(s){
    stats.original+=Math.floor(p.w*p.h*16/3)
    notify194?.(++uploaded194,used.length)
   })
-  rate(v(-862,-3869.35,17740),true)
+  rate(v(-229,-3869.35,18016),true)
  }
  function receive(bank){
   // A material may be shared by many instances. Swap the encoded source once.

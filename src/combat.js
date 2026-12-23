@@ -1,3 +1,4 @@
+export const courtStart=[-16540-Math.sqrt(1500**2-267**2),-229]
 import {bootPose85} from './pressure.js'
 import {place78} from './sites78.js'
 import {advance67,detour67} from './yard67.js'
@@ -59,7 +60,10 @@ export class Encounter{
   this.charge107=null;this.view107=0;this.high107=0
   this.hpTonic=2;this.mana=100;this.stam=100;this.rest=0;this.winded=false;this.auto=0;this.lastSwing=null;this.stun=0;this.shake=0
   this.cd=[0,0,0,0];this.buffer=null;this.notice='';this.noticeTime=0;this.sinceAttack=20
-  this.p=unit(this.rigs[0],-17740,-862,0,this.ground.floor);this.e=unit(this.rigs[1],-16540,38,0,this.ground.floor)
+  const start=this.opponent===2?[-17740,-862]:courtStart
+  this.p=unit(this.rigs[0],start[0],start[1],0,this.ground.floor)
+  this.e=unit(this.rigs[1],-16540,38,0,this.ground.floor)
+  this.spawn=this.p.p.clone()
   this.hallView149=null
   if(this.opponent===2&&this.input.hallView149?.()){
    this.p.p.set(-11746,0,this.ground.floor(-11746,0));this.p.yaw=Math.PI
@@ -286,7 +290,7 @@ export class Encounter{
  ai(dt){
   const {e,p,gap}=this
   if(this.fixed99||!e.hp||e.action||!p.hp)return
-  if(gap<950&&(p.action||Math.hypot(p.p.x+17740,p.p.y+862)>=7))this.awaken()
+  if(gap<950&&(p.action||Math.hypot(p.p.x-this.spawn.x,p.p.y-this.spawn.y)>=7))this.awaken()
   if(!this.alert)return
   const dest67=detour67(e.p,p.p),route67=dest67!==p.p
   const dir=dest67.clone().sub(e.p);dir.z=0;dir.normalize()

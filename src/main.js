@@ -14,7 +14,7 @@ import {stream,prepareVis120} from './levels.js'
 import {lighting} from './light.js'
 import {beginPose,endPose} from './secondary.js'
 import {actors} from './rig.js'
-import {Encounter} from './combat.js'
+import {Encounter,courtStart} from './combat.js'
 import {Effects} from './effects.js'
 import {frames as loadPlates,enemyBar} from './interface.js'
 import {AudioBed} from './sound.js'
@@ -31,11 +31,12 @@ const slots=arts.map((name,i)=>{
 let s,c,fx,ground,running=false,paused=false,clean=false,info=false,fps=0,last=0,ready=false
 let orbit=0,arm=1120,focus=v(),eye=0,boomLimit=Infinity,clearance=0
 const audio=new AudioBed()
+const opening={yaw:.009,pitch:-.294,arm:740,side:137,height:255}
 const keys=new Set(),input={
  down:k=>keys.has(k),get sprint(){return keys.has('ShiftLeft')||keys.has('ShiftRight')},
  reset(){
-  keys.clear();this.yaw=.0803;this.pitch=.028798;this.zoom=1;this.portrait=false;this.mouse=false
-  this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=1120;eye=0;boomLimit=Infinity;focus.copy(v(-17740,-731,-3809.32))
+  keys.clear();this.yaw=opening.yaw;this.pitch=opening.pitch;this.zoom=1;this.portrait=false;this.mouse=false
+  this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=opening.arm;eye=0;boomLimit=Infinity;focus.set(courtStart[0],courtStart[1]+opening.side,ground.floor(...courtStart)+opening.height)
  },
  hallView149(){
   const review=__TEST__?window.review:null
@@ -72,7 +73,7 @@ function retry(){restartQueued=true;if(paused)audio.original.retireDonut153()}
 function resetAtBoundary(){
  restartQueued=false
  $('modeNote').textContent=''
- c.reset();c.track92=null;c.rest92=0;c.fit81=null;c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,131,283))
+ c.reset();c.track92=null;c.rest92=0;c.fit81=null;c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,opening.side,opening.height))
 }
 $('begin').onclick=()=>enter();$('study').onclick=()=>enter(true)
 $('fullscreen').onclick=fullscreen;$('resume').onclick=()=>pause(false);$('restart').onclick=()=>{retry();pause(false)}
@@ -134,7 +135,7 @@ addEventListener('keydown',e=>{
  }
  if(k==='Tab')c.toggleLock()
  if(k==='Home'||k==='Backspace'){
-  c.intro=k==='Home';input.yaw=c.intro?.0803:0;input.pitch=c.intro?.028798:-.088
+  c.intro=k==='Home';input.yaw=c.intro?opening.yaw:0;input.pitch=c.intro?opening.pitch:-.088
   input.portrait=false;input.mouse=false;c.lock=false;input.zoom=1
  }
  if(actions[k])c.bufferAction(actions[k])
@@ -293,7 +294,7 @@ function camera(dt){
  const split81=smooth(cast81,.42,1.32)*(1-smooth(cast81,14.86,16.7))
  const array=smooth(combo,1.266667,2.29)*(1-smooth(combo,8.31,9.47))
  const gather=smooth(combo,4.95,6.41)*(1-smooth(combo,8.14,9.09))
- let d=c.intro?1120:930+airborne*350+(runningFast?102:0)
+ let d=c.intro?opening.arm:930+airborne*350+(runningFast?102:0)
  if(shot92){
   input.yaw=shot92.yaw;input.pitch=shot92.pitch;d=shot92.dist
  }else if(aim){
@@ -348,9 +349,9 @@ function camera(dt){
   yaw=front146.yaw;pitch=front146.pitch;d=front146.arm
  }
  arm=mix(arm,mix(d,415,eye)*mix(input.zoom,clamp(input.zoom,1,1.13),hold99),damp(6,dt))
- const rise=p.vel.length()>240&&!p.action?193:221
+ const rise=c.intro?opening.height:p.vel.length()>240&&!p.action?193:221
  let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
- target.addScaledVector(forward(input.yaw+Math.PI/2),(aim?121:c.intro?131:103)*(1-eye))
+ target.addScaledVector(forward(input.yaw+Math.PI/2),(aim?121:c.intro?opening.side:103)*(1-eye))
  if(aim)target.addScaledVector(e.p.clone().sub(p.p).setZ(0).normalize(),Math.min(gap*.105,170))
  if(array){
   target.z=mix(target.z,p.p.z+762-gather*37-358*smooth(combo,7.81,8.53),array)
