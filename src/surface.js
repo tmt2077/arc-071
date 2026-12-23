@@ -39,7 +39,8 @@ export function carpet(s,nx,ny,points,tiles,m,uv,weight){
   }
  }
  if(cursor!==index.length)throw Error('雪层数据不完整')
- g.setIndex(new T.BufferAttribute(index,1));g.computeVertexNormals()
+ g.setIndex(new T.BufferAttribute(index,1));gridNormals(g,points,index)
+ if(s.renderer.native)s.renderer.streams.prepareGrid(g)
  if(!weight)g.attributes.normal.setUsage(T.DynamicDrawUsage)
  for(let [box,start,length] of segments){
   const part=new T.BufferGeometry()
@@ -96,4 +97,26 @@ export function landscape(s,m,trim97){
   uv[k*2+1]=.02*(a[b+3]+x*a[b+7]+y*a[b+11])
  }
  return carpet(s,63,63,p,n,m,uv,w)
+}
+
+// Same winding, area weights, accumulation order and Float32 rounding as
+// computeVertexNormals. These grids always have dense Float32 positions.
+function gridNormals(g,p,ix){
+ const out=new Float32Array(p.length)
+ for(let k=0;k<ix.length;k+=3){
+  const a=3*ix[k],b=3*ix[k+1],c=3*ix[k+2]
+  const x=p[c]-p[b],y=p[c+1]-p[b+1],z=p[c+2]-p[b+2]
+  const u=p[a]-p[b],v=p[a+1]-p[b+1],w=p[a+2]-p[b+2]
+  const i=y*w-z*v,j=z*u-x*w,h=x*v-y*u
+  out[a]+=i;out[a+1]+=j;out[a+2]+=h
+  out[b]+=i;out[b+1]+=j;out[b+2]+=h
+  out[c]+=i;out[c+1]+=j;out[c+2]+=h
+ }
+ for(let k=0;k<out.length;k+=3){
+  const x=out[k],y=out[k+1],z=out[k+2],inv=1/(Math.sqrt(x*x+y*y+z*z)||1)
+  out[k]*=inv;out[k+1]*=inv;out[k+2]*=inv
+ }
+ const attr=new T.BufferAttribute(out,3)
+ attr.needsUpdate=true
+ g.setAttribute('normal',attr)
 }

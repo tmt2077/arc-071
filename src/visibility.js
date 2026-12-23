@@ -22,7 +22,10 @@ function partition(g){
     if(z<mn.z)mn.z=z;if(z>mx.z)mx.z=z
    }
   }
-  const node={b,lo,hi,l:null,r:null}
+  return {b,lo,hi,depth,l:null,r:null}
+ }
+ function divide(node){
+  const {b,lo,hi,depth}=node,mn=b.min,mx=b.max
   if(hi-lo<=14||depth>=29)return node
   const dx=mx.x-mn.x,dy=mx.y-mn.y,dz=mx.z-mn.z
   const axis=dx>=dy&&dx>=dz?0:dy>=dz?1:2
@@ -35,7 +38,7 @@ function partition(g){
   node.l=split(lo,mid,depth+1);node.r=split(mid,hi,depth+1)
   return node
  }
- return {tree:split(0,n,0),order,ix,xyz}
+ return {tree:split(0,n,0),order,ix,xyz,divide}
 }
 export function visibility(){
  const models=new WeakMap(),ray=new T.Ray(),a=v(),b=v(),c=v(),hit=v(),work=[],diff=v()
@@ -74,6 +77,7 @@ export function visibility(){
   row.toLocal=row.matrixWorld.clone().invert()
  }
  function closest(q,worldRay,focus,front,prev,near,far,margin){
+  if(!q.partition)setup(q)
   ray.copy(worldRay).applyMatrix4(q.toLocal)
   inverse.set(1/ray.direction.x,1/ray.direction.y,1/ray.direction.z)
   const scale=margin===0?beamScale(q.toLocal,worldRay.direction):0
@@ -84,6 +88,7 @@ export function visibility(){
   while(count){
    const n=work[--count]
    if(!intersects(n,limit))continue
+   if(!n.l&&n.hi-n.lo>14&&n.depth<29)q.partition.divide(n)
    if(n.l){work[count++]=n.l;work[count++]=n.r;continue}
    for(let j=n.lo;j<n.hi;j++){
     const t=order[j]*3

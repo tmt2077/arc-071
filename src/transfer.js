@@ -22,7 +22,7 @@ export function undoBlocks(bytes,codec,mode){
   }
  }
 }
-export async function rebuild(bank){
+export async function rebuild(bank,finish){
  const info=bank.data
  if(info.shuffle){
   for(let i=0;i<info.t.length;i++){
@@ -38,22 +38,7 @@ export async function rebuild(bank){
   const b=await ctx.decodeAudioData(compressed.buffer)
   if(b.sampleRate!==48000||b.length!==info.frames||b.numberOfChannels!==2)throw Error('音轨长度不符')
   const left=b.getChannelData(0),right=b.getChannelData(1)
-  const header=bank.get(info.toc),pcm=new Uint8Array(header.length+4*b.length)
-  pcm.set(header)
-  const samples=new Int16Array(pcm.buffer,header.length)
-  // Some audio stacks normalize positive s16 by 32767 and nonpositive
-  // samples by 32768. Only accept an exact reconstruction of the source.
-  let match=false
-  for(const [minus,plus] of [[32768,32768],[32768,32767],[32767,32767]]){
-   for(let i=0;i<b.length;i++){
-    const l=left[i],r=right[i]
-    samples[2*i]=Math.round((l<=0?minus:plus)*l)
-    samples[2*i+1]=Math.round((r<=0?minus:plus)*r)
-   }
-   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',pcm))
-   if(Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')===info.sum){match=true;break}
-  }
-  if(!match)throw Error('音轨校验失败')
+  const pcm=await finish(left.slice(),right.slice(),bank.get(info.toc).slice(),info.sum)
   bank.o=0;bank.buf=pcm.buffer;bank.data={pcm:[0,pcm.length]}
  }
  return bank

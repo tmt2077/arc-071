@@ -143,5 +143,9 @@ export function geometryBuffers(renderer){
  function forget(o){
   entries.delete(o);drop(o.instanceMatrix);drop(o.geometry?.attributes.sampleIndex)
  }
- return {allocate,transfer,installed,bind,forget,drop}
+ function prepareGrid(g){
+  ensure(record(g.index,true))
+  for(const attr of Object.values(g.attributes))ensure(record(attr))
+ }
+ return {allocate,transfer,installed,bind,forget,drop,prepareGrid}
 }

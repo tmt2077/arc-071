@@ -48,12 +48,14 @@ const make=${contextMixer.toString()}
 class FieldOutput extends AudioWorkletProcessor{
  constructor(options){
   super()
-  this.mix=make(new WebAssembly.Instance(options.processorOptions.module).exports,sampleRate,options.processorOptions.pcm)
-  this.port.onmessage=e=>this.mix.event(e.data)
+  this.port.onmessage=e=>{
+   if(this.mix)this.mix.event(e.data)
+   else this.mix=make(new WebAssembly.Instance(options.processorOptions.module).exports,sampleRate,e.data)
+  }
  }
  process(input,outputs){
   const channels=outputs[0]
-  this.mix.fill(channels[0],channels[1])
+  this.mix?.fill(channels[0],channels[1])
   return true
  }
 }
@@ -84,8 +86,10 @@ export class AudioBed{
    const url=URL.createObjectURL(new Blob([worker],{type:'application/javascript'}))
    try{
     await ctx.audioWorklet.addModule(url)
-    const node=this.node=new AudioWorkletNode(ctx,'field-output',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{module,pcm}})
+    const node=this.node=new AudioWorkletNode(ctx,'field-output',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{module}})
     node.connect(this.root)
+    // Transfer the validated bank once. Control events use the same ordered port.
+    node.port.postMessage(pcm,[pcm.buffer])
     this.post=data=>node.port.postMessage(data)
    }catch{}finally{URL.revokeObjectURL(url)}
   }

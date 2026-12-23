@@ -687,10 +687,8 @@ async function prepareOverlay(){
   for(let a of slots){a.className='sig';a.timer.textContent='';a.ring.setAttribute('stroke-dashoffset','0')}
  }
 }
-let lastRatio=0,scene194=0,weight194=0,sound194=0
+let lastRatio=0
 function progress(f,s){
- scene194=Math.max(scene194,f)
- f=f===1?1:Math.min(.999,scene194*(1-weight194)+weight194*sound194)
  const n=Math.min(1,Math.max(lastRatio,f));lastRatio=n
  caption($('status'),s);caption($('ratio'),Math.floor(100*n)+'%');$('progress').style.width=(100*n).toFixed(2)+'%'
 }
@@ -701,17 +699,20 @@ function fail(error){
  $('error').textContent=error.message||String(error)
  console.error(error)
 }
+let hideNote
 function details(d){
  const percent=Math.floor(100*(.86*d.received/d.late+.06*d.applied/d.count+.08*d.layers))
  const failed=d.failed.length>0
- const text=failed?'部分高清资源未载入，重新打开可续载':d.ready?'高清细节已就绪':'高清细节　'+Math.min(99,percent)+'%'
+ const audio=d.audio194
+ const pending=audio&&!audio.finished
+ const text=(pending?'战斗音效 '+Math.min(99,Math.floor(100*audio.fraction||0))+'%　·　':'')+(failed?'部分高清资源未载入，重新打开可续载':d.ready?'高清细节已就绪':'高清细节　'+Math.min(99,percent)+'%')
  caption($('detailStatus'),d.ready||failed?text:'可直接入殿　·　'+text)
  caption($('detailPlay'),text)
  $('detailStatus').hidden=false
  $('detailPlay').hidden=false
  if(d.ready){
   document.documentElement.dataset.detail='complete'
-  setTimeout(()=>{$('detailPlay').hidden=true},2100)
+  if(!pending&&!hideNote)hideNote=setTimeout(()=>{$('detailPlay').hidden=true},2100)
  }else if(failed)document.documentElement.dataset.detail='partial'
  else document.documentElement.dataset.detail='loading'
 }
@@ -777,7 +778,7 @@ async function boot(token){
   s.blockTextures=formats
   inDelivery=true
   const audioLoad194={phase:'wait',source:'network',count:0,total:0,started:0}
-  let soundReady194=null,waitingSound194=false,lastSoundPaint194=-Infinity
+  let lastSoundPaint194=-Infinity
   function showSound194(force=false){
    if(!force&&performance.now()-lastSoundPaint194<110)return
    lastSoundPaint194=performance.now()
@@ -785,17 +786,16 @@ async function boot(token){
    if(phase==='wait')return
    const frac=total?Math.min(1,count/total):0, mib=x=>(x/1048576).toFixed(1)
    const stage=finished?1:phase==='decode'?.88+.12*frac:phase==='verify'?.86:phase==='transfer'?.85*frac:0
-   sound194=Math.max(sound194,stage)
+   audioLoad194.fraction=Math.max(audioLoad194.fraction||0,stage)
    const label=source==='cache'?'缓存':'下载'
    const description={lookup:'检查缓存',transfer:label+' '+mib(count)+' / '+mib(total)+' MiB',
     verify:'校验中',decode:'解码 '+count+' / '+total,done:'已就绪',partial:'部分未载入',failed:'未载入'}[phase]
    caption($('bankNote194'),'战斗音效　'+description)
-   progress(scene194,waitingSound194&&!finished?'准备战斗音效':$('status').textContent)
+   if(ready&&!stopped)details(s.delivery)
   }
-  function startSound194(key,total){
-   weight194=.85*27002560/(27002560+total)
+  function startSound194(key){
    audioLoad194.started=performance.now()
-   soundReady194=audio.original.prepareCached194(key,(phase,source,count=0,total=0)=>{
+   audio.original.prepareCached194(key,(phase,source,count=0,total=0)=>{
     Object.assign(audioLoad194,{phase,source,count,total})
     if(phase==='transfer'){audioLoad194.received=count;audioLoad194.expected=total}
     if(phase==='verify')audioLoad194.transferred=performance.now()
@@ -811,20 +811,29 @@ async function boot(token){
     }
    }).finally(()=>{audioLoad194.finished=performance.now();showSound194(true)})
   }
+  let stageJob,stageError
+  function prepareStage(key){
+   stageJob=(async()=>{
+    if(backend&&!await backend.loaded)throw Error('WebGPU 初始化失败')
+    loadPlates()
+    const uiReady=prepareOverlay()
+    s.illumination=lighting(s);s.lens=optics(s)
+    ground=await terrain(s)
+    const [rigs]=await Promise.all([actors(s.world,key),ground.loading,uiReady])
+    return rigs
+   })().catch(err=>{stageError=err})
+  }
   const delivery=await load(token,(fraction,label)=>{
    progress(fraction,label);showSound194(true)
-  },formats,startSound194)
+  },formats,startSound194,prepareStage)
   inDelivery=false
   const {key}=delivery;s.delivery=delivery.stats;s.delivery.audio194=audioLoad194
-  if(backend&&!await backend.loaded)throw Error('WebGPU 初始化失败')
-  loadPlates()
-  const uiReady=prepareOverlay()
-  s.illumination=lighting(s);s.lens=optics(s)
-  ground=terrain(s)
-  const [a,b,blade]=await actors(s.world,key)
+  const rigs=await stageJob
+  if(stageError)throw stageError
+  const [a,b,blade]=rigs
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
-  await Promise.all([prepareVis120(s),prepareSoles(key),fx.init(key),ground.loading,architecture(s,progress,async()=>{await ambience(s,a.orbit?[a,b,a.orbit]:[a,b]);await summits(s)})])
+  await Promise.all([prepareVis120(s),prepareSoles(key),fx.init(key),architecture(s,progress,async()=>{await ambience(s,a.orbit?[a,b,a.orbit]:[a,b]);await summits(s)})])
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)
   c.pose(.016);camera(.016);fx.render(c,.016)
@@ -848,8 +857,11 @@ async function boot(token){
    a.body.visible=b.body.visible=fx.root.visible=true
   }
   for(let o of s.staticGroups||[])o.castShadow=false
+  progress(.941,'准备场景遮挡')
+  await new Promise(requestAnimationFrame)
   s.levels=stream(s,key)
   s.levels.refresh(c,.001,false,true)
+  await new Promise(requestAnimationFrame)
   // Render each material family into the same offscreen HDR target used during gameplay.
   const cam=s.camera,pos=cam.position.clone(),rot=cam.quaternion.clone()
   fx.prime(c)
@@ -895,10 +907,8 @@ async function boot(token){
    progress(.95+.045*ramp,'铺设高精度场景')
   }
   fx.sound=previewAudio103
-  await uiReady
-  progress(.999,'整理首帧资源');if(!audioLoad194.finished){waitingSound194=true;showSound194(true)}
-  await soundReady194
-  waitingSound194=false
+  // The late bank attaches its verified clips only to future events.
+  progress(.999,'整理首帧资源')
   linked.finish()
   if(__TEST__)s.preheat=linked.stats
   s.sheets?.settle()

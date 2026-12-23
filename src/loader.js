@@ -85,7 +85,13 @@ function inflater(){
    })
    const b=new Bank(block)
    delete b.data.shuffle
-   return b.data.lossless?await rebuild(b):b
+   if(!b.data.lossless)return b
+   return rebuild(b,(l,r,toc,sum)=>new Promise((resolve,reject)=>{
+    if(failure)return reject(failure)
+    const id=++serial
+    requests.set(id,{resolve,reject})
+    worker.postMessage({id,channels:[l,r,toc,sum]},[l.buffer,r.buffer,toc.buffer])
+   }))
   },
   close(){worker.terminate()}
  }
@@ -120,7 +126,7 @@ async function preview(key){
   if(!$('loadArt').hidden){img.style.opacity='1';$('stillTag').hidden=false}
  }catch{}finally{if(src)URL.revokeObjectURL(src)}
 }
-export async function load(token,status,raw,onVerified){
+export async function load(token,status,raw,onVerified,onStage){
  const groups=Object.fromEntries(Object.entries(catalogue).filter(([id])=>raw?id!=='t'&&id!=='at':!id.startsWith('q')&&id!=='aq'))
  delete groups.cv
  if(window.__archive)for(const [id,series] of Object.entries(catalogue))if(id!=='cv'&&!(id in groups))for(const [key] of series)delete window.__archive[key]
@@ -132,6 +138,19 @@ export async function load(token,status,raw,onVerified){
  const priority=['t','q1','q5','b0','b63','b1','q0','q2','b2','bo','b3','q3','q4','q6','q7','q8','q9','q10','q11','q12']
  const order=k=>priority.includes(k)?priority.indexOf(k):k[0]==='b'?20+(+k.slice(1)):50+(+k.slice(1))
  const more=Object.keys(groups).filter(late).sort((a,b)=>order(a)-order(b))
+ // Overlap terrain, rig and shadow inputs with the last heavy mesh and VFX banks.
+ const early=['s','k','l','o','dp92','lv','d','f','x','r','p','u','c','j','aq','at','qf'].filter(k=>groups[k])
+ const rank=k=>early.includes(k)?early.indexOf(k):k==='mm'?20:k==='g'?21:22
+ first.sort((a,b)=>rank(a)-rank(b))
+ let scheduled=false
+ function assembled(k,b){
+  all.set(k,b)
+  if(!scheduled&&early.every(name=>all.has(name))){
+   scheduled=true
+   onStage(key)
+  }
+  groupsReady++;progress(true)
+ }
  const arr=first.flatMap(id=>groups[id]),total=sizeOf(arr)
  const stats={first:total,late:sizeOf(more.flatMap(k=>groups[k])),started:performance.now(),firstEnd:0,finish:0,
   disk:0,web:0,inline:0,fromDisk:0,layers:0,received:0,count:more.length,applied:0,failed:[],ready:false}
@@ -202,7 +221,7 @@ export async function load(token,status,raw,onVerified){
    const blocks=groups[k].map(([id])=>parts[id])
    for(const [id]of groups[k])delete parts[id]
    jobs.push(inflate(blocks).then(b=>{
-    all.set(k,b);groupsReady++;progress(true)
+    assembled(k,b)
    }).catch(e=>{failure=e}))
   }
   await submit(gate)
@@ -230,7 +249,7 @@ export async function load(token,status,raw,onVerified){
    if(amount){
     totalRead+=sizeOf(groups[k]);stats.disk+=amount;stats.reused=(stats.reused||0)+1
    }
-   all.set(k,b);groupsReady++;progress(true)
+   assembled(k,b)
   }
   for(const [k,series]of Object.entries(earlier)){
    if(!groups[k]||groups[k].includes(gate)||groups[k].every(a=>disk.has(address(a)))||!series.every(a=>disk.has(address(a))))continue

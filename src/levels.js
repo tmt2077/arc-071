@@ -267,7 +267,7 @@ export function stream(s,key){
    bind99(row,placement-1)
    if(part===10)posts99.set(placement-1,row)
    if(row.mask!==65535)watch.tested++
-   if(row.r>76&&row.r<15000&&(row.lower||box.distanceToPoint(v(0,200,0))<12000)&&row.category!==4&&mat.alphaTest<.001){sight.push(row);bvh.setup(row)}
+   if(row.r>76&&row.r<15000&&(row.lower||box.distanceToPoint(v(0,200,0))<12000)&&row.category!==4&&mat.alphaTest<.001)sight.push(row)
    static68.add(row)
    set.list.push(row)
   }

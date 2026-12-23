@@ -115,7 +115,7 @@ export class BattleSound {
    try{
     this.stats.fetch114++
     observe?.('transfer','network',0,audioLength194)
-    response=await fetch(audioURL194,{cache:reload?'reload':'default',priority:'low'})
+    response=await fetch(audioURL194,{cache:reload?'reload':'default',priority:'high'})
     if(response.ok)return {bytes:observe?await readAudio194(response,'network',observe):new Uint8Array(await response.arrayBuffer())}
     if(![408,429,500,502,503,504].includes(response.status))return {error:Error('声音资源加载失败')}
     const retry=response.headers?.get?.('Retry-After')

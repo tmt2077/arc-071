@@ -312,6 +312,7 @@ export async function architecture(s,status,sky194){
    o.matrixWorldNeedsUpdate=true;s.world.add(o);groups.push(o)
   }
   part++
+  if(part%48===0)await new Promise(requestAnimationFrame)
  }
  if(ref!==s.illumination.data.layout.length)throw Error('光照采样与场景布局不匹配')
  s.world.updateMatrixWorld(true)
@@ -364,16 +365,16 @@ export async function architecture(s,status,sky194){
   const target=upper?bank+Math.max(-13,Math.min(13,z-bank))*.18:Math.min(z,Math.max(floor,bank-49))
   return z+(target-z)*w
  }
-export function terrain(s){
+export async function terrain(s){
  const bank=all.get('s'),data=bank.data,fields=[]
  const materials=[]
  const snow=new T.MeshStandardMaterial({color:0xf7fbff,roughness:.94,vertexColors:true,side:T.DoubleSide})
- const loading=powder(bank).then(build=>{
+ const finishSnow=build=>{
   for(let i=0;i<fields.length;i++)build(fields[i],materials[i])
   // Continue the snow across the entire original landscape with the same UV
   // scale and material, and an untouched pressure field outside the play area.
   for(let i=fields.length;i<materials.length;i++)build({x0:0,y0:0,nx:1,ny:1,step:2},materials[i])
- })
+ }
  function layer(kind){
   const m=s.illumination.surface(snow.clone(),kind,materials.length===2?-1:(s.illumination.data.snow[materials.length>2?materials.length-1:materials.length]?.[0]||0));materials.push(m)
   return m
@@ -411,10 +412,13 @@ export function terrain(s){
   }
   fields.push({x0,y0,nx,ny,z,step,height,g,a,scene75:s})
   heightField(fields[id],bank,data.full[id])
+  await new Promise(requestAnimationFrame)
  }
  s.plazaSnow91=fields[2]
  landscape(s,layer('field'),curb97)
  s.highlands=ranges(s,layer('ridge'))
+ const loading=powder(bank).then(finishSnow)
+ loading.catch(()=>{})
  const rise=(x,a,b,h)=>clamp((x-a)/(b-a))*h
  function floor(x,y){
   if(x< -9290)return fields[2].height(clamp(x,-22200,-9290),clamp(y,-5120,5119.99))

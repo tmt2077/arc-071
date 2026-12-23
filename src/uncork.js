@@ -82,6 +82,28 @@ function restore(bank,meta){
 }
 self.onmessage=async({data})=>{
  try{
+  if(data.channels){
+   const [left,right,header,sum]=data.channels
+  const pcm=new Uint8Array(header.length+4*left.length)
+  pcm.set(header)
+  const samples=new Int16Array(pcm.buffer,header.length)
+  // Some audio stacks normalize positive s16 by 32767 and nonpositive
+  // samples by 32768. Only accept an exact reconstruction of the source.
+  const frames=left.length
+  let match=false
+  for(const [minus,plus] of [[32768,32768],[32768,32767],[32767,32767]]){
+   for(let i=0;i<frames;i++){
+    const l=left[i],r=right[i]
+    samples[2*i]=Math.round((l<=0?minus:plus)*l)
+    samples[2*i+1]=Math.round((r<=0?minus:plus)*r)
+   }
+   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',pcm))
+   if(Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('')===sum){match=true;break}
+  }
+  if(!match)throw Error('音轨校验失败')
+   self.postMessage({id:data.id,block:pcm},[pcm.buffer])
+   return
+  }
   if(data.asset){
    // Network reads, hashing, authenticated decryption and cache writes all
    // stay off the render thread. Transfer plaintext without cloning it.

@@ -39,11 +39,11 @@ export async function clay108(fx,b){
  const state={events:0,emitted:0,visible:0,landed:0,peak:0,latest:null}
  const pool=Array.from({length:capacity},()=>({track:null,anchor:v(),turn:new T.Quaternion(),stop:v(),rotation:new T.Quaternion(),size:v()}))
  const z=v(0,0,1),node=new T.Object3D(),q=node.quaternion,pos=node.position,size=node.scale
- let cursor=0,remainder=1
+ let cursor=0,remainder=1,skip=0
  function reset(){
   for(const r of pool)r.track=null
   for(const m of models){m.count=0;m.visible=false}
-  cursor=0;remainder=1
+  cursor=0;remainder=1;skip=0
   state.events=state.emitted=state.visible=state.landed=state.peak=0;state.latest=null
  }
  function strike(c,at,kind,power,terminal,ret){
@@ -55,14 +55,16 @@ export async function clay108(fx,b){
   const rapid=state.latest&&c.time-state.latest.t<.14
   const original=stream?5:rapid&&!terminal?Math.min(set.length,12):set.length
   // Carry rounding between bursts, including rapid hits with only five paths.
-  const budget=original*2+remainder,n=Math.floor(budget/3)
+  const budget=original*2+remainder,previous=Math.floor(budget/3)
+  const offset=skip,n=Math.floor((previous+1-offset)/2)
+  skip=(offset+previous)%2
   remainder=budget%3
   const first=state.events*7%set.length
   state.events++;state.emitted+=n
   state.latest={t:c.time,at:at.toArray(),group,n,kind,terminal}
   for(let j=0;j<n;j++){
    const r=pool[cursor];cursor=(cursor+1)%capacity
-   const sample=Math.floor((j+.5)*original/n)
+   const sample=Math.floor((2*j+offset+.5)*original/previous)
    const path=set[(first+sample)%set.length],d=path.data
    const heading=Math.atan2(d[11]-d[1],d[10]-d[0])
    // Open the native cone while keeping each fragment on its original side.
