@@ -242,18 +242,25 @@ function emptyView146(c,input,high,dt,moving){
  const spread=storm?120+190*lift+226*finish:
   a?.name==='Ray'?210:a?.name==='Fly'?120:a?.name==='Eye'?84:casting?72:0
  const airborne=smooth(high,35,510)
- const distance=2140+spread+70*airborne
+ const distance=2320+spread+70*airborne
  const newRound=c.hallView149.cameraRound!==c.round
- const state=c.emptyView146??(c.emptyView146={arm:distance,view:77,eyeSide:p.p.y,point:v()})
+ const state=c.emptyView146??(c.emptyView146={arm:distance,view:72.525,eyeSide:p.p.y,point:v()})
  state.arm=mix(state.arm,distance,damp(5.9,dt))
- state.view=mix(state.view,77+2.5*lift+1.5*finish,damp(5.4,dt))
+ state.view=mix(state.view,72.525+2.5*lift+1.5*finish,damp(5.4,dt))
  state.eyeSide=mix(state.eyeSide,clamp(p.p.y,-3600,3600),damp(moving?6.9:5.0,dt))
- state.pitch=-.063-.021*finish+.30*clamp(input.pitch,-.27,.26)
- // Y=0 is the facade axis. Translate with the actor but look through the
- // fixed axis so a movement pivot cannot swing the hall out of frame.
+ // The small offset is in the opening composition, not a lock.
+ // Preserve manual azimuth and pitch. Orbit around the player, including
+ // when the user has turned the camera all the way away from the facade.
+ const base194=-.0164
+ if(!input.mouse){
+  input.pitch=.01376
+  input.yaw=base194+Math.atan2(-state.eyeSide,Math.max(1400,6480-p.p.x+state.arm*input.zoom*Math.cos(input.pitch)))
+ }
+ state.pitch=input.pitch-.021*finish
+ state.yaw=input.yaw
  const reach=state.arm*input.zoom*Math.cos(state.pitch)
- state.yaw=Math.atan2(-state.eyeSide,Math.max(1400,6480-p.p.x+reach))
- state.point.set(p.p.x,state.eyeSide+Math.sin(state.yaw)*reach,p.p.z+272+high*.80+46*lift+34*finish)
+ state.point.set(p.p.x,input.mouse?p.p.y:state.eyeSide,p.p.z+266+high*.80+46*lift+34*finish)
+ state.point.addScaledVector(forward(state.yaw-base194+Math.PI/2),Math.sin(base194)*reach)
  c.hallView149.yaw=state.yaw
  c.hallView149.castYaw=angle(state.yaw+Math.PI)
  if(newRound){
@@ -641,8 +648,10 @@ async function prepareOverlay(){
   for(let a of slots){a.className='sig';a.timer.textContent='';a.ring.setAttribute('stroke-dashoffset','0')}
  }
 }
-let lastRatio=0
+let lastRatio=0,scene194=0,weight194=0,sound194=0
 function progress(f,s){
+ scene194=Math.max(scene194,f)
+ f=f===1?1:Math.min(.999,scene194*(1-weight194)+weight194*sound194)
  const n=Math.min(1,Math.max(lastRatio,f));lastRatio=n
  caption($('status'),s);caption($('ratio'),Math.floor(100*n)+'%');$('progress').style.width=(100*n).toFixed(2)+'%'
 }
@@ -728,20 +737,55 @@ async function boot(token){
   const linked=backend?{finish(){},get stats(){return backend.stats}}:startPrograms(s.renderer,formats)
   s.blockTextures=formats
   inDelivery=true
-  const delivery=await load(token,progress,formats)
+  const audioLoad194={phase:'wait',source:'network',count:0,total:0,started:0}
+  let soundReady194=null,waitingSound194=false,lastSoundPaint194=-Infinity
+  function showSound194(force=false){
+   if(!force&&performance.now()-lastSoundPaint194<110)return
+   lastSoundPaint194=performance.now()
+   const {phase,source,count,total,finished}=audioLoad194
+   if(phase==='wait')return
+   const frac=total?Math.min(1,count/total):0, mib=x=>(x/1048576).toFixed(1)
+   const stage=finished?1:phase==='decode'?.88+.12*frac:phase==='verify'?.86:phase==='transfer'?.85*frac:0
+   sound194=Math.max(sound194,stage)
+   const label=source==='cache'?'缓存':'下载'
+   const description={lookup:'检查缓存',transfer:label+' '+mib(count)+' / '+mib(total)+' MiB',
+    verify:'校验中',decode:'解码 '+count+' / '+total,done:'已就绪',partial:'部分未载入',failed:'未载入'}[phase]
+   caption($('bankNote194'),'战斗音效　'+description)
+   progress(scene194,waitingSound194&&!finished?'准备战斗音效':$('status').textContent)
+  }
+  function startSound194(key,total){
+   weight194=.85*27002560/(27002560+total)
+   audioLoad194.started=performance.now()
+   soundReady194=audio.original.prepareCached194(key,(phase,source,count=0,total=0)=>{
+    Object.assign(audioLoad194,{phase,source,count,total})
+    if(phase==='transfer'){audioLoad194.received=count;audioLoad194.expected=total}
+    if(phase==='verify')audioLoad194.transferred=performance.now()
+    if(phase==='decode'&&!audioLoad194.decoding)audioLoad194.decoding=performance.now()
+    showSound194()
+   }).then(()=>{audioLoad194.phase='done'}).catch(err=>{
+    if(err?.partial114){
+     audioLoad194.phase='partial'
+     console.warn('部分战斗音效未加载');$('sound').textContent='部分战斗音效未加载'
+    }else{
+     audioLoad194.phase='failed'
+     console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'
+    }
+   }).finally(()=>{audioLoad194.finished=performance.now();showSound194(true)})
+  }
+  const delivery=await load(token,(fraction,label)=>{
+   progress(fraction,label);showSound194(true)
+  },formats,startSound194)
   inDelivery=false
-  const {key}=delivery;s.delivery=delivery.stats
+  const {key}=delivery;s.delivery=delivery.stats;s.delivery.audio194=audioLoad194
   if(backend&&!await backend.loaded)throw Error('WebGPU 初始化失败')
   loadPlates()
   const uiReady=prepareOverlay()
   s.illumination=lighting(s);s.lens=optics(s)
   ground=terrain(s)
-  const firstAudio114=audio.original.prefetch114()
   const [a,b,blade]=await actors(s.world,key)
   s.illumination.actor(a);s.illumination.actor(b)
   fx=new Effects(s,blade);fx.sound=audio
-  await Promise.all([prepareVis120(s),prepareSoles(key),audio.original.prepare(key,firstAudio114).catch(err=>{if(err?.partial114){console.warn('部分战斗音效未加载');$('sound').textContent='部分战斗音效未加载';return}console.error('声音资源加载失败',err);$('sound').textContent='战斗音效未加载'}),fx.init(key),ground.loading,architecture(s,progress)])
-  await ambience(s,a.orbit?[a,b,a.orbit]:[a,b]);await summits(s)
+  await Promise.all([prepareVis120(s),prepareSoles(key),fx.init(key),ground.loading,architecture(s,progress,async()=>{await ambience(s,a.orbit?[a,b,a.orbit]:[a,b]);await summits(s)})])
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)
   c.pose(.016);camera(.016);fx.render(c,.016)
@@ -786,7 +830,7 @@ async function boot(token){
    s.illumination.draw(c)
    if(i===3){s.eye=0;s.distance=previousDistance}
    if(i===0)release()
-   progress(.938+.002*i,'预热光影和招式')
+   progress(.942+.002*i,'预热光影和招式 '+(i+1)+' / 5')
    await new Promise(requestAnimationFrame)
   }
   cam.position.copy(pos);cam.quaternion.copy(rot);cam.updateMatrixWorld()
@@ -808,11 +852,14 @@ async function boot(token){
    if(stats.pending===0)tail++
    else tail=0
    if(lastCount!==stats.received||!tail||tail===4)s.illumination.draw(c)
-   ramp=Math.max(ramp,Math.min(1,(performance.now()-start)/660),Math.min(.975,stats.received/83))
+   ramp=Math.max(ramp,tail/3,stats.received/(stats.received+stats.pending||1))
    progress(.95+.045*ramp,'铺设高精度场景')
   }
   fx.sound=previewAudio103
   await uiReady
+  progress(.999,'整理首帧资源');if(!audioLoad194.finished){waitingSound194=true;showSound194(true)}
+  await soundReady194
+  waitingSound194=false
   linked.finish()
   if(__TEST__)s.preheat=linked.stats
   s.sheets?.settle()

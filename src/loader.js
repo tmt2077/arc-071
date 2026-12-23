@@ -120,7 +120,7 @@ async function preview(key){
   if(!$('loadArt').hidden){img.style.opacity='1';$('stillTag').hidden=false}
  }catch{}finally{if(src)URL.revokeObjectURL(src)}
 }
-export async function load(token,status,raw){
+export async function load(token,status,raw,onVerified){
  const groups=Object.fromEntries(Object.entries(catalogue).filter(([id])=>raw?id!=='t'&&id!=='at':!id.startsWith('q')&&id!=='aq'))
  delete groups.cv
  if(window.__archive)for(const [id,series] of Object.entries(catalogue))if(id!=='cv'&&!(id in groups))for(const [key] of series)delete window.__archive[key]
@@ -148,12 +148,12 @@ export async function load(token,status,raw){
    return
   }
   const hint=$('transferNote')
-  if(totalRead===total)hint.textContent='正在准备实时画面和声音'
+  if(totalRead===total)hint.textContent='首批场景已载入'
   else if(time-lastSample>670){
    const rate=(stats.web-lastWeb)*1000/(time-lastSample)/1048576
    lastWeb=stats.web;lastSample=time
    speed=speed>.001?speed*.54+rate*.46:rate
-   hint.textContent=(stats.inline?'读取离线包':stats.disk>stats.web?'读取本机缓存':speed>.05?'下载 '+speed.toFixed(1)+' MiB/s':'正在连接')+'　·　可入殿后继续加载高清细节'
+   hint.textContent=(stats.inline?'读取离线包':stats.disk>stats.web?'读取本机缓存':speed>.05?'下载 '+speed.toFixed(1)+' MiB/s':'正在连接')+'　·　高清细节将在入殿后继续加载'
   }
   const label=totalRead===total?'正在还原光影':'载入场景 · '+Math.floor(totalRead/1048576)+' / '+Math.ceil(total/1048576)+' MiB'
   status(.78*totalRead/total+.07*groupsReady/first.length,label)
@@ -206,6 +206,7 @@ export async function load(token,status,raw){
    }).catch(e=>{failure=e}))
   }
   await submit(gate)
+  onVerified?.(key,total)
   // A previous lossless encoding is still useful on returning computers. Only
   // use complete sets from this origin. Never ask the server for old revisions.
   const disk=window.__archive?new Set():await cachedSources()

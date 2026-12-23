@@ -62,7 +62,8 @@ export class Encounter{
   this.p=unit(this.rigs[0],-17740,-862,0,this.ground.floor);this.e=unit(this.rigs[1],-16540,38,0,this.ground.floor)
   this.hallView149=null
   if(this.opponent===2&&this.input.hallView149?.()){
-   this.p.p.copy(this.e.p);this.p.yaw=Math.PI
+   this.p.p.set(-11746,0,this.ground.floor(-11746,0));this.p.yaw=Math.PI
+   this.emptyView146=null
    this.hallView149={yaw:0,castYaw:Math.PI,cameraRound:-1}
   }
   this.echo=null

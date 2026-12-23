@@ -77,14 +77,19 @@ export function stage(canvas,backend=null){
   limited(value){cap=value;resize()},get cap(){return cap},get quality(){return quality}}
 }
 
-export async function architecture(s,status){
+export async function architecture(s,status,sky194){
+ const report194=__TEST__?(s.boot194={enter:performance.now(),groups:0,pages:0,reuse:0}):null
+ if(report194&&s.delivery)s.delivery.boot194=report194
+ status(.85,'装配天空光照')
  await weather(s)
+ if(report194)report194.weather=performance.now()
+ status(.853,'整理场景材质')
  const g=all.get('g'),m=all.get('m')
- if(!g||!m)return
+ if(!g||!m)return sky194?.()
  const surface=s.sheets=sheets(s),picture=surface.texture
  const tex=[],srgb=new Set(m.data.r.map(r=>r[0]))
  let done=0
- await queue(m.data.m,10,async(p,i)=>{tex[i]=await picture(m,p,srgb.has(i));if(++done%20===0)status(.85+.07*done/m.data.m.length,'装配材质')})
+ await queue(m.data.m,10,async(p,i)=>{tex[i]=await picture(m,p,srgb.has(i));if(++done%20===0)status(.853+.004*done/m.data.m.length,'整理场景材质')})
  const details=[]
  await queue(m.data.p,8,async (r,i)=>{details[i]=await picture(m,r)})
  const fine=all.get('w'),extra=[]
@@ -119,6 +124,8 @@ export async function architecture(s,status){
   }
  }
  const glacier=addition?await addition.tex(addition.data.ice):null
+ if(report194)report194.geometryBegin=performance.now()
+ status(.86,'装配场景网格')
  const mats=m.data.r.map(([a,n,mask,snow,white],i)=>{
   const originals99=fine?.data.rows[i]||[]
   const [baseId,normalId,rmaId]=extra99?.data.rows[i]?.map((j,k)=>j>=0?offset99+j:originals99[k])||originals99
@@ -244,7 +251,8 @@ export async function architecture(s,status){
    const a=entry.anchor?group.get(entry.anchor,Uint32Array).slice():null
    const n=geo.attributes.position.count
    geo.userData.anchors=a
-   const r=a?Float32Array.from(group.get(entry.relay,a.length<=65535?Uint16Array:Uint32Array)):Float32Array.from({length:n},(_,i)=>i)
+   const r=a?Float32Array.from(group.get(entry.relay,a.length<=65535?Uint16Array:Uint32Array)):new Float32Array(n)
+   if(!a)for(let j194=0;j194<n;j194++)r[j194]=j194
    if(r.length!==n)throw Error('几何光照索引数量不匹配')
    geo.setAttribute('referencePoint',new T.BufferAttribute(r,1))
   }
@@ -255,6 +263,10 @@ export async function architecture(s,status){
    const [base,stride]=s.illumination.data.layout[ref++]
    const geom=new T.BufferGeometry()
    geom.index=geo.index;geom.attributes={...geo.attributes}
+   if(!geo.boundingBox)geo.computeBoundingBox()
+   else if(report194)report194.reuse++
+   geom.boundingBox=geo.boundingBox.clone()
+   if(geo.boundingSphere)geom.boundingSphere=geo.boundingSphere.clone()
    const offsets=new Float32Array(len)
    for(let i=0;i<len;i++)offsets[i]=base+i*stride
    geom.setAttribute('sampleIndex',new T.InstancedBufferAttribute(offsets,1))
@@ -300,7 +312,33 @@ export async function architecture(s,status){
  if(masked112.length!==8)throw Error('Doorway placement check failed')
  s.occlusion112=masked112
  s.staticGroups=groups
- await surface.prepare(groups)
+ if(report194){report194.groups=groups.length;report194.geometryEnd=performance.now()}
+ status(.872,'测算可见材质')
+ let last194=-Infinity,skyDone194=!sky194,ready194=0,total194=0
+ function note194(done,n,forced=false){
+  ready194=done;total194=n
+  const now=performance.now()
+  if(!forced&&done<n&&now-last194<90)return
+  last194=now
+  if(report194)report194.pagesBegin??=now
+  const label=done<n?'上传场景贴图 '+done+' / '+n:skyDone194?'场景贴图已就绪':'装配环境光与远山'
+  status(.878+.055*(n?done/n:1)+(skyDone194 ? .004 : 0),label)
+ }
+ // All opaque geometry has already joined the world. The synchronous
+ // renderer calls never overlap one another: each page decode yields, and
+ // only its completion uploads to a standalone texture. The environment
+ // generator runs synchronously on its own targets, then the distant cards
+ // are appended in their original queue. Never start the first frame early.
+ const pages194=surface.prepare(groups,note194).then(()=>{
+  if(report194){report194.pages=total194;report194.pagesEnd=performance.now()}
+ })
+ const skyWork194=sky194?.().then(()=>{
+  skyDone194=true
+  if(report194)report194.skyEnd=performance.now()
+  note194(ready194,total194,true)
+ })
+ await Promise.all([pages194,skyWork194])
+ if(report194)report194.end=performance.now()
 }
  // Only the inaccessible, surveyed apron between the two stair runs.
  // Roll a continuous upper lip under the coping, then bury its last

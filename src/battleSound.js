@@ -72,21 +72,51 @@ function tone10(id,level,owner,beam,layer,choice,events){
  if(id===events?.bullet_sword_hit_thunder)return level*1.17
  return level
 }
+const audioLength194=27002560
+const audioURL194='./ce161.bin?v=7e5248cee92fe8ec'
+async function readAudio194(response,source,observe){
+ const reader=response.body?.getReader()
+ if(!reader){
+  const bytes=new Uint8Array(await response.arrayBuffer())
+  if(bytes.byteLength!==audioLength194)throw TypeError('声音文件长度不符')
+  observe('transfer',source,bytes.byteLength,audioLength194)
+  return bytes
+ }
+ const bytes=new Uint8Array(audioLength194)
+ let pos=0
+ observe('transfer',source,0,bytes.length)
+ try{
+  for(;;){
+   const {done,value}=await reader.read()
+   if(done)break
+   if(pos+value.byteLength>bytes.length){
+    await reader.cancel().catch(()=>{})
+    throw TypeError('声音文件长度不符')
+   }
+   bytes.set(value,pos);pos+=value.byteLength
+   observe('transfer',source,pos,bytes.length)
+  }
+ }finally{reader.releaseLock()}
+ if(pos!==bytes.length)throw TypeError('声音文件长度不符')
+ return bytes
+}
+
 export class BattleSound {
  constructor(){
   this.voices=new Set()
   this.last=new Map()
   this.stats={decoded:0,events:0,hits:0,hurt:0,steps:0,contacts85:0,early85:0,fades85:0,recoveredLight86:0}
  }
- async prefetch114(){
+ async prefetch114(observe=null,reload=false){
   // Always settle here, even if a different part of startup fails first.
   this.stats.fetch114=0
   for(let attempt=0;attempt<3;attempt++){
    let response,delay=attempt?580:180
    try{
     this.stats.fetch114++
-    response=await fetch('./ce161.bin?v=7e5248cee92fe8ec')
-    if(response.ok)return {bytes:new Uint8Array(await response.arrayBuffer())}
+    observe?.('transfer','network',0,audioLength194)
+    response=await fetch(audioURL194,{cache:reload?'reload':'default',priority:'low'})
+    if(response.ok)return {bytes:observe?await readAudio194(response,'network',observe):new Uint8Array(await response.arrayBuffer())}
     if(![408,429,500,502,503,504].includes(response.status))return {error:Error('声音资源加载失败')}
     const retry=response.headers?.get?.('Retry-After')
     if(retry!=null){
@@ -102,18 +132,60 @@ export class BattleSound {
   return {error:Error('声音资源加载失败')}
  }
  async prepare(key,flight114=this.prefetch114()){
-  const packet114=await flight114
+  const {body}=await this.openPacket114(key,await flight114)
+  await this.decodeBank114(body)
+ }
+ async openPacket114(key,packet114){
   if(packet114.error)throw packet114.error
   const b=packet114.bytes
   packet114.bytes=null
   const body=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},key,b.subarray(12))
+  return {body,cipher:b}
+ }
+ async prepareCached194(key,observe){
+  let cache=null,source='network',verified=null
+  const url=new URL(audioURL194,document.baseURI).href
+  observe('lookup','cache')
+  if(globalThis.caches){
+   try{cache=await caches.open('arc-battle-cipher-v1')}catch{}
+  }
+  let stale=false
+  if(cache){
+   try{
+    const hit=await cache.match(url)
+    if(hit){
+     stale=true
+     const bytes=await readAudio194(hit,'cache',observe)
+     observe('verify','cache')
+     verified=await this.openPacket114(key,{bytes})
+     stale=false;source='cache'
+    }
+   }catch{
+    if(stale)await cache.delete(url).catch(()=>{})
+   }
+  }
+  if(!verified){
+   const packet=await this.prefetch114(observe,stale)
+   if(packet.error)throw packet.error
+   observe('verify','network')
+   verified=await this.openPacket114(key,packet)
+   // Keep only the original validated response bytes. Cache I/O does not
+   // have to finish before decoding or beginning play.
+   if(cache)cache.put(url,new Response(verified.cipher)).catch(()=>{})
+  }
+  const {body}=verified
+  verified=null
+  await this.decodeBank114(body,(count,total)=>observe('decode',source,count,total))
+ }
+ async decodeBank114(body,report){
   const start=4+new DataView(body).getUint32(0,true)
   const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(body,4,start-4)))
-  await this.decode114(body,start,meta)
+  await this.decode114(body,start,meta,report)
  }
- async decode114(body,start,meta){
+ async decode114(body,start,meta,report){
   const clips={},retry=[],miss=[]
-  const work=Object.entries(meta.index)
+  const work=Object.entries(meta.index),total=work.length
+  report?.(0,total)
   this.stats.decoded=0;this.stats.retries114=0;this.stats.missing114=0
   const batch=async(todo,errors,n)=>{
    const decoder=new OfflineAudioContext(2,1,48000)
@@ -124,6 +196,7 @@ export class BattleSound {
       // Chromium can consume the input buffer even on rejection.
       clips[id]=await decoder.decodeAudioData(body.slice(start+at,start+at+size))
       this.stats.decoded++
+      report?.(this.stats.decoded,total)
      }catch(error){errors.push(row)}
     }
    }))
