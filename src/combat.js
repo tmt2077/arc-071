@@ -213,6 +213,8 @@ export class Encounter{
  finish(u){
   const a=u.action
   if(!a||!u.hp)return
+  if(this.opponent===2&&u===this.p&&(a.name==='RightBig'||a.name==='LeftBig')&&a.to!==undefined&&a.t>=a.clip.duration*.69-1.e-5)
+   a.finishedTurn199=true
   if(a.to!==undefined)u.yaw=a.to
   else if(a.melee||a.skill>=0||a.name.startsWith('Slip'))u.yaw=angle(u.yaw+rootYaw(a.clip,a.t))
   if(u===this.e)u.delay=a.to!==undefined?.09:a.melee?.83:.26

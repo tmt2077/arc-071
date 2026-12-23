@@ -232,9 +232,18 @@ export class Rig {
   this.solved=time
   const act=u.action,c=act?.clip
   if(this.last!==act||reset){
+   const rebase199=!reset&&!act&&this.last?.finishedTurn199
    this.blend=reset?1:0;this.last=act
    for(let i=0;i<this.bones.length;i++){
     let src=this.bones[i],dst=this.prev[i];dst.position.copy(src.position);dst.quaternion.copy(src.quaternion);dst.scale.copy(src.scale)
+   }
+   if(rebase199){
+    // The turn clip already turns the root. The actor now owns the new heading.
+    // Express only the outgoing pose in that frame, retaining its world yaw.
+    const root199=this.prev[0]
+    const change199=new T.Quaternion().setFromAxisAngle(v(0,0,1),this.body.rotation.z-u.yaw)
+    root199.position.applyQuaternion(change199)
+    root199.quaternion.premultiply(change199).normalize()
    }
   }
   this.body.position.copy(u.p);this.body.position.z-=u.sink||0;this.body.rotation.z=u.yaw

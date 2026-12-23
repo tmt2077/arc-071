@@ -63,7 +63,7 @@ clang --target=wasm32 -O3 -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=clo
 clang --target=wasm32 -O3 -ffp-contract=off -mbulk-memory -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=begin -Wl,--export=cue -Wl,--export=render -Wl,--export=bind -Wl,--export=__heap_base -Wl,--export=battle -Wl,--export=silence -Wl,--initial-memory=262144 -Wl,--strip-all -o src/acoustic.wasm src/acoustic.c
 clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=advance -Wl,--export=couple -Wl,-z,stack-size=131072 -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/fabric.wasm src/fabric.c
 clang --target=wasm32 -std=c23 -fno-math-errno -ffp-contract=off -fno-builtin -nostdlib -O3 -fvisibility=hidden -Wl,--no-entry -Wl,--export-all -Wl,--initial-memory=50331648 -Wl,--strip-all -Wl,--stack-first -Wl,-z,stack-size=524288 src/arcs.c -o src/arcs.wasm
-clang --target=wasm32 -O3 -ffast-math -fno-builtin -nostdlib -Wl,--no-entry -Wl,--export=sweep -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--max-memory=4194304 -Wl,--strip-all -o src/tresses.wasm src/tresses.c
+clang --target=wasm32 -std=c23 -nostdlib -O3 -fno-builtin -fno-math-errno -ffp-contract=off -Wl,--no-entry -Wl,--export=sweep -Wl,--export=__heap_base -Wl,--initial-memory=4194304 -Wl,--strip-all -Wl,--stack-first -Wl,-z,stack-size=65536 -o src/tresses.wasm src/tresses.c
 ```
 
 ## 访问范围
