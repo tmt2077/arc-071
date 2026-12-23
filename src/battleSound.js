@@ -527,6 +527,7 @@ export class BattleSound {
   if(!bed)return
   const voice=x.createBufferSource(),gain=x.createGain(),now=x.currentTime
   voice.buffer=bed.buffer;voice.loop=true
+  voice.playbackRate.value=1/3
   voice.loopStart=bed.loopStart;voice.loopEnd=bed.buffer.duration
   gain.gain.setValueAtTime(0,now)
   gain.gain.linearRampToValueAtTime(.14,now+.032)
@@ -536,7 +537,9 @@ export class BattleSound {
    if(this.sustain214?.voice===voice)this.sustain214=null
   }
   this.sustain214={owner:q,voice,gain}
-  voice.start(now,q.elapsed>.836?bed.loopStart:Math.max(0,q.elapsed))
+  const elapsed=Math.max(0,q.elapsed)*voice.playbackRate.value
+  const span=voice.loopEnd-voice.loopStart
+  voice.start(now,elapsed<voice.loopEnd?elapsed:voice.loopStart+(elapsed-voice.loopStart)%span)
  }
  release214(){
   const playing=this.sustain214
