@@ -138,7 +138,7 @@ async function bindTipFlow(fx,limit){
  image.minFilter=T.LinearFilter;image.magFilter=T.LinearFilter;image.needsUpdate=true
  const mat=fx.ribbon.material.clone()
  mat.map=image;mat.color.setRGB(1.45,1.59,1.74)
- mat.opacity=.68
+ mat.opacity=.4
  const geo=new T.BufferGeometry()
  const pos=new T.BufferAttribute(new Float32Array(limit*12),3).setUsage(T.DynamicDrawUsage)
  const uv=new T.BufferAttribute(new Float32Array(limit*8),2).setUsage(T.DynamicDrawUsage)
@@ -154,12 +154,12 @@ async function bindTipFlow(fx,limit){
  // The furthest vertex on the authored +X blade axis is the point.
  const blade=fx.blade.getAttribute('position'),tip=v(-Infinity,0,0)
  for(let i=0;i<blade.count;i++)if(blade.getX(i)>tip.x)tip.fromBufferAttribute(blade,i)
- const forward=v(),across=v(),normal=v(),axis=v(),point=v()
+ const eye=v(),across=v(),axis=v(),point=v(),toEye=v()
  let count=0,clock=0
  function begin(time){
   count=0;clock=time
   const e=fx.s.camera.matrixWorld.elements
-  normal.set(-e[10],e[8],e[9]).normalize()
+  eye.set(-e[14],e[12],e[13])
  }
  function add(blades,start,end){
   const m=blades.instanceMatrix.array
@@ -170,22 +170,24 @@ async function bindTipFlow(fx,limit){
    const scale=axis.length()
    point.addScaledVector(axis,tip.x).addScaledVector(across.fromArray(m,k+4),tip.y).addScaledVector(across.fromArray(m,k+8),tip.z)
    axis.normalize()
-   across.crossVectors(normal,axis)
-   const side=across.length()
-   if(side<.0001)across.fromArray(m,k+4)
+   // Keep the longitudinal axis in blade space. Only the width turns
+   // towards the eye, using the view ray at this individual tip.
+   toEye.subVectors(eye,point).normalize()
+   across.crossVectors(toEye,axis)
+   if(across.lengthSq()<1e-8)across.fromArray(m,k+4)
    across.normalize()
-   forward.crossVectors(across,normal).normalize()
    const seed=axis.y*2.17+axis.z*1.63+axis.x*.72
    const frame=(Math.floor(clock*24+seed*9)%24+24)%24
    const x=(frame%6)*64,y=Math.floor(frame/6)*64
    const x0=(x+.5)/384,x1=(x+63.5)/384,y0=(y+.5)/256,y1=(y+63.5)/256
    uv.setXY(j,x0,y0);uv.setXY(j+1,x1,y0);uv.setXY(j+2,x1,y1);uv.setXY(j+3,x0,y1)
-   const length=scale*(66+61*side),width=scale*44
-   forward.multiplyScalar(length);across.multiplyScalar(width)
-   point.addScaledVector(forward,-.37)
+   // The source mask's leading edge is 87% along the sheet.
+   // Project the full 127 cm once, via the camera at draw time.
+   axis.multiplyScalar(127*scale);across.multiplyScalar(44*scale)
+   point.addScaledVector(axis,-.37)
    for(let h=0;h<4;h++){
     const a=h===0||h===3?-.5:.5,b=h<2?-.5:.5
-    pos.setXYZ(j+h,point.x+a*forward.x+b*across.x,point.y+a*forward.y+b*across.y,point.z+a*forward.z+b*across.z)
+    pos.setXYZ(j+h,point.x+a*axis.x+b*across.x,point.y+a*axis.y+b*across.y,point.z+a*axis.z+b*across.z)
    }
    count++
   }
