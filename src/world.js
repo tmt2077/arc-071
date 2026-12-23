@@ -28,17 +28,26 @@ export function stage(canvas,backend=null){
  world.addEventListener('childadded',attached101)
  world.matrixWorldNeedsUpdate=true
  scene.add(world)
- const sky=new T.HemisphereLight(new T.Color(.583,.761,1),new T.Color(.667,.777,.992),3.76)
- const sun=new T.DirectionalLight(new T.Color(.976,.969,.776),19.105817)
- const origin=view(v(-6200,-85,-1164)),offset=view(v(0.301985862,0.829699338,0.469471563)).multiplyScalar(24000)
+ const master=1.01
+ const elevation=26.9*(Math.PI/180),azimuth=69.5*(Math.PI/180)
+ function tint(c,temp){
+  const L=t=>.2126*t.r+.7152*t.g+.0722*t.b,before=L(c)
+  c.r*=Math.exp(.45*temp);c.b*=Math.exp(-.56*temp)
+  if(before>0)c.multiplyScalar(before/L(c))
+ }
+ const sky=new T.HemisphereLight(new T.Color(.583,.761,1),new T.Color(.667,.777,.992),3.08*master)
+ const sun=new T.DirectionalLight(new T.Color(.976,.969,.776),8.5*master)
+ const origin=view(v(-6200,-85,-1164)),offset=view(v(Math.cos(elevation)*Math.cos(azimuth),Math.cos(elevation)*Math.sin(azimuth),Math.sin(elevation))).multiplyScalar(24000)
  sun.target.position.copy(origin);sun.position.copy(origin).add(offset)
  sun.castShadow=true;sun.shadow.mapSize.set(renderer.capabilities.maxTextureSize>=6144?6144:4096,4096)
  Object.assign(sun.shadow.camera,{left:-17400,right:17400,top:12500,bottom:-11200,near:100,far:52000})
  sun.shadow.camera.updateProjectionMatrix()
  sun.shadow.bias=-.000037;sun.shadow.normalBias=3.4;sun.shadow.radius=10.4
  sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true
- const fill=new T.DirectionalLight(0xcadffb,.55)
+ const fill=new T.DirectionalLight(0xcadffb,.55*master)
  const portrait=new T.PointLight(0xfff8f2,0,730,2)
+ // Overall -19, direct -35, ambient +19 cancels the overall shift.
+ tint(sun.color,-.54);tint(portrait.color,-.19)
  scene.add(sky,sun,sun.target,fill,fill.target,portrait)
  const sunvec=view(v(-.51,.75,.44)).normalize()
  // The sky receives completed ranges from a separate radiance integration.
@@ -66,7 +75,7 @@ export function stage(canvas,backend=null){
   const to=view(h.p)
   fill.target.position.copy(to);fill.position.copy(to).add(v(-3700,5100,-1250))
   portrait.position.copy(view(h.p.clone().addScaledVector(forward(h.yaw+.47),191).add(v(0,0,393))))
-  portrait.intensity=4300+22000*close
+  portrait.intensity=(4300+22000*close)*master
   dome.position.copy(camera.position);dome.material.uniforms.t.value=t;dome.userData.cloudTime?.(t)
  }
  function compare(fit){

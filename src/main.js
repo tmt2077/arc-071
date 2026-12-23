@@ -53,7 +53,7 @@ function capture(){
 }
 function enter(close=false){
  if(!ready||s.meter?.open)return
- $('cover').hidden=true;running=true;input.portrait=close;c.intro=!close;c.lock=!close&&c.e.hp>0
+ $('cover').hidden=true;running=true;input.portrait=close;c.intro=!close;c.lock=false
  audio.start();capture();last=performance.now()
 }
 function pause(open,title='暂停'){

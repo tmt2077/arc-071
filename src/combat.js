@@ -54,7 +54,7 @@ export class Encounter{
  reset(){
   this.swing75=0;this.legacy75=0;this.lastCamera78=null
   this.kick70=null
-  this.round++;this.rested=false;this.time=0;this.alert=false;this.lock=this.opponent!==2;this.outcome='';this.endTime=0;this.intro=true
+  this.round++;this.rested=false;this.time=0;this.alert=false;this.lock=false;this.outcome='';this.endTime=0;this.intro=true
   this.impulse106=Array.from({length:16},()=>({age:1,force:0,side:0}));this.hits106=0
   this.charge107=null;this.view107=0;this.high107=0
   this.hpTonic=2;this.mana=100;this.stam=100;this.rest=0;this.winded=false;this.auto=0;this.lastSwing=null;this.stun=0;this.shake=0

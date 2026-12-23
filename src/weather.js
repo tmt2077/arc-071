@@ -30,6 +30,7 @@ export async function weather(s){
  deck169.colorSpace=T.SRGBColorSpace;deck169.flipY=false;deck169.wrapS=T.RepeatWrapping
  deck169.minFilter=deck169.magFilter=T.LinearFilter;deck169.generateMipmaps=false;deck169.needsUpdate=true
  s.dome.material.uniforms.photo169={value:deck169}
+ s.dome.material.uniforms.skyDial197={value:new T.Vector3(.98,.82,.27)}
  prepareSky(s)
 }
 // The original winter environment is kept byte-for-byte. Convert its long-lat
@@ -161,6 +162,7 @@ export const skyShader=/* glsl */`
 ${polarAir}
 varying vec3 d;
 uniform vec3 dir;
+uniform vec3 skyDial197;
 uniform sampler2D weatherA,weatherB;
 uniform sampler2D photo169;
 vec3 read169(vec2 uv){return textureLod(photo169,uv,0.).rgb;}
@@ -175,39 +177,43 @@ void main(){
  vec3 s169=read169(uv169);
  float seam169=smoothstep(0.,.025,min(uv169.x,1.-uv169.x));
  if(seam169<1.){ s169=mix(s169,read169(vec2(1.-uv169.x,uv169.y)),.5*(1.-seam169)); }
- vec2 ax169=vec2(.0022,0.);
- vec2 ay169=vec2(0.,.0034);
- vec3 y169=vec3(.2126,.7152,.0722);
- float q169=dot(s169,y169);
- float dx169=dot(read169(uv169+ax169)-read169(uv169-ax169),y169);
- float dy169=dot(read169(uv169+ay169)-read169(uv169-ay169),y169);
- float rim169=seam169*smoothstep(.015,.10,length(vec2(dx169,dy169)));
- float Y169=.5+(q169-.5)*(1.+.08*rim169);
+ vec3 rgb169=mix(s169,read169(vec2(.5,.025)),smoothstep(.992,.9998,ray.y));
 
- float wx184=dot(read169(uv169+4.*ax169)-read169(uv169-4.*ax169),y169);
- float wy184=dot(read169(uv169+4.*ay169)-read169(uv169-4.*ay169),y169);
- float diff184=max(length(vec2(wx184,wy184)),length(vec2(dx169,dy169)));
- float silver184=seam169*smoothstep(.365,.528,q169)*smoothstep(.015,.067,diff184);
- float peak184=max(s169.r,max(s169.g,s169.b));
- float width184=peak184-min(s169.r,min(s169.g,s169.b));
- float sat184=.45;
- float source184=1.+.10*rim169;
- float full184=max(source184,(sat184*Y169)/max(.00001,width184-sat184*(peak184-q169)));
- float room184=(.957-Y169)/max(.00001,peak184-q169);
- float gain184=mix(source184,max(source184,min(full184,room184)),silver184*smoothstep(.014,.054,width184));
- vec3 rgb169=max(vec3(0.),vec3(Y169)+(s169-vec3(q169))*gain184);
-
- rgb169=mix(rgb169,read169(vec2(.5,.025)),smoothstep(.992,.9998,ray.y));
- float violet191=max(0.,min((rgb169.r+rgb169.b)*.5-rgb169.g,rgb169.b-rgb169.g));
- float shift191=min(rgb169.r,.15*violet191/(.5+.2126/.7152));
- rgb169=rgb169+vec3(-shift191,shift191*(.2126/.7152),0.);
-
- // Match sky texture to the existing linear radiance pipeline. Inverse RRT/ODT.
+ if(skyDial197.x!=1.||skyDial197.y!=1.||skyDial197.z!=0.){
+  vec3 luma197=vec3(.2126,.7152,.0722);
+  float exposure197=clamp(skyDial197.x,.4,1.6);
+  float vivid197=clamp(skyDial197.y,0.,1.8);
+  float glide197=clamp(skyDial197.z,-1.,1.);
+  float originalY197=dot(rgb169,luma197);
+  float nextY197=min(.957,originalY197*exposure197);
+  // Use the blue lead already present in each texel; neutral cores need no tint.
+  float blue197=max(0.,rgb169.b-max(rgb169.r,rgb169.g));
+  vec3 cyan197=vec3(-1.,.2126/.7152,0.)*(.72*glide197*blue197);
+  vec3 chroma197=(rgb169-vec3(originalY197)+cyan197)*(vivid197*exposure197);
+  // Compress only chroma when the new brightness puts a channel outside range.
+  vec3 upper197=vec3(.957-nextY197)/max(chroma197,vec3(.000001));
+  vec3 lower197=vec3(nextY197)/max(-chroma197,vec3(.000001));
+  vec3 room197=min(upper197,lower197);
+  float keep197=min(1.,min(room197.r,min(room197.g,room197.b)));
+  rgb169=vec3(nextY197)+chroma197*keep197;
+ }
+#ifndef TONE_MAPPING
+ // Return the panorama in the existing lens's scene-linear input basis.
+ vec3 fit194=clamp(mat3(vec3(0.6430382486,0.0592686904,0.0059619013),vec3(0.3111867518,0.9314364869,0.0639290157),vec3(0.0457754574,0.0092949157,0.9301183842))*rgb169,vec3(.001),vec3(.957));
+ vec3 b194=vec3(.0245786)-fit194*.432951;
+ vec3 a194=vec3(1.)-fit194*.983729;
+ vec3 hdr194=(sqrt(b194*b194+4.*a194*(vec3(.000090537)+fit194*.238081))-b194)/(2.*a194);
+ vec3 linear194=mat3(vec3(1.7647409720,-0.1470278520,-0.0363368301),vec3(-0.6757776782,1.1602515117,-0.1624364369),vec3(-0.0889632938,-0.0132236597,1.1987732670))*hdr194;
+ vec3 gray194=vec3(dot(linear194,vec3(.2126,.7152,.0722)));
+ vec3 chroma194=(linear194-(1.-0.857000)*gray194)/0.857000;
+ vec3 c=max(vec3(0.),chroma194/(vec3(0.976000,1.025000,1.067000)*0.5418154982));
+#else
  vec3 yD169=clamp(rgb169,vec3(.001),vec3(.957));
  vec3 b169=vec3(.0245786)-yD169*.432951;
  vec3 a169=vec3(1.)-yD169*.983729;
  vec3 inv169=(sqrt(b169*b169+4.*a169*(vec3(.000090537)+yD169*.238081))-b169)/(2.*a169);
  vec3 c=inv169*vec3(1.92,1.83,1.76);
+#endif
  gl_FragColor=vec4(c,0.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
