@@ -123,7 +123,7 @@ export class AudioBed{
   this.hold=yes
   if(!this.ctx)return
   const on=!yes&&!this.mute
-  if(!on)this.original.cancel90()
+  if(!on){this.original.release214();this.original.cancel90()}
   this.post?.([-1,+on,0])
   this.root?.gain.setTargetAtTime(on?.878:0,this.ctx.currentTime,.01)
   if(on&&this.ctx.state!=='running')this.ctx.resume().catch(()=>{})

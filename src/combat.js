@@ -121,6 +121,7 @@ export class Encounter{
   const q=this.charge107
   if(!q||(key&&q.key!==key))return
   this.charge107=null
+  this.fx.sound?.original?.release214()
   if(this.buffer?.name==='Heavy')this.buffer=null
   if(cancel||!q.active||!this.p.hp||this.p.action)return
   if(q.time<q.duration){this.note('按住蓄力，蓄满松开',.78);return}
@@ -266,6 +267,7 @@ export class Encounter{
   }
   const held=this.charge107
   if(held?.active){
+   this.fx.sound?.live?.hold214(held)
    held.elapsed+=dt
    held.time=Math.min(held.duration,held.elapsed)
   }

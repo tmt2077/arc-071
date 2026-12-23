@@ -500,7 +500,58 @@ export class BattleSound {
    }
   }else this.play(this.events[hard?'0hard':damage>=24?'0mid':'0light'],.73,active78)
  }
+ // Original Yang Jian Tianyan charge take. Splice a short equal-power
+ // overlap into a private copy, leaving the shared one-shot untouched.
+ chargeBed214(input){
+  if(this.bed214?.input===input)return this.bed214
+  const rate=input.sampleRate,end=Math.round(.836*rate)
+  const begin=Math.round(.422*rate),fade=Math.round(.112*rate)
+  if(input.length<end)return null
+  const buffer=this.ctx.createBuffer(input.numberOfChannels,end,rate)
+  for(let i=0;i<input.numberOfChannels;i++){
+   const src=input.getChannelData(i),dst=buffer.getChannelData(i)
+   dst.set(src.subarray(0,end))
+   for(let j=0;j<fade;j++){
+    const t=Math.PI*.5*j/(fade-1),k=end-fade+j
+    dst[k]=src[k]*Math.cos(t)+src[begin+j]*Math.sin(t)
+   }
+  }
+  return this.bed214={input,buffer,loopStart:(begin+fade)/rate}
+ }
+ hold214(q){
+  if(this.sustain214?.owner===q)return
+  this.release214()
+  const x=this.ctx,id=this.routes?.['3ad64feab7479aa1']?.[0]?.[1]?.[0]
+  if(!x||x.state!=='running'||id!==657032468||!this.clips?.[id])return
+  const bed=this.chargeBed214(this.clips[id])
+  if(!bed)return
+  const voice=x.createBufferSource(),gain=x.createGain(),now=x.currentTime
+  voice.buffer=bed.buffer;voice.loop=true
+  voice.loopStart=bed.loopStart;voice.loopEnd=bed.buffer.duration
+  gain.gain.setValueAtTime(0,now)
+  gain.gain.linearRampToValueAtTime(.14,now+.032)
+  voice.connect(gain);gain.connect(this.bus)
+  voice.onended=()=>{
+   voice.disconnect();gain.disconnect()
+   if(this.sustain214?.voice===voice)this.sustain214=null
+  }
+  this.sustain214={owner:q,voice,gain}
+  voice.start(now,q.elapsed>.836?bed.loopStart:Math.max(0,q.elapsed))
+ }
+ release214(){
+  const playing=this.sustain214
+  if(!playing)return
+  this.sustain214=null
+  const now=this.ctx.currentTime,level=playing.gain.gain
+  const current=level.value
+  level.cancelScheduledValues(now)
+  level.setValueAtTime(current,now)
+  level.linearRampToValueAtTime(0,now+.045)
+  playing.voice.stop(now+.048)
+ }
+
  stop(){
+  this.release214()
   for(const voice of this.voices)voice.stop()
   this.voices.clear();this.last.clear();this.lastDonut153=null
   this.queue90=[];this.delta90=0;this.minStep90=0;this.depthEMA10=0;this.recover10=0
