@@ -39,11 +39,11 @@ export async function clay108(fx,b){
  const state={events:0,emitted:0,visible:0,landed:0,peak:0,latest:null}
  const pool=Array.from({length:capacity},()=>({track:null,anchor:v(),turn:new T.Quaternion(),stop:v(),rotation:new T.Quaternion(),size:v()}))
  const z=v(0,0,1),node=new T.Object3D(),q=node.quaternion,pos=node.position,size=node.scale
- let cursor=0
+ let cursor=0,remainder=1
  function reset(){
   for(const r of pool)r.track=null
   for(const m of models){m.count=0;m.visible=false}
-  cursor=0
+  cursor=0;remainder=1
   state.events=state.emitted=state.visible=state.landed=state.peak=0;state.latest=null
  }
  function strike(c,at,kind,power,terminal,ret){
@@ -53,13 +53,21 @@ export async function clay108(fx,b){
   const set=sets[group]
   const a=Math.hypot(at.x-enemy.x,at.y-enemy.y)>16?Math.atan2(at.y-enemy.y,at.x-enemy.x):Math.atan2(from.y-enemy.y,from.x-enemy.x)
   const rapid=state.latest&&c.time-state.latest.t<.14
-  const n=stream?5:rapid&&!terminal?Math.min(set.length,12):set.length
+  const original=stream?5:rapid&&!terminal?Math.min(set.length,12):set.length
+  // Carry rounding between bursts, including rapid hits with only five paths.
+  const budget=original*2+remainder,n=Math.floor(budget/3)
+  remainder=budget%3
   const first=state.events*7%set.length
   state.events++;state.emitted+=n
   state.latest={t:c.time,at:at.toArray(),group,n,kind,terminal}
   for(let j=0;j<n;j++){
    const r=pool[cursor];cursor=(cursor+1)%capacity
-   r.track=set[(first+j)%set.length];r.born=c.time;r.anchor.copy(at);r.turn.setFromAxisAngle(z,a)
+   const sample=Math.floor((j+.5)*original/n)
+   const path=set[(first+sample)%set.length],d=path.data
+   const heading=Math.atan2(d[11]-d[1],d[10]-d[0])
+   // Open the native cone while keeping each fragment on its original side.
+   const spread=.39*Math.sin(heading)
+   r.track=path;r.born=c.time;r.anchor.copy(at);r.turn.setFromAxisAngle(z,a+spread)
    r.ground=-1
   }
  }
@@ -82,9 +90,9 @@ export async function clay108(fx,b){
     }
     pos.applyQuaternion(r.turn).add(r.anchor)
     q.set(val(3),val(4),val(5),val(6)).normalize().premultiply(r.turn)
-    size.set(val(7),val(8),val(9)).multiplyScalar(1/16384)
+    size.set(val(7),val(8),val(9)).multiplyScalar(1.5/16384)
     const floor=c.ground.floor(pos.x,pos.y)
-    if(pos.z-floor<24&&data[k+12]<=data[k+2]){
+    if(pos.z-floor<36&&data[k+12]<=data[k+2]){
      node.updateMatrix()
      const e=node.matrix.elements,verts=m.geometry.attributes.position.data.array
      let low=0
