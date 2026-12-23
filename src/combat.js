@@ -108,7 +108,8 @@ export class Encounter{
  begin107(key){
   if(!this.p.hp||this.charge107)return
   if(this.stam<32){this.note('气力不足',.8);return}
-  this.noticeTime=0;this.charge107={key,time:0,action:null}
+  this.noticeTime=0;// Use the start montage duration for the meter. Ground locomotion stays live until release.
+  this.charge107={key,time:0,duration:0.9,active:false}
   this.bufferAction('Heavy')
  }
  end107(key='',cancel=false){
@@ -116,19 +117,11 @@ export class Encounter{
   if(!q||(key&&q.key!==key))return
   this.charge107=null
   if(this.buffer?.name==='Heavy')this.buffer=null
-  const a=q.action,p=this.p
-  if(!a||p.action!==a)return
-  a.wind107=false
-  if(!cancel&&p.hp>0&&q.time>=.62&&this.stam>=32){
-   this.stam-=32;this.rest=.76;this.sinceAttack=0;this.lastSwing='Heavy'
-   this.intro=false
-   if(a.aim){this.awaken();this.auto=0}
-   this.fx.sound?.cue(8,.83)
-   return
-  }
-  this.fx.sound?.original?.interrupt(a)
-  p.action=null
-  if(!cancel&&p.hp>0)this.note('按住蓄力，蓄满松开',.78)
+  if(cancel||!q.active||!this.p.hp||this.p.action)return
+  if(q.time<q.duration){this.note('按住蓄力，蓄满松开',.78);return}
+  if(this.stam<32){this.note('气力不足',.8);return}
+  this.stam-=32;this.rest=.76;this.lastSwing='Heavy';this.intro=false
+  this.start(this.p,'Heavy')
  }
  bufferAction(name){
   if(name==='Heavy'&&!this.charge107)return
@@ -175,11 +168,6 @@ export class Encounter{
   if(hallCast149)u.action.hallCast149=true
   if(!foe&&skill===2){
    u.action.mark99=u.p.clone();u.action.front99=dir
-  }
-  if(!foe&&name==='Heavy'&&this.charge107){
-   this.charge107.action=u.action;u.action.wind107=true
-   this.auto=0
-   return
   }
   if(skill>=0)this.fx.sound?.cue(10+skill,.76)
   else if(name.startsWith('Slip'))this.fx.sound?.cue(6,.72)
@@ -253,7 +241,9 @@ export class Encounter{
     this.mana=100;this.cd[idx]=delays[idx]
    }
     if(cost&&name!=='Heavy'){this.stam-=cost;this.rest=.76}
-   if(name==='Dodge'){
+   if(name==='Heavy'){
+    this.charge107.active=true;this.auto=0
+   }else if(name==='Dodge'){
     const towards=moving?Math.atan2(dir.y,dir.x):p.yaw+Math.PI
     const side=angle(towards-p.yaw)
     name=Math.cos(side)<-.55?'SlipB':Math.sin(side)<-.03?'SlipL':'SlipR'
@@ -269,12 +259,14 @@ export class Encounter{
     this.start(p,name)
    }
   }
+  const held=this.charge107
+  if(held?.active)held.time=Math.min(held.duration,held.time+dt)
   if(!p.action||p.action.to!==undefined){
-   const sprint=input.sprint&&!this.winded&&moving
+   const sprint=input.sprint&&!this.winded&&moving&&!held?.active
    const aim=this.lock&&e.hp>0&&!sprint
    const yaw=aim?bearing(p,e):moving?Math.atan2(dir.y,dir.x):undefined
    const diff=yaw===undefined?0:angle(yaw-p.yaw)
-   if(!p.action&&!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
+   if(!p.action&&!held?.active&&!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
    const pivot=p.action?.to!==undefined
    if(pivot&&moving&&Math.abs(angle(yaw-p.action.to))<55*rad)p.action.to=yaw
    const walk109=p.rig.clips.Step0
@@ -449,15 +441,7 @@ export class Encounter{
   const pivot=a.to!==undefined
   const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
     !foe&&a.melee?(a.name==='Heavy'?1.16:1.235):1
-  if(a.wind107){
-   const q=this.charge107
-   if(!q||q.action!==a){u.action=null;return}
-   q.time=Math.min(.62,q.time+dt)
-   // Stretch the first 0.333 s, then follow the 0.30 source rate.
-   // Park just before the authored 0.3792 s disappearance cue.
-   a.age=.444445*q.time/.62
-   a.t=q.time>=.62?.366667:Math.min(.366667,nextTime(a,dt*(.444445/.62)))
-  }else{a.age+=dt;a.t=a.name==='SlipB'?Math.min(a.clip.duration,slipTime113(a.age)):nextTime(a,dt*tempo)}
+  a.age+=dt;a.t=a.name==='SlipB'?Math.min(a.clip.duration,slipTime113(a.age)):nextTime(a,dt*tempo)
   this.fx.sound?.live?.advance(+foe,a.name,prev,a.t,a)
   if(pivot&&!foe)return
   const gap=this.gap,to=bearing(u,t),aim=a.aim&&t.hp&&gap<3650
@@ -523,7 +507,7 @@ export class Encounter{
   for(let k of ['noticeTime','rest','auto','shake'])this[k]=dec(this[k]||0,k==='shake'?dt*4:dt)
   this.sinceAttack+=dt
   for(let i=0;i<4;i++)this.cd[i]=dec(this.cd[i],dt)
-  if(this.buffer&&(this.buffer.ttl-=dt)<0){this.buffer=null;if(this.charge107&&!this.charge107.action)this.end107('',true)}
+  if(this.buffer&&(this.buffer.ttl-=dt)<0){this.buffer=null;if(this.charge107&&!this.charge107.active)this.end107('',true)}
   if(!(this.p.action?.skill>=0))this.mana=Math.min(100,this.mana+dt*2.5)
   if(!this.rest&&!this.p.action)this.stam=Math.min(100,this.stam+dt*22)
   if(this.stam<=1)this.winded=true
