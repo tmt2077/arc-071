@@ -138,7 +138,7 @@ async function bindTipFlow(fx,limit){
  image.minFilter=T.LinearFilter;image.magFilter=T.LinearFilter;image.needsUpdate=true
  const mat=fx.ribbon.material.clone()
  mat.map=image;mat.color.setRGB(1.45,1.59,1.74)
- mat.opacity=.52
+ mat.opacity=.68
  const geo=new T.BufferGeometry()
  const pos=new T.BufferAttribute(new Float32Array(limit*12),3).setUsage(T.DynamicDrawUsage)
  const uv=new T.BufferAttribute(new Float32Array(limit*8),2).setUsage(T.DynamicDrawUsage)
@@ -180,7 +180,7 @@ async function bindTipFlow(fx,limit){
    const x=(frame%6)*64,y=Math.floor(frame/6)*64
    const x0=(x+.5)/384,x1=(x+63.5)/384,y0=(y+.5)/256,y1=(y+63.5)/256
    uv.setXY(j,x0,y0);uv.setXY(j+1,x1,y0);uv.setXY(j+2,x1,y1);uv.setXY(j+3,x0,y1)
-   const length=scale*(96+86*side),width=scale*78
+   const length=scale*(66+61*side),width=scale*44
    forward.multiplyScalar(length);across.multiplyScalar(width)
    point.addScaledVector(forward,-.37)
    for(let h=0;h<4;h++){
