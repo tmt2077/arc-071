@@ -277,7 +277,12 @@ function connect(mat,key,apply){
     /(getDirectionalLightInfo\( directionalLight, directLight \);)([\s\S]*?RE_Direct\( directLight,[^;]+;)/,
     '$1 if(dot(geometryNormal,directLight.direction)>0.){ $2 }'):localLights
   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',direct)
-  if(renderer?.isWebGLRenderer)shader.fragmentShader=shader.fragmentShader.replace('vec3(.24,.29,.39),vec3(1.),fVis','vec3(.051,.115,.28),vec3(1.),fVis').replace('depthSum/hits*.0196*lightScale','depthSum/hits*.041*lightScale').replace('12.9*lightScale','20.5*lightScale')
+  if(renderer?.isWebGLRenderer&&shader.fragmentShader.includes('float fVis=visibilityNow();')&&shader.fragmentShader.includes('float fSolar=mix(.32,')){
+   // Combine static and moving occluders on the primary sun only.
+   const pos=shader.fragmentShader.includes('actorCoord=sunMatrix*vec4(worldSample,1.);')?'sunMatrix*vec4(worldSample,1.)':'actorCoord'
+   shader.fragmentShader=shader.fragmentShader.replace('float fVis=visibilityNow();','float fVis=1.;')
+    .replace('getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )','min(getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ), getShadow( actorsDepth, 1.0/actorTexel, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, COORD ))'.replace('COORD',pos))
+  }
  }
  return mat
 }
