@@ -114,7 +114,7 @@ export class Encounter{
   if(this.stam<32){this.note('气力不足',.8);return}
   this.noticeTime=0
   // Use the start montage duration for the meter. Ground locomotion stays live until release.
-  this.charge107={key,time:0,elapsed:0,duration:0.9,active:false}
+  this.charge107={key,time:0,elapsed:0,duration:0.45,active:false}
   this.bufferAction('Heavy')
  }
  end107(key='',cancel=false){
