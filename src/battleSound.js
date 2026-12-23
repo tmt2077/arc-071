@@ -530,7 +530,7 @@ export class BattleSound {
   voice.playbackRate.value=1/3
   voice.loopStart=bed.loopStart;voice.loopEnd=bed.buffer.duration
   gain.gain.setValueAtTime(0,now)
-  gain.gain.linearRampToValueAtTime(.14,now+.032)
+  gain.gain.linearRampToValueAtTime(.105,now+.032)
   voice.connect(gain);gain.connect(this.bus)
   voice.onended=()=>{
    voice.disconnect();gain.disconnect()

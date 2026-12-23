@@ -2,7 +2,7 @@ import * as T from 'three'
 import {forward,local,v} from './loader.js'
 
 // Preserve the crack lookup. Needle transforms come from the bound phase data.
-export function connectRanks(fx,b,e,audit){
+export function connectRanks(fx,b,e,audit,register){
  const raw=b.get(b.data.ranks),offset=e.__heap_base.value+131072
  const mem=e.memory.buffer
  if(raw.length+offset>mem.byteLength)throw Error('剑阵数据超出缓存')
@@ -18,6 +18,7 @@ export function connectRanks(fx,b,e,audit){
  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
  mesh.instanceColor=new T.InstancedBufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
  fx.root.add(mesh)
+ register(mesh)
  const colors=mesh.instanceColor.array,m=mesh.instanceMatrix.array
  const eye=new T.Vector3(),basis=new T.Vector3()
  const put=(k,q)=>q.toArray(pose,3*k)
