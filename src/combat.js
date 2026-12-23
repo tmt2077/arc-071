@@ -108,8 +108,9 @@ export class Encounter{
  begin107(key){
   if(!this.p.hp||this.charge107)return
   if(this.stam<32){this.note('气力不足',.8);return}
-  this.noticeTime=0;// Use the start montage duration for the meter. Ground locomotion stays live until release.
-  this.charge107={key,time:0,duration:0.9,active:false}
+  this.noticeTime=0
+  // Use the start montage duration for the meter. Ground locomotion stays live until release.
+  this.charge107={key,time:0,elapsed:0,duration:0.9,active:false}
   this.bufferAction('Heavy')
  }
  end107(key='',cancel=false){
@@ -260,7 +261,10 @@ export class Encounter{
    }
   }
   const held=this.charge107
-  if(held?.active)held.time=Math.min(held.duration,held.time+dt)
+  if(held?.active){
+   held.elapsed+=dt
+   held.time=Math.min(held.duration,held.elapsed)
+  }
   if(!p.action||p.action.to!==undefined){
    const sprint=input.sprint&&!this.winded&&moving&&!held?.active
    const aim=this.lock&&e.hp>0&&!sprint
