@@ -27,7 +27,7 @@ export async function retireOld(valid){
   }
  }catch{}
 }
-export async function obtain(asset,key,source,inline,progress=null,cacheOnly=false){
+export async function obtain(asset,key,source,inline,progress=null,cacheOnly=false,options=null){
  const [id,n]=asset
  const unpack=bytes=>crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12),additionalData:new TextEncoder().encode(id)},key,bytes.subarray(12))
  if(inline!=null){
@@ -55,8 +55,10 @@ export async function obtain(asset,key,source,inline,progress=null,cacheOnly=fal
  let last
  for(let attempt=0;attempt<3;attempt++){
   try{
-   const target=attempt?source+'&retry='+attempt:source
-   const res=await fetch(target,{cache:attempt?'reload':store?'no-store':'force-cache',signal:AbortSignal.timeout(110000),referrerPolicy:'no-referrer'})
+   const target=attempt?(options?.fallback||source)+'&retry='+attempt:source
+   const timeout=AbortSignal.timeout(options?.timeout||110000)
+   const signal=options?.signal&&AbortSignal.any?AbortSignal.any([timeout,options.signal]):timeout
+   const res=await fetch(target,{cache:attempt?'reload':store?'no-store':'force-cache',signal,referrerPolicy:'no-referrer'})
    if(!res.ok)throw Error('HTTP '+res.status)
    let bytes
    if(progress&&res.body){
@@ -86,6 +88,7 @@ export async function obtain(asset,key,source,inline,progress=null,cacheOnly=fal
    }
    return plain
   }catch(error){
+   if(options?.signal?.aborted)throw options.signal.reason
    last=error
    if(error.name==='OperationError')throw error
    if(attempt<2)await pause((attempt+1)*530)

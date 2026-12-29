@@ -408,6 +408,7 @@ export function lighting(s){
   }
  }
  function probe(unit){
+  if(s.onIce){unit.rig.shade.set(1,1,1,0);return}
   let point=unit.p
   const qx=clamp((point.x+1200)/120,0,69.999),qy=clamp((point.y+2580)/120,0,42.999),qz=clamp((point.z+343)/120,0,18.999)
   const x=Math.floor(qx),y=Math.floor(qy),z=Math.floor(qz)
@@ -539,11 +540,12 @@ export function lighting(s){
   if(s.renderer.native)s.renderer.begin(true)
   else s.renderer.clock?.start(s.renderer.inspect)
   shadow(c);closeShadow.draw(sunDir,c)
+  s.onIce?.reflect()
   if(s.lens)s.lens.draw(c);else s.renderer.render(s.scene,s.camera)
   if(s.renderer.native)s.renderer.submit()
   else s.renderer.clock?.stop()
   s.scene.matrixWorldAutoUpdate=true
  }
- return {data,actor,draw,surface,relief,depth,ortho,promote:plates.promote,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
+ return {data,actor,draw,surface,relief,depth,ortho,casters:{sunMatrix:common.sunMatrix,actorsDepth:common.actorsDepth,actorTexel:common.actorTexel},promote:plates.promote,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
 }
 

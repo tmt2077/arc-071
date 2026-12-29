@@ -45,6 +45,19 @@ export async function programs(r){
   delete p.code
  }
  for(let i=0;i<data.sources.length;i++)prepare(data.sources[i],i)
+ // Optional maps register their own stage descriptions on the first draw.
+ // Keep the shared descriptions intact across device recovery.
+ const extensions=new WeakMap()
+ function register(spec){
+  if(!extensions.has(spec)){
+   const p={...spec},index=data.sources.length
+   prepare(p,index)
+   data.sources.push(p)
+   extensions.set(spec,index)
+   counters.total=data.sources.length
+  }
+  return extensions.get(spec)
+ }
  function pipeline(v,f,attrib,mat,face,negative,target,asyncBuild=false){
   const samples=target.ms,fmt=target.fmt,depth=!!target.depth
   const front=negative!==!!target.rt?'cw':'ccw'
@@ -52,7 +65,7 @@ export async function programs(r){
     '-'+[+mat.transparent,+mat.depthTest,+mat.depthWrite,mat.depthFunc,mat.blending,+mat.premultipliedAlpha,+mat.colorWrite,+mat.alphaToCoverage,+mat.polygonOffset,mat.polygonOffsetFactor,mat.polygonOffsetUnits].join(',')
   let item=pipes.get(key)
   if(item)return item
-  const layoutKey=v.index*256+f.index
+  const layoutKey=v.index+':'+f.index
   let layout=bindings.get(layoutKey)
   if(!layout){
    layout=device.createPipelineLayout({bindGroupLayouts:[params.layout,v.layout,f.layout]})
@@ -154,7 +167,7 @@ export async function programs(r){
   if(!Array.isArray(o.material))latest183.set(o,{mat:m,g,draws})
   if(draws[stamp])return draws[stamp]
   const key=family(p,m,o,g,scene,!target.rt,face)
-  const pair=(!r.bc&&data.keys[key+'-compat'])||data.keys[key]
+  const pair=m.icePass?m.icePass.map(register):(!r.bc&&data.keys[key+'-compat'])||data.keys[key]
   if(!pair){
    counters.missing++
    throw Error('Unsupported pipeline '+key+' '+m.type+' '+o.type+' '+String(m.depthPacking)+' '+JSON.stringify(m.defines))

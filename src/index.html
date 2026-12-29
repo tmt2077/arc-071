@@ -16,12 +16,18 @@
  <div class="titles">
   <div class="tag"><span></span> 北 境　·　冬</div>
   <h1>雪阙<em>试<br>境</em></h1>
-  <p class="lede">风雪压檐，殿前问道。</p>
+  <p class="lede" id="verse">风雪压檐，殿前问道。</p>
   <div id="loading"><div><span id="status">载入场景</span><output id="ratio">0%</output></div><div class="track"><b id="progress"></b></div><small id="transferNote">首批资源到齐即可入殿</small><small id="bankNote194" aria-live="off"></small></div>
   <form id="access" hidden><label id="reason" for="key">请使用完整审阅链接，或输入访问码。</label><div><input id="key" autocomplete="off" type="password" placeholder="访问码" required><button>进入</button></div></form>
   <div id="choose" hidden>
+   <div id="scenePicker" role="group" aria-label="选择场景">
+    <button id="toHall" type="button" aria-pressed="true">正殿</button>
+    <button id="toLake" type="button" aria-pressed="false">冰湖</button>
+   </div>
+   <div class="startActions">
    <button id="begin" class="primary">入　殿<span>↵</span></button>
    <button id="study">近观角色</button><button id="compare">性能对照</button>
+   </div>
   </div>
   <span id="detailStatus" hidden></span>
   <p id="error" hidden></p><button id="reload" hidden>重新载入</button>
@@ -50,7 +56,7 @@
 </section>
 <section id="benchmark" hidden aria-label="性能对照">
  <div id="gauge">
-  <div class="tag"><span></span>正殿　/　性能对照</div>
+  <div class="tag"><span></span><b id="benchScene">正殿</b>　/　性能对照</div>
   <h2 id="trialLabel"></h2>
   <p id="trialSystem"></p>
   <div id="trialProgress"><div class="track"><b></b></div><p></p></div>
@@ -77,7 +83,7 @@
     <p>步行 <kbd>W A S D</kbd></p><p>冲刺 · 缓步 <kbd>Shift / C</kbd></p>
     <p>转动 · 远近 <kbd>鼠标 / 滚轮</kbd></p><p>锁定 <kbd>Tab / 中键</kbd></p>
     <p>轻击连招 · 蓄力斧击 <kbd>左键 / 右键或 K 蓄满松开</kbd></p><p>闪身 · 格挡 <kbd>空格 / Q</kbd></p>
-    <p>灵露回元 · 殿前调息 <kbd>F / E</kbd></p>
+    <p>灵露回元 · 门前调息 <kbd>F / E</kbd></p>
    </div>
    <div><strong>法术</strong>
     <p>天眼　·　破势 <kbd>1</kbd></p><p>飞剑　·　追击 <kbd>2</kbd></p>
@@ -87,11 +93,18 @@
     <p>重试 · 性能 · 静音 <kbd>R / I / M</kbd></p>
    </div>
   </div>
-  <div class="practice99"><button id="opponent">对手 · 实战</button><p class="tip">长按左键连击，法力无限。可切换站桩或空场练习。<span id="modeNote" aria-live="polite"></span></p></div>
+  <div class="practice99"><button id="switchScene" type="button">前往冰湖</button><button id="opponent">对手 · 实战</button><p class="tip">切换场景或对手后重新开局。长按左键连击，法力无限。<span id="modeNote" aria-live="polite"></span></p></div>
   <div id="displayOptions"><span id="engineInfo"></span><button id="lighting" type="button" hidden></button><button id="pixelCap" type="button"></button></div>
   <div class="actions"><button class="primary" id="resume">继续</button><button id="restart">重新挑战</button><button id="quality">画质 · 标准</button><button id="music" aria-pressed="true">配乐 · 开</button><button id="sound">总音 · 开</button><button id="fullscreen">全屏</button></div>
  </div>
 </section>
+<dialog id="crossing" aria-labelledby="placeLabel">
+ <div class="tag"><span></span> 雪 阙　/　试 境</div>
+ <h2 id="placeLabel">前往冰湖</h2>
+ <div class="passage"><span id="travelStage" role="status"></span><output id="travelPercent"></output></div>
+ <div class="track"><b id="travelBar"></b></div>
+ <div class="passage"><button type="button" id="travelBack">取消</button><button type="button" id="travelRetry" hidden>重试</button></div>
+</dialog>
 <noscript>本页需要启用 JavaScript 与 WebGL 2。</noscript>
 <script>/*APP*/</script>
 </body></html>

@@ -65,7 +65,7 @@ export function diagnostics(s,play){
   s.compare(false);phase=4;progress.hidden=true;r.inspect=false
   $('trialSummary').hidden=$('trialCopy').hidden=$('trialPlay').hidden=false
   $('trialRows').replaceChildren()
-  const lines=['雪阙 · 071　'+system,'正殿固定视角 · 精细画质 · '+(r.native&&s.enhanced?'增强光照':'基础光照')+' · '+status(),
+  const lines=['雪阙 · 071　'+system,$('benchScene').textContent+'固定视角 · 精细画质 · '+(r.native&&s.enhanced?'增强光照':'基础光照')+' · '+status(),
    '首次可操作 '+(start/1000).toFixed(1)+' 秒，首批资源命中缓存 '+Math.min(100,Math.round(100*s.delivery.fromDisk/s.delivery.first))+'%',
    '窗口 '+innerWidth+'×'+innerHeight+' CSS 像素，'+(s.cap?'分辨率上限 1080p':'自动分辨率')+'，'+(s.blockTextures?'BC 贴图':'兼容贴图'),
    '首批接收与解包 '+fixed((s.delivery.firstEnd-s.delivery.started)/1000)+' 秒，高清就绪 '+fixed(s.delivery.finish/1000)+' 秒']
@@ -93,7 +93,7 @@ export function diagnostics(s,play){
     base.rate<53||latency?
     '固定视角仍有慢帧。可对照另一台电脑的显卡、GPU 耗时和浏览器版本。':
     '固定视角运行平稳。若战斗时仍有卡顿，按 I 查看当时的帧时间与补载进度。'
-  $('trialLabel').textContent='正殿对照结果'
+  $('trialLabel').textContent=$('benchScene').textContent+'对照结果'
   $('trialNotes').textContent=advice+' 帧时间越低越好，横线表示浏览器未提供数据。'
   $('trialExtra').textContent='1080p 提交均值 '+fixed(base.work)+' ms　·　1% 低帧 '+fixed(base.low)+'　·　≥50 ms '+base.long+' 帧'
   state.report=lines.join('\n')

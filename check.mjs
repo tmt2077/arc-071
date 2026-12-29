@@ -39,6 +39,19 @@ for(const a of [...Object.values(groups).flat(),...Object.values(tiles).flatMap(
 }
 assert.equal(fs.readdirSync('docs/data').length,blocks.size)
 const home=fs.readFileSync('docs/index.html','utf8')
+const lake=read('src/ice-list.json')
+assert.match(lake.signature,/^[0-9a-f]{64}$/)
+assert.ok(lake.bytes>0&&lake.chunks.length>0)
+assert.equal(new Set(lake.chunks.map(a=>a[0])).size,lake.chunks.length)
+for(const [id,size,prefix] of lake.chunks){
+ assert.match(id,/^ice[0-9a-f]{16}$/)
+ assert.match(prefix,/^[0-9a-f]{12}$/)
+ const bytes=fs.readFileSync('ice/'+id+'.bin')
+ assert.equal(bytes.length,size,id)
+ assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0,12),prefix,id)
+ assert.ok(home.includes(id)&&home.includes(prefix))
+}
+for(const mark of ['toLake','toHall','switchScene','travelRetry'])assert.ok(home.includes('id="'+mark+'"'),mark)
 for(const mark of ['id="begin"','webgl2','webgpu','createRenderPipelineAsync','beginComputePass','id="compare"','id="engine"','id="pixelCap"'])assert.ok(home.includes(mark),mark)
 const warm=read('src/warm.json')
 assert.ok(warm.layouts.length===warm.signatures.length)
@@ -55,4 +68,4 @@ if(zlib.zstdDecompressSync){
 assert.ok(!home.includes('/*APP*/')&&!home.includes('window.review')&&!home.includes('/*STYLE*/'))
 assert.ok(!/#[a-zA-Z0-9_-]{43}(?:["'<>]|\s)/.test(home))
 assert.ok(fs.existsSync('docs/.nojekyll'))
-console.log(blocks.size,'files verified')
+console.log(blocks.size,'base files and',lake.chunks.length,'lake files verified')

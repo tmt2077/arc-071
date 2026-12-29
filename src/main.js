@@ -15,6 +15,7 @@ import {lighting} from './light.js'
 import {beginPose,endPose} from './secondary.js'
 import {actors} from './rig.js'
 import {Encounter,courtStart} from './combat.js'
+import {loadLake,sceneSwitch} from './ice.js'
 import {Effects} from './effects.js'
 import {frames as loadPlates,enemyBar} from './interface.js'
 import {AudioBed} from './sound.js'
@@ -35,8 +36,9 @@ const opening={yaw:.009,pitch:-.294,arm:740,side:137,height:255}
 const keys=new Set(),input={
  down:k=>keys.has(k),get sprint(){return keys.has('ShiftLeft')||keys.has('ShiftRight')},
  reset(){
-  keys.clear();this.yaw=opening.yaw;this.pitch=opening.pitch;this.zoom=1;this.portrait=false;this.mouse=false
-  this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=opening.arm;eye=0;boomLimit=Infinity;focus.set(courtStart[0],courtStart[1]+opening.side,ground.floor(...courtStart)+opening.height)
+  keys.clear();this.yaw=opening.yaw;this.pitch=openingPitch();this.zoom=1;this.portrait=false;this.mouse=false
+  const origin=ground.start??courtStart
+  this.hasMoved=false;this.vista=true;this.settling=0;orbit=0;arm=opening.arm;eye=0;boomLimit=Infinity;focus.set(origin[0],origin[1]+opening.side,ground.floor(...origin)+opening.height)
  },
  hallView149(){
   const review=__TEST__?window.review:null
@@ -48,6 +50,8 @@ const keys=new Set(),input={
   return forward(yaw).multiplyScalar(x).addScaledVector(forward(yaw+Math.PI/2),y).normalize()
  }
 }
+function openingPitch(){return ground.ice?-.087:opening.pitch}
+function atGate(p){return ground.atGate?ground.atGate(p):p.x>=6500&&Math.abs(p.y)<670}
 function cursor(){return document.pointerLockElement===canvas}
 function capture(){
  if(!cursor()&&canvas.requestPointerLock)try{canvas.requestPointerLock()?.catch(()=>{})}catch{}
@@ -76,6 +80,70 @@ function resetAtBoundary(){
  c.reset();c.track92=null;c.rest92=0;c.fit81=null;c.shake=0;c.auto=0;c.lastSwing='';clean=false;fx.red=0;focus.copy(c.p.p).add(v(0,opening.side,opening.height))
 }
 $('begin').onclick=()=>enter();$('study').onclick=()=>enter(true)
+// Wait until all pose jobs finish before reparenting either rig. A rejected
+// or cancelled download leaves the current match and camera intact.
+let activateScene,trip=null,pendingScene=null
+function prepareTravel(key){
+ const panel=$('crossing')
+ const report=(label,t)=>{
+  caption($('travelStage'),label)
+  const progress=Math.floor(100*t)+'%'
+  caption($('travelPercent'),progress);$('travelBar').style.width=progress
+ }
+ function cancel(){
+  trip?.abort();trip=null;pendingScene=null
+  if(panel.open)panel.close()
+ }
+ async function travel(on){
+  if(!ready||s.meter?.open||!!s.onIce===on||trip||(running&&!paused))return
+  const current=trip=new AbortController()
+  $('travelRetry').hidden=true
+  caption($('travelBack'),'取消')
+  caption($('placeLabel'),on?'前往冰湖':'返回正殿')
+  report(on?'载入冰湖':'返回正殿',0)
+  if(!panel.open)panel.showModal()
+  try{
+   if(!activateScene){
+    const lake=await loadLake(s,key,report,current.signal)
+    if(trip!==current)return
+    activateScene=sceneSwitch(s,c,fx,lake)
+   }
+   if(trip!==current)return
+   report('准备入场',1)
+   pendingScene={on}
+  }catch(err){
+   if(trip!==current)return
+   if(__TEST__)console.warn('lake',err)
+   current.abort();trip=null
+   report('冰湖载入失败，可重试或返回',0)
+   caption($('travelBack'),'返回');$('travelRetry').hidden=false
+  }
+ }
+ panel.oncancel=e=>{e.preventDefault();cancel()}
+ $('travelBack').onclick=cancel
+ $('travelRetry').onclick=()=>travel(true)
+ $('toHall').onclick=()=>travel(false)
+ $('toLake').onclick=()=>travel(true)
+ $('switchScene').onclick=()=>travel(!s.onIce)
+}
+function crossAtBoundary(){
+ const {on}=pendingScene
+ pendingScene=null
+ ground=activateScene(on)
+ if(__TEST__)window.review.ground=ground
+ if(paused)audio.original.retireDonut153()
+ resetAtBoundary()
+ const name=on?'冰湖':'正殿',next=on?'入　湖':'入　殿'
+ $('toLake').setAttribute('aria-pressed',String(on))
+ $('toHall').setAttribute('aria-pressed',String(!on))
+ $('begin').firstChild.nodeValue=next
+ caption($('trialPlay'),next);caption($('benchScene'),name)
+ caption($('verse'),on?'千山覆雪，冰镜照心。':'风雪压檐，殿前问道。')
+ caption($('area').querySelector('div'),on?'冰　湖':'正　殿')
+ caption($('switchScene'),on?'返回正殿':'前往冰湖')
+ if(paused)caption($('modeNote'),'已切换至'+name+'，按继续入场')
+ trip=null;$('crossing').close()
+}
 $('fullscreen').onclick=fullscreen;$('resume').onclick=()=>pause(false);$('restart').onclick=()=>{retry();pause(false)}
 $('quality').onclick=()=>{s.tune((s.quality+1)%3);qualityLabel()}
 function qualityLabel(){
@@ -89,7 +157,7 @@ const opponent99=['实战','站桩','空场']
 $('opponent').onclick=()=>{
  c.opponent=(c.opponent+1)%opponent99.length
  $('opponent').textContent='对手 · '+opponent99[c.opponent]
- $('modeNote').textContent='继续后从广场重新开始'
+ $('modeNote').textContent=ground.ice?'继续后从冰湖重新开始':'继续后从广场重新开始'
  retry()
 }
 $('music').onclick=()=>{
@@ -100,7 +168,7 @@ $('music').onclick=()=>{
 $('reload').onclick=()=>location.reload()
 const actions={Digit1:'Eye',Digit2:'Fly',Digit3:'Storm',Digit4:'Ray',Numpad1:'Eye',Numpad2:'Fly',Numpad3:'Storm',Numpad4:'Ray',KeyJ:'Light',Space:'Dodge',KeyQ:'Block',KeyF:'Heal'}
 addEventListener('keydown',e=>{
- if(!ready||e.metaKey||e.altKey)return
+ if(!ready||e.metaKey||e.altKey||$('crossing').open)return
  let k=e.code
  if(s.meter?.open){if(k==='Escape')s.meter.close();return}
  if(!running){if(k==='Enter'&&e.target===document.body)enter();return}
@@ -122,10 +190,10 @@ addEventListener('keydown',e=>{
  if(k==='KeyU')clean=!clean
  if(k==='KeyI')info=!info
  if(k==='KeyE'&&c.outcome==='won'){
-  if(c.p.p.x>=6500&&Math.abs(c.p.p.y)<670){
+  if(atGate(c.p.p)){
    c.p.hp=c.p.lag=c.p.max;c.stam=c.mana=100;c.hpTonic=2;c.cd.fill(0);c.rested=true;audio.cue(20,.6)
    c.note('气血、气力和法力已恢复',2.1)
-  }else c.note('沿中阶登殿，在殿门前按 E 调息')
+  }else c.note(ground.ice?'沿石阶登岛，在庙门前按 E 调息':'沿中阶登殿，在殿门前按 E 调息')
  }
  if(k==='KeyK'){c.begin107('KeyK');return}
  if(k==='KeyV'&&c.p.hp){
@@ -135,7 +203,7 @@ addEventListener('keydown',e=>{
  }
  if(k==='Tab')c.toggleLock()
  if(k==='Home'||k==='Backspace'){
-  c.intro=k==='Home';input.yaw=c.intro?opening.yaw:0;input.pitch=c.intro?opening.pitch:-.088
+  c.intro=k==='Home';input.yaw=c.intro?opening.yaw:0;input.pitch=c.intro?openingPitch():-.088
   input.portrait=false;input.mouse=false;c.lock=false;input.zoom=1
  }
  if(actions[k])c.bufferAction(actions[k])
@@ -383,7 +451,7 @@ function camera(dt){
  if(s.levels){
   const desired=aim75.distanceTo(end)
   let visible=s.levels.collision(aim75,end,aim&&!close)
-  if(visible<125)visible=desired
+  if(visible<125)visible=ground.ice?Math.min(desired,Math.max(82,visible)):desired
   boomLimit=Math.min(visible,boomLimit+(desired-boomLimit)*damp(4.3,dt))
   if(!Number.isFinite(boomLimit))boomLimit=visible
   if(boomLimit<desired)end.lerp(aim75,1-boomLimit/desired)
@@ -531,14 +599,14 @@ function hud(dt){
   }
   caption(slot.timer,delay?String(Math.ceil(delay)):'')
  }
- caption($('notice'),c.noticeTime?c.notice:c.outcome==='won'&&!c.rested&&p.p.x>=6500&&Math.abs(p.p.y)<670?'E　殿前调息':'')
+ caption($('notice'),c.noticeTime?c.notice:c.outcome==='won'&&!c.rested&&atGate(p.p)?(ground.ice?'E　庙前调息':'E　殿前调息'):'')
  const res=$('result'),win=c.outcome==='won'
  res.hidden=!c.outcome||c.endTime<.26||(win&&c.endTime>=5)
  $('again').hidden=!win||c.endTime<5
  if(!res.hidden){
   res.classList.toggle('defeat',!win)
   caption(res.querySelector('h2'),win?'伏　诛':'身　陨')
-  caption(res.querySelector('p'),win?'登殿按 E 调息　　 R  再战':'R  再战')
+  caption(res.querySelector('p'),win?(ground.ice?'登岛按 E 调息　　 R  再战':'登殿按 E 调息　　 R  再战'):'R  再战')
  }
  const dmg=$('damage')
  while(dmg.children.length>fx.labels.length)dmg.lastElementChild.remove()
@@ -607,16 +675,18 @@ function frame(now){
  stepFrame(now).catch(error=>{if(attempting)recover(error);else fail(error)})
 }
 async function stepFrame(now){
+ const changed=!!pendingScene
+ if(changed)crossAtBoundary()
  const started=performance.now(),elapsed=(now-last)/1000;last=now
  const flow108=s.renderer.window108
  flow108?.begin(running&&!paused&&(!s.delivery.finish||s.levels.stats.pending>0),s.cost103>13||elapsed>.024,!!c.p.action)
- if(paused){if(end181)reset181();s.busy103=false;if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
+ if(paused&&!changed){if(end181)reset181();s.busy103=false;if(s.meter)s.meter.update(0,false);if(!s.delivery.finish)s.sheets?.refresh(.016);requestAnimationFrame(frame);return}
  const auditStep=__TEST__&&running&&window.review?.pullInput?.()
  if(restartQueued)resetAtBoundary()
  const dt=auditStep||clamp(elapsed,.0001,.1)
  s.busy103=running&&(!s.delivery.finish||s.levels.stats.pending>0)&&(s.cost103>13||elapsed>.024)
  const probe=__TEST__&&running&&window.review?.collect,marks=probe?[performance.now()]:null
- if(running){
+ if(running&&!paused){
   const freeze=Math.min(c.stun,dt),gameDelta=dt-freeze*.86
   c.stun-=freeze
   const n=Math.ceil(gameDelta*60)
@@ -635,7 +705,7 @@ async function stepFrame(now){
  camera(dt);fx.render(c,dt);hud(dt)
  if(probe)marks.push(performance.now())
  s.levels.refresh(c,dt)
- s.sheets?.refresh(dt)
+ if(!s.onIce||!s.delivery.finish)s.sheets?.refresh(dt)
  if(pending)await pending
  // Register the next frame before GL submission can fill the driver queue.
  requestAnimationFrame(frame)
@@ -707,7 +777,7 @@ function details(d){
  const audio=d.audio194
  const pending=audio&&!audio.finished
  const text=(pending?'战斗音效 '+Math.min(99,Math.floor(100*audio.fraction||0))+'%　·　':'')+(failed?'部分高清资源未载入，重新打开可续载':d.ready?'高清细节已就绪':'高清细节　'+Math.min(99,percent)+'%')
- caption($('detailStatus'),d.ready||failed?text:'可直接入殿　·　'+text)
+ caption($('detailStatus'),d.ready||failed?text:'可直接进入　·　'+text)
  caption($('detailPlay'),text)
  $('detailStatus').hidden=false
  $('detailPlay').hidden=false
@@ -918,6 +988,7 @@ async function boot(token){
   resetAtBoundary();timer=0;frames=0;progress(1,'准备就绪')
   if(__TEST__)window.review={T,c,s,fx,input,ground,begin:enter,frameRate:()=>fps,readyMs:performance.now()}
   s.meter=diagnostics(s,enter)
+  prepareTravel(key)
   ready=true;last=performance.now()
   $('loadArt').hidden=true;$('still').removeAttribute('src')
   $('loading').hidden=true;$('choose').hidden=false

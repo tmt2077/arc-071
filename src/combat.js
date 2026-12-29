@@ -60,13 +60,15 @@ export class Encounter{
   this.charge107=null;this.view107=0;this.high107=0
   this.hpTonic=2;this.mana=100;this.stam=100;this.rest=0;this.winded=false;this.auto=0;this.lastSwing=null;this.stun=0;this.shake=0
   this.cd=[0,0,0,0];this.buffer=null;this.notice='';this.noticeTime=0;this.sinceAttack=20
-  const start=this.opponent===2?[-17740,-862]:courtStart
+  const start=this.ground.start??(this.opponent===2?[-17740,-862]:courtStart)
+  const enemy=this.ground.enemy??[-16540,38]
   this.p=unit(this.rigs[0],start[0],start[1],0,this.ground.floor)
-  this.e=unit(this.rigs[1],-16540,38,0,this.ground.floor)
+  this.e=unit(this.rigs[1],enemy[0],enemy[1],0,this.ground.floor)
   this.spawn=this.p.p.clone()
   this.hallView149=null
   if(this.opponent===2&&this.input.hallView149?.()){
-   this.p.p.set(-11746,0,this.ground.floor(-11746,0));this.p.yaw=Math.PI
+   const front=this.ground.front??[-11746,0]
+   this.p.p.set(...front,this.ground.floor(...front));this.p.yaw=Math.PI
    this.emptyView146=null
    this.hallView149={yaw:0,castYaw:Math.PI,cameraRound:-1}
   }
@@ -187,6 +189,7 @@ export class Encounter{
  }
  move(u,d){
   const p=u.p,x0=p.x
+  if(this.ground.advance)return this.ground.advance(p,d,u===this.e)
   advance67(p,d,u===this.e)
   for(const [l,r,w] of [[536,2090,595],[3110,3960,605],[5800,6810,545],[6810,7300,245]]){
    if(p.x>l&&p.x<r&&Math.abs(p.y)>w){
@@ -294,7 +297,7 @@ export class Encounter{
   if(this.fixed99||!e.hp||e.action||!p.hp)return
   if(gap<950&&(p.action||Math.hypot(p.p.x-this.spawn.x,p.p.y-this.spawn.y)>=7))this.awaken()
   if(!this.alert)return
-  const dest67=detour67(e.p,p.p),route67=dest67!==p.p
+  const dest67=(this.ground.route??detour67)(e.p,p.p),route67=dest67!==p.p
   const dir=dest67.clone().sub(e.p);dir.z=0;dir.normalize()
   const enter=e.cycle===0?652:e.cycle%3===1?438:560,yaw=Math.atan2(dir.y,dir.x),diff=angle(yaw-e.yaw)
   if(Math.abs(diff)>98*rad&&e.vel.length()<65){this.pivot(e,yaw,diff);return}
