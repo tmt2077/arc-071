@@ -72,7 +72,67 @@ const lighting=`
  }
  float lightFactor=sunlit*people;
 `
-const rock=`
+// Original PSKX positions, per-wedge UVs, and exported tangent normals.
+// Project the gradients onto the smooth normal so a mirrored chart or an
+// anisotropic instance keeps the orientation of its own stone face.
+const stoneSurface=`
+ vec2 uvx=dFdx(st);
+ vec2 uvy=dFdy(st);
+ vec3 dx=dFdx(p);
+ vec3 dy=dFdy(p);
+ float hand=sign(uvx.x*uvy.y-uvx.y*uvy.x);
+ vec3 dU=(dx*uvy.y-dy*uvx.y)*hand;
+ vec3 dV=(dy*uvx.x-dx*uvy.x)*hand;
+ vec3 tang=dU-faceN*dot(faceN,dU);
+ tang=tang*inversesqrt(max(dot(tang,tang),1e-22));
+ vec3 perp=cross(faceN,tang);
+ vec3 bitan=perp*sign(dot(dV,perp));
+ vec3 packMask=sampleLeaf(st).rgb;
+ float dressed=1.-smoothstep(.05,.5,abs(detail.x-1.));
+ float plain=smoothstep(1.2,1.8,detail.x);
+ float nearDetail=1.-smoothstep(7.,39.,distM);
+ vec2 groundUV=vec2(.76*p.x+.65*p.z,.76*p.z-.65*p.x)+p.y*vec2(.36,.88);
+ vec3 weights=faceN*faceN;
+ vec3 chipX=sampleStrata(p.zy*.377).rgb;
+ vec3 chipZ=sampleStrata(p.xy*.377).rgb;
+ vec3 chipY=sampleStrata(groundUV*.354).rgb;
+ vec3 chip=chipX*weights.x+chipY*weights.y+chipZ*weights.z;
+ vec3 chisel=(vec3(0.,chipX.g-.5,chipX.r-.5)*weights.x+vec3(chipZ.r-.5,chipZ.g-.5,0.)*weights.z+vec3(chipY.r-.5,0.,chipY.g-.5)*weights.y);
+ vec3 veins=sampleStrata(p.zy*.109+vec2(.32,.16)).rgb*weights.x+sampleStrata(groundUV*.113).rgb*weights.y+sampleStrata(p.xy*.115).rgb*weights.z;
+ vec3 mineral=sampleStrata(p.zy*.694).rgb*weights.x+sampleStrata(p.xz*.63).rgb*weights.y+sampleStrata(p.xy*.71).rgb*weights.z;
+ vec3 perturb=tang*bump.x+bitan*bump.y;
+ vec2 tile=groundUV*.51;
+ vec3 detailSnow=sampleSnowGrain(tile).rgb;
+ vec3 smallSnow=sampleSnowGrain(tile*2.244+vec2(.31,.178)).rgb;
+ vec2 powders=(detailSnow.xy-vec2(.5))+(smallSnow.xy-vec2(.5))*.48;
+ vec3 erosion=vec3(sampleSnowGrain(p.zy*.377).b,sampleSnowGrain(p.xy*.377).b,sampleSnowGrain(groundUV*.377).b);
+ float pits=dot(erosion,weights.xzy);
+ float granite=clamp(dot(chip.rg-vec2(.5),vec2(-.85,.83))*.81+(.065-pits)*.63,-.32,.19);
+ float grit=clamp((mineral.b-.533)*.52+dot(mineral.rg-vec2(.5),vec2(-1.14,.886))+(veins.b-.53)*.36,-.44,.29);
+ vec3 etched=chisel*(2.41-.88*dressed);
+ vec3 grains=vec3(.76*powders.x-.65*powders.y,0.,.65*powders.x+.76*powders.y);
+ vec3 surfaceN=normalize(faceN+perturb*(mix(1.65,.96,dressed)*detail.y)+etched*nearDetail);
+ float fleck=sampleWinter(groundUV*.61).r;
+ float powder=sampleWinter(groundUV*.113).r;
+ float graininess=(rough+dry-.94)*.18+(grain-.45)*.21+.16*(chip.b-.5)+.109*(powder-.5)+.094*(fleck-.5);
+ float slope=mix(faceN.y,surfaceN.y,.19)-pits*.14;
+ float melt=1.-smoothstep(.01,.30,p.y+.13*(powder-.51)+.065*(mineral.b-.53));
+ float rim=mix(.65,.405,dressed);
+ float cover=smoothstep(rim-.156,rim+.157,slope+graininess*.83)*(1.-.77*plain)*.964*(1.-.36*melt);
+ vec3 capN=normalize(faceN+perturb*.345+grains*(.405*nearDetail)+chisel*.45+vec3(0.,.194,0.));
+ faceN=normalize(mix(surfaceN,capN,cover));
+ float ao=clamp(packMask.b*1.11,.24,1.);
+ vec3 baked=pow(max(albedo,vec3(.002)),vec3(2.*detail.w))*detail.z;
+ float luma=dot(baked,vec3(.2126,.7152,.0722));
+ vec3 bare=mix(vec3(luma),baked,mix(.29,.82,dressed))*vec3(.943,.98,1.017);
+ bare=bare*ao*(1.+.21*(chip.b-.52)+(granite*.94+grit*mix(1.3,.67,dressed))*nearDetail);
+ bare*=mix(.78,1.,dressed);
+ vec3 driftSnow=vec3(.632,.687,.781)*(.9+.17*(powder-.5)+.188*(fleck-.4)+.13*(chip.b-.44)+.18*powders.x*nearDetail);
+ vec3 stone=mix(bare,driftSnow,cover)*mix(ao,1.,.73)*(1.-.41*melt);
+ float terrainRough=clamp(packMask.r*.72+.16,.48,.94);
+`
+
+const rock=special=>`
  vec3 atEye=cameraPosition*.01;
  vec3 ray=p-atEye;
  float distM=length(ray);
@@ -88,16 +148,18 @@ const rock=`
  vec2 skyDirection=normalize(ray).xy;
  float haze=sampleMist(vec2(.5+skyDirection.x*.69,.83-1.96*skyDirection.y)).r;
  if((atEye.y<0.&&p.y<-.02)||(biome.y>.5&&leaf<.4)){discard;}
+ ${special?stoneSurface:`
  float graininess=(rough+dry-.94)*.41+(grain-.45)*.55+dot(bump,vec2(.77,-.53))*biome.w;
  float cover=smoothstep(props.x,props.x+props.y,faceN.y+graininess)*props.z;
  vec3 bare=mix(vec3(.132,.145,.16),albedo*albedo*1.12,biome.x);
  vec3 stone=mix(bare,vec3(.75,.773,.83)*(.84+.16*bare.r),cover);
+`}
  vec3 V=-ray/max(.0001,distM);
  vec3 L=normalize(vec3(sunSlope.x,1.,sunSlope.y));
- float nl=clamp(dot(faceN,L)+dot(bump,vec2(.44,-.36))*biome.z,0.,1.);
+ float nl=clamp(dot(faceN,L)${special?'':'+dot(bump,vec2(.44,-.36))*biome.z'},0.,1.);
  ${integrate}
  ${flash}
- float roughness=mix(clamp(.65+.34*(dry-.46),.42,.91),.73,cover);
+ float roughness=mix(${special?'terrainRough':'clamp(.65+.34*(dry-.46),.42,.91)'},.73,cover);
  float f0=mix(.037,.021,cover);
  ${microfacet}
  float openSky=clamp(faceN.y*.5+.5,.0,1.);
@@ -172,12 +234,18 @@ const ice=`
  vec3 glaze=broken*broken*.58+vec3(.021,.036,.043)+iceDust*vec3(.44,.57,.64)+cracks;
  float fresnel=mix(F,pow(1.-nv,5.),.51);
  float clarity=(1.-.94*snow)*(1.-.28*seams)*(1.-.52*groundFrost)*(1.-.55*roughness);
- float reflectance=clamp(.047+.137*biome.y+fresnel*.35,.03,.31)*clarity*(1.-.67*farIce);
+ // Lift just the local, visible returning light. Distant silhouettes,
+ // the sun lobe and the snow cover keep their previous response.
+ float localSheen=1.+.15*(1.-farIce)*(1.-.65*groundFrost);
+ float reflectance=clamp(.047+.137*biome.y+fresnel*.35,.03,.31)*localSheen*clarity*(1.-.67*farIce);
  vec3 shade=skyPower*(.65*openness)+sunPower*(.645*nlSun*lightFactor);
  vec3 baseLit=glaze*shade+vec3(.009,.013,.017)*(.82+.36*farIce);
  vec3 glass=mix(baseLit,reflected*vec3(.88,.963,1.05),reflectance);
  glass+=sunPower*lightFactor*(specSun/(1.+1.8*specSun))*(1.-snow*.82)*(.61-.36*farIce);
  glass+=incident*(glaze*(cosLamp+.18)+vec3(specEvent/(1.+.23*specEvent)));
+ // Reuse the lake height-grid horizon so the rock meets the ice
+ // without drawing a constant-width rim around the island.
+ glass*=1.-.27*smoothstep(.104,.59,1.-openness);
  // The light haze at the foot of the ridge is shared with the ice. Only
  // the outer fog receives this attenuation, never the player's ice sheet.
  vec2 groundUV=p.xz*vec2(.0041,.0095)+vec2(.3,.52);
@@ -264,7 +332,7 @@ function variant(kind,names,source){
    gpu+='fn sample'+name+'(q:vec2f)->vec4f{return textureSample(tex'+name+',smp'+name+',q);}\n'
   }
  }
- const near=kind==='ice'||kind==='film'||kind==='rock'
+ const near=kind==='ice'||kind==='film'||kind==='rock'||kind==='stone'
  if(near){gl+=feetGL;gpu+=feetGPU}
  const expr=(kind==='valley'?'':kind==='alpine'?'float lightFactor=1.;':lighting)+source
  gl+='void main(){\n'+expr+`
@@ -330,7 +398,14 @@ export function surfaces(s,map,images,terrain,mirror,lights){
    uniforms.detail.value.x=+painted
    biome.set(+(id>=0),0,0,0)
   }else{
-   shader=variant('rock',['Base','Bump','Leaf','Grain','Mist','Probe'],rock)
+   const special=Array.isArray(k)
+   if(special){
+    shader=variant('stone',['Base','Bump','Leaf','Grain','Mist','Probe','Strata','Winter','SnowGrain'],rock(true))
+    uniforms.texSnowGrain={value:tex(map.stoneGrain)}
+    uniforms.detail.value.fromArray(k)
+    uniforms.texStrata={value:extras(ridge.strata)}
+    uniforms.texWinter={value:extras(ridge.winter)}
+   }else shader=variant('rock',['Base','Bump','Leaf','Grain','Mist','Probe'],rock(false))
    uniforms.texBase={value:tex(id)}
    uniforms.texBump={value:tex(n)}
    uniforms.texLeaf={value:tex(b)}

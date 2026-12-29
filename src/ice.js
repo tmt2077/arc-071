@@ -1,3 +1,4 @@
+import {attachShore} from './ice-shore.js'
 import * as T from 'three'
 import {queue} from './loader.js'
 import {expand} from './expand.js'
@@ -9,17 +10,18 @@ import catalog from './ice-list.json'
 
 const revision='b2e88d9ec82fdc826c4c74bb763f0072b562e5e4'
 const alpineRevision='a9d68b49c079db8cb2a95db11846d848fd0b3dfd'
+const shoreRevision='ac32415becc7abc30522f6a82de7da395ce00ab1'
 const repo='https://raw.githubusercontent.com/tmt2077/arc-071/'
 const local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
 const paint=()=>new Promise(resolve=>requestAnimationFrame(resolve))
 async function readLake(key,notify,signal){
- const assets=catalog.chunks.concat(catalog.alpine)
+ const assets=catalog.chunks.concat(catalog.alpine,catalog.shore)
  const parts=[],counts=assets.map(()=>0)
  const total=assets.reduce((a,b)=>a+b[1],0)
  await queue(assets,4,async(asset,i)=>{
   signal.throwIfAborted()
   // Keep the base URLs stable for visitors who have already loaded the lake.
-  const version=i<catalog.chunks.length?revision:alpineRevision
+  const version=i<catalog.chunks.length?revision:i<catalog.chunks.length+catalog.alpine.length?alpineRevision:shoreRevision
   const source=local?new URL('ice/',document.baseURI).href:repo+version+'/ice/'
   const suffix=asset[0]+'.bin?v='+asset[2]
   parts[i]=await obtain(asset,key,source+suffix,null,bytes=>{
@@ -30,6 +32,7 @@ async function readLake(key,notify,signal){
  signal.throwIfAborted()
  notify('校验冰湖',.74)
  await paint()
+ const shore=parts.pop()
  const cliffs=parts.pop()
  const buffer=await expand(parts)
  parts.length=0
@@ -52,7 +55,8 @@ async function readLake(key,notify,signal){
  }
  if(offset!==cliffs.byteLength)throw Error('Invalid mountain textures')
  map.alpine={first,...data}
- return {map,range,textures}
+ const meshRange=await attachShore(shore,catalog.signature,map,textures,range)
+ return {map,range,textures,meshRange}
 }
 function geometry(rec,range){
  const {n,lo,size,parts}=rec
@@ -71,7 +75,7 @@ function geometry(rec,range){
  return g
 }
 export async function loadLake(s,key,notify,signal){
- const {map,range,textures}=await readLake(key,notify,signal)
+ const {map,range,textures,meshRange}=await readLake(key,notify,signal)
  signal.throwIfAborted()
  const solid=range(map.collider,Uint16Array).slice()
  const {ground,levels}=iceTerrain(solid,range(map.stairs,Uint16Array).slice())
@@ -83,7 +87,18 @@ export async function loadLake(s,key,notify,signal){
  const lights=lakeLights(s,solid)
  const mirror=lakeMirror(s)
  try{
-  await queue(textures,4,async(bytes,i)=>{
+  // Resolve after replacement. Some base slots are shared by other meshes,
+  // while displaced maps and the superseded mountain masks can stay packed.
+  const used=new Set([map.grain,map.mist,...map.ice])
+  for(const [kind,id,mask,bump] of map.surface){
+   if(kind==='ridge'||kind==='coast'){
+    if(!map.alpine.painted.includes(id))used.add(id)
+   }else if(kind==='snow')used.add(id)
+   else if(kind!=='ice'&&kind!=='fog'){used.add(id);used.add(mask);used.add(bump)}
+  }
+  const slots=textures.map((_,i)=>i).filter(i=>i>=map.alpine.first||used.has(i))
+  await queue(slots,4,async i=>{
+   const bytes=textures[i]
    signal.throwIfAborted()
    const img=await createImageBitmap(new Blob([bytes],{type:'image/webp'}),{colorSpaceConversion:'none',premultiplyAlpha:'none'})
    if(failed||signal.aborted){img.close();signal.throwIfAborted();throw Error('Interrupted lake upload')}
@@ -99,14 +114,14 @@ export async function loadLake(s,key,notify,signal){
    t.needsUpdate=true
    s.renderer.initTexture(t)
    if(s.renderer.native)img.close()
-   notify('铺设冰面',.75+.17*++loaded/textures.length)
+   notify('铺设冰面',.75+.17*++loaded/slots.length)
   })
   const mats=surfaces(s,map,images,heights,mirror.rt.texture,lights.uniforms)
   const all=Object.entries(map.geo)
   let next=performance.now()+11
   for(const [i,g] of all){
    signal.throwIfAborted()
-   geos[i]=geometry(g,range)
+   geos[i]=geometry(g,meshRange(i))
    if(performance.now()>next){
     notify('布置山门',.92+.065*geos.length/all.length)
     await paint();next=performance.now()+11
