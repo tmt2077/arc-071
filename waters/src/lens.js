@@ -22,7 +22,11 @@ fn soften(uv:vec2f,px:vec2f)->vec3f{
   let l=hdr(uv+px*vec2f(-.6,-.6));
   let mn=min(min(lum(a),lum(b)),min(lum(r),lum(l)));
   let mx=max(max(lum(a),lum(b)),max(lum(r),lum(l)));
-  return mix(c,(a+b+r+l)*.25,.028+.18*smoothstep(.14,.65,(mx-mn)/(mx+.24)));
+  let local=(a+b+r+l)*.25;
+  let gradient=smoothstep(.2,.73,(mx-mn)/(mx+.113));
+  // Avoid sharp halos around foliage against the sky.
+  let high=clamp(c-local,-c*.41,(vec3f(.038)+c)*.49);
+  return max(vec3f(0.),c+high*mix(.395,.074,gradient));
 }
 fn ambient(uv:vec2f,q:vec3f,n:vec3f,d:f32,seed:f32)->f32{
   var sum=0.;
@@ -41,21 +45,21 @@ fn lightMist(eye:vec3f,ray:vec3f,d:f32,j:f32)->vec3f{
   var light=vec3f(0.);
   let halo=pow(sat(dot(f.sun.xyz,ray)),5.);
   let dir=vec3f(.989,1.,.874)*(.0076+.037*halo);
-  let haze=vec3f(.00245,.00276,.00292);
+  let haze=vec3f(.00131,.00159,.00134);
   for(var i=0u;i<20u;i++){
     let r=step*(f32(i)+j);
     let p=eye+ray*r;
     let sc=sunXYZ(p);
     let sun=textureSampleCompareLevel(zsun,shadowSamp,sc.xy,sc.z-.00006);
-    let mist=falloff((p-vec3f(-.11,7.,-11.7))/vec3f(3.05,5.1,4.59));
+    let mist=falloff((p-vec3f(-.076,7.9,-11.7))/vec3f(2.83,4.84,4.69));
     let cloud=falloff((p-vec3f(-1.6,.52,-15.6))/vec3f(2.2,.79,2.7));
     // Thin, angled beams pick out the humid air in the break in the canopy.
     let m=p.xz-vec2f(-.135,-.31)*p.y;
     let beam=exp(-dot(pow(abs(m-vec2f(-.69,-6.72)),vec2f(2.)),vec2f(8.91,.75)))+
              .8*exp(-dot(pow(abs(m-vec2f(1.44,-8.64)),vec2f(2.)),vec2f(3.73,.41)))+
              .57*exp(-dot(pow(abs(m-vec2f(.69,-8.04)),vec2f(2.)),vec2f(17.2,.75)));
-    let v=.105+1.31*mist+cloud*.13+beam*1.18;
-    light+=step*vec3f(.0085,.00876,.00731)*(beam*mist)*smoothstep(.36,7.36,p.y);
+    let v=.113+1.08*mist+cloud*.077+beam*1.31;
+    light+=step*vec3f(.0111,.01186,.00983)*(beam*mist)*smoothstep(.36,7.36,p.y);
     light+=step*(sun*dir*v+haze*(mist*1.41+cloud*.63))*smoothstep(.2,5.7,r);
   }
   return light;
@@ -92,7 +96,7 @@ fn lightMist(eye:vec3f,ray:vec3f,d:f32,j:f32)->vec3f{
   c*=vignette*f.tune.x;
   c*=vec3f(1.133,.983,1.135);
   c=curve(max((c-vec3f(.0127)) * 1.139,vec3f(0)));
-  c=mix(vec3f(lum(c)),c,1.02);
+  c=mix(vec3f(lum(c)),c,1.001);
   c=pow(max(c,vec3f(.000003)),vec3f(1./2.2));
   // Resolve in display space. Reject points hidden in the previous view and
   // favour the current sample for fast ripples, breaks in the leaf canopy and foam.
@@ -110,9 +114,9 @@ fn lightMist(eye:vec3f,ray:vec3f,d:f32,j:f32)->vec3f{
       let reactive=smoothstep(.095,.33,change);
       let trust=select(mix(.64,.52,smoothstep(1.1,35.,motion)),.856,previous.dt.y>.5);
       var factor=trust*(1.-.67*occlusion)*(1.-.68*reactive);
-      if(onWater){factor*=.43;}
+      if(onWater){factor*=.365;}
       if(eye.y<0.){factor*=1.-.88*smoothstep(.017,.151,change);}
-      if(w.z< -14.34 && w.y<4.86 && abs(w.x+1.65)<1.15){factor*=.27;}
+      if(w.z< -14.34 && w.y<4.86 && abs(w.x+1.65)<1.15){factor*=.19;}
       c=mix(c,samplePast.rgb,factor);
     }
   }

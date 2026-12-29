@@ -1,7 +1,8 @@
 // Only the encrypted ranges are cached. The URL fragment stays on this device.
 import catalog from './catalog.json';
 const root=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)?'./assets/':'https://raw.githubusercontent.com/tmt2077/arc-071/main/waters/assets/';
-const nextMirror='https://api.github.com/repos/tmt2077/arc-071/contents/waters/assets/';
+// The same immutable bytes are available in the original GitHub revision.
+const release=root.replace('/main/','/55a3c14429555395a0270031d7a3d906fbf9753c/');
 const store=globalThis.caches?.open('arc071-waters-v1').catch(()=>null);
 const received=new Map(),queue=[];
 let capacity=5,secret;
@@ -28,38 +29,55 @@ async function chunk(name,idx,track){
   const [file,n]=catalog[name][idx],url=root+file,id=name+'/'+idx;
   const cache=await store;
   const cached=await cache?.match(url).catch(()=>null);
-  let reason;
-  for(let attempt=cached?-1:0;attempt<3;attempt++){
-    const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),attempt===0?18000:33000);
+  if(cached){
     try{
-      const response=attempt<0?cached:await fetch(attempt===1&&root.startsWith('https')?nextMirror+file:url,{
-        headers:attempt===1?{Accept:'application/vnd.github.raw+json'}:{},
-        credentials:'omit',referrerPolicy:'no-referrer',cache:attempt?'reload':'default',signal:controller.signal
-      });
-      if(!response.ok)throw Error('HTTP '+response.status);
-      let data;
-      if(response.body&&attempt>=0){
-        const reader=response.body.getReader(),out=new Uint8Array(n);let offset=0;
-        for(;;){
-          const {done,value}=await reader.read();if(done)break;
-          out.set(value,offset);offset+=value.length;track(id,offset);
-        }
-        if(offset!==n)throw Error('不完整的数据');
-        data=out.buffer;
-      }else data=await response.arrayBuffer();
-      if(data.byteLength!==n)throw Error('文件大小不匹配');
-      const decoded=await consume(data,id);
-      if(attempt>=0)cache?.put(url,new Response(data)).catch(()=>{});
-      track(id,n);
-      return decoded;
-    }catch(e){
-      reason=e;
-      if(e.name==='OperationError')throw Error('审阅链接与场景不匹配，请重新打开完整链接。');
-      if(attempt<0)await cache.delete(url).catch(()=>{});
-    }finally{clearTimeout(timer)}
+      const data=await cached.arrayBuffer();
+      if(data.byteLength===n){
+        const decoded=await consume(data,id);
+        track(id,n);return decoded;
+      }
+    }catch{/* Resolve from the authenticated network copy below. */}
   }
-  throw Error('场景资源下载中断，请检查网络后重试。'+(reason?.message||''));
+  const controller=new AbortController();
+  const {signal}=controller;
+  let trigger,retryTimer,retrying=false,finished=false;
+  const retry=new Promise(r=>{trigger=r});
+  function heartbeat(){
+    clearTimeout(retryTimer);
+    if(!retrying&&!finished)retryTimer=setTimeout(trigger,4300);
+  }
+  async function get(path){
+    const response=await fetch(path,{credentials:'omit',referrerPolicy:'no-referrer',signal});
+    if(!response.ok)throw Error('HTTP '+response.status);
+    const reader=response.body.getReader(),out=new Uint8Array(n);let offset=0;
+    for(;;){
+      const {done,value}=await reader.read();if(done)break;
+      out.set(value,offset);offset+=value.length;
+      heartbeat();track(id,offset);
+    }
+    if(offset!==n)throw Error('不完整的数据');
+    return {decoded:await consume(out.buffer,id),data:out.buffer};
+  }
+  // Slow but progressing transfers keep their connection. If the stream goes
+  // idle, a second copy can finish without waiting for a long network timeout.
+  const stop=setTimeout(()=>controller.abort(),72000);
+  heartbeat();
+  const first=get(url).catch(e=>{if(e.name!=='OperationError')trigger();else trigger(false);throw e});
+  const second=retry.then(go=>{
+    if(go===false||finished)throw Error('idle');
+    retrying=true;
+    return get(release===root?url+'?retry=1':release+file);
+  });
+  try{
+    const {data,decoded}=await Promise.any([first,second]);
+    cache?.put(url,new Response(data)).catch(()=>{});
+    track(id,n);return decoded;
+  }catch(e){
+    if(e.errors?.some(x=>x.name==='OperationError'))throw Error('审阅链接与场景不匹配，请重新打开完整链接。');
+    throw Error('场景下载中断，请检查网络后重试。');
+  }finally{
+    finished=true;clearTimeout(stop);clearTimeout(retryTimer);controller.abort();trigger(false);
+  }
 }
 export const sizes=names=>names.reduce((n,name)=>n+catalog[name].reduce((s,x)=>s+x[1],0),0);
 export function asset(name,progress=()=>{}){

@@ -234,11 +234,11 @@ fn shadeFall(i: FallV) -> vec4f {
   let air = smoothstep(.388,.57,value);
   let breakup = smoothstep(.45,.61,value + .38*wisps-.19);
   let cohesion = smoothstep(.26,.61,runnel + .41*flowNoise-.205);
-  let base = mix(vec3f(.018,.031,.043), vec3f(.181,.27,.32), air);
+  let base = mix(vec3f(.011,.024,.028), vec3f(.181,.27,.32), air);
   let coreLight = vec3f(.51,.62,.704) * (breakup*.61 + max(beads-.62,0.));
   let rim = .062*max(0.,.6+u*.46) + .73*(1.-smoothstep(.09,.57,t));
   let radiance = (base + coreLight) * (.453 + rim + .21*pack - .17*t);
-  let shade = (.585-.304*smoothstep(.27,.79,t))*(.085 + 1.73*billow);
+  let shade = (.618-.346*smoothstep(.28,.82,t))*(.021 + 1.92*billow);
   let lum = mix(radiance, vec3f(.261,.433,.391), select(0.,.25,fine))*shade;
   var alpha = edge * (.17 + air*.59 + breakup*.25);
   alpha *= mix(.21+.61*cohesion,.17+.47*cohesion,smoothstep(.21,.88,t));
@@ -256,7 +256,10 @@ fn shadeFall(i: FallV) -> vec4f {
   alpha *= mix(.34+.71*smoothstep(.23,.72,channel),.93,smoothstep(.13,.61,t));
   alpha *= smoothstep(-.36,-.03,i.st.y);
   if (submerged(i.p) || alpha < select(.017,.073,i.id==0u)) { discard; }
-  return vec4f(airFog(lum, distance(view.eyeTime.xyz, i.p)), min(.97,alpha));
+  // Thread-sized gaps preserve glimpses of dark wet rock through falling spray.
+  let clumps=smoothstep(.375,.62,.49*billow+.28*flowNoise+.23*pack);
+  let ribbon=lum*mix(.41,1.19,clumps)*vec3f(.94,1.0,.919);
+  return vec4f(airFog(ribbon,distance(view.eyeTime.xyz,i.p)*.84),min(.97,alpha*mix(.67,1.03,clumps)));
 }
 @fragment fn fsFall(i: FallV) -> @location(0) vec4f {
   return shadeFall(i);
@@ -519,12 +522,12 @@ fn whitewater(p: vec2f, t: f32, footprint: f32) -> vec2f {
 fn driftingLeaf(p: vec2f, t: f32, footprint: f32, col: vec3f) -> vec3f {
   let cell = p*.83 - vec2f(.007,.034)*t;
   let h = random3(vec3f(floor(cell),12.46));
-  if (h.x>.52 || footprint>.067) {return col;}
+  if (h.x>.57 || footprint>.067) {return col;}
   let center = vec2f(.5)+.59*(h.yz-.5)+.062*sin(t*.27+18.*h.zx);
   let q = (fract(cell)-center)*1.205;
   let angle = h.y*6.283 + .35*sin(t*.43+h.z*8.);
   let axis = vec2f(cos(angle),sin(angle));
-  let size = .022+.034*h.z;
+  let size = .028+.044*h.z;
   let x = dot(axis,q)/size;
   if (abs(x)>1.4) { return col; }
   let y = (dot(vec2f(-axis.y,axis.x),q)/size-.116*x*x)*mix(2.17,3.48,h.x);
@@ -705,16 +708,27 @@ fn lensContact(ray: vec3f, h0: f32, t: f32) -> vec2f {
   // Coloured light from exposed sand fades over the darker aquatic leaves.
   let plants = smoothstep(.02,.49,(bedColor.g-bedColor.r)/(.013+bedColor.g));
   let bank = max(smoothstep(.28,2.56,mediumLength),.86*plants);
-  let waterTint = mix(vec3f(.038,.049,.008),vec3f(.0095,.0365,.012),bank)
-                      *(.51+.78*shafts+.29*sunlit);
+  let waterTint = mix(vec3f(.036,.053,.0105),vec3f(.0091,.0378,.0139),bank)
+                      *(.472+.84*shafts+.29*sunlit);
   let bedLight = bedColor * vec3f(.726,.718,.407) * (.55+.12*sunlit + (1.41+.72*sunlit)*sunlight);
   let bright = max(.0,max(bedLight.r,bedLight.g)-.038);
   let wetBed = bedLight / (1.+11.8*bright*smoothstep(.014,.36,mediumLength));
-  let volume = airFog(mix(waterTint,wetBed,trans),dist);
+  let stoneShade=smoothstep(.26,1.5,-p.x)*smoothstep(.57,2.01,mediumLength);
+  let shadeTint=mix(waterTint,vec3f(.0091,.029,.012),stoneShade*.76);
+  let volume = airFog(mix(shadeTint,wetBed,trans),dist);
 
   // Project through the actual reflection matrix, allowing either handedness.
   let nearGloss = smoothstep(.23,3.5,dist);
-  let glossyN = unit3(mix(vec3f(0.,1.,0.),n,.26+.74*nearGloss));
+  // At very low incidence the sample spans an elongated footprint. Integrate
+  // its capillary component, without losing the longer gravity waves.
+  let grazing=smoothstep(.11,.33,-ray.y);
+  let lowView=smoothstep(1.19,3.57,eye.y);
+  let bandpass=.53+.43*lowView+.04*grazing;
+  let longFlow=textureSampleGrad(waves,waveSampler,p.xz*vec2f(.048,.131)+vec2f(.007,-.014)*t,
+    du*vec2f(.048,.131),dv*vec2f(.048,.131)).rg-.5;
+  let longSlope=(1.-lowView)*longFlow*vec2f(.117,.166);
+  let broad=unit3(vec3f(-wave.y-longSlope.x,1.,-wave.z-longSlope.y));
+  let glossyN=unit3(mix(broad,n,(.26+.74*nearGloss)*bandpass));
   let rayOut = reflect(ray,glossyN);
   let flatUV = imageUV(view.mirrorVP*vec4f(p,1.));
   let depth0 = reflectedDepthAt(flatUV);
@@ -746,10 +760,10 @@ fn lensContact(ray: vec3f, h0: f32, t: f32) -> vec2f {
   // Grazing light through the openings in the high canopy. Use reflected
   // directions so the glitter follows the facets, including when flying.
   let micro = fineSlope(p.xz,du,dv,t);
-  let facet = unit3(n+vec3f(.18*micro.x,0.,.264*micro.y));
+  let facet = unit3(glossyN+vec3f(.18*micro.x,0.,.264*micro.y)*(.67+.33*lowView));
   let rayFine = reflect(ray,facet);
   let aperture = unit3(vec3f(1.2,3.76,-11.69)-p);
-  let dapple = (rayFine-aperture)/vec3f(.035,.095,.107);
+  let dapple = (rayFine-aperture)/vec3f(.038,.119,.102);
   let skylight = unit3(vec3f(-1.47,3.52,-16.8)-p);
   let deltaSky = (rayFine-skylight)/vec3f(.055,.141,.135);
   let streak = exp(-dot(dapple,dapple));
@@ -759,10 +773,10 @@ fn lensContact(ray: vec3f, h0: f32, t: f32) -> vec2f {
   let through = smoothstep(.17,1.08,mediumLength)*smoothstep(.01,.56,rayFine.y);
   let polished = clamp(.237+.91*micro.y+.21*micro.x+.64*n.z,0.,.93);
   let scatter = smoothstep(.04,.48,polished);
-  let shelter = smoothstep(.12,2.5,p.z);
-  let lobe = vec3f(1.23,1.29,.294)*streak*open*(.49+1.02*shafts)*(1.-.76*shelter)
-       + vec3f(.138,.22,.21)*sparkle*(.07+2.42*scatter*scatter);
-  let whiteLight = vec3f(.227,.258,.25)*polished*polished*polished*(.157+1.02*open);
+  let shelter = smoothstep(.15,3.46,p.z);
+  let lobe = vec3f(1.19,1.24,.289)*streak*open*(.49+1.02*shafts)*(1.-.76*shelter)*(.53+.47*lowView)
+       + vec3f(.138,.22,.21)*sparkle*(.07+2.37*scatter*scatter)*(.54+.46*lowView);
+  let whiteLight = vec3f(.234,.266,.258)*polished*polished*polished*(.157+1.02*open);
   let rim = exp(-54.*thickness)*(1.-smoothstep(.0,.041,thickness));
   let meniscus = rim*vec3f(.26,.24,.173)*(.035+polished*polished*1.43+.078*shafts);
   // The reflected canopy keeps a downward view of sun glints independent
@@ -771,7 +785,7 @@ fn lensContact(ray: vec3f, h0: f32, t: f32) -> vec2f {
   let glint = pow(max(dot(rayFine,sun),0.),1750.);
   var water = mix(volume,reflection+lobe*farFacet,fresnel)+vec3f(.94,.89,.68)*glint*brightSky;
   let facetMask = smoothstep(.025,.28,eye.y)*smoothstep(.2,1.65,eye.y);
-  let glints = (.93+.91*sunlit)*(1.-.67*shelter)*(.41+1.17*shafts);
+  let glints=(.88+.91*sunlit)*(1.-.58*shelter)*(.41+1.17*shafts)*(.42+.58*lowView);
   water += whiteLight * (.12 + through) * farFacet*facetMask*glints + meniscus;
   let footprint = max(length(du),length(dv));
   let foam = whitewater(p.xz,t,footprint);

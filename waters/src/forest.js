@@ -86,6 +86,14 @@ struct VOut {
   let n=normalize(v.mx*(norm.x/dot(v.mx,v.mx))+v.my*(norm.y/dot(v.my,v.my))+v.mz*(norm.z/dot(v.mz,v.mz)));
   let tag=fract(sin(dot(v.offset.xz,vec2f(103.83,74.15)))*721.014);
   let h=clamp((length(raw)+.028)*1.15,0.,1.);
+  if(mat.kind==5. && v.offset.y<-.56){
+    // Let the submerged plants bow into the flow and unfurl wider blades.
+    let w=smoothstep(.15,1.78,raw.y);
+    let lean=w*(.17+.36*tag);
+    p.x-=sign(v.offset.x)*lean;
+    p.z+=lean*(.31+.16*sin(.98*f.eye.w+p.x*1.29));
+    p.y-=.22*lean;
+  }
   if(mat.wind>0.){
     let t=f.eye.w;
     let breeze=sin(p.x*.91+p.z*.48+t*1.19)+sin(p.z*1.81+p.y*1.3-t*2.04)*.31;
@@ -155,7 +163,7 @@ fn mapped(n:vec3f,p:vec3f,uv:vec2f,m:vec2f)->vec3f{
     let grit=smoothstep(1.57,3.49,p.x)*(1.-smoothstep(.24,.81,p.y))*smoothstep(-.19,.071,p.y);
     let veg=smoothstep(.29,.59,thriving+max(base.g-base.r,0.)*2.2)*smoothstep(-.26,.22,p.y)*(1.-.98*grit);
     mossWeight=veg;
-    let chlorophyll=mix(vec3f(.19,.40,.062),vec3f(.54,.73,.134),smoothstep(.13,.72,streak*.62+seed*.29+max(n0.y,0.)*.13));
+    let chlorophyll=mix(vec3f(.20,.427,.089),vec3f(.536,.725,.166),smoothstep(.13,.72,streak*.62+seed*.29+max(n0.y,0.)*.13));
     let mossy=chlorophyll*(.009+lum*.18+pow(max(.002,golden.g),1.31)*(.91+5.6*mLum));
     base=mix(base*vec3f(.93,.88,.81)*(.68+golden.r*1.23),mossy,veg*.97);
     base=mix(base,lum*vec3f(.94,.86,.724)*(.76+golden.r*1.94),grit*.94);
@@ -170,8 +178,8 @@ fn mapped(n:vec3f,p:vec3f,uv:vec2f,m:vec2f)->vec3f{
   }else if(mat.kind==4.){
     let y=smoothstep(.04,.89,p.y);
     let s=dot(base,vec3f(.25,.65,.1));
-    base=mix((.105+s*3.21)*vec3f(1.,.763,.468)*(.76+golden.g*.96),base*.74,y);
-    base*=mix(.62,1.,smoothstep(-.17,.5,p.y));
+    base=mix((.105+s*3.21)*vec3f(1.,.704,.375)*(.76+golden.g*.96),base*.74,y);
+    base*=mix(.61,.93,smoothstep(-.17,.5,p.y));
     base=mix(base,mt*vec3f(.47,.61,.19),smoothstep(.74,1.75,p.y));
     rough=.56;
     gloss=.135+.61*wet;
@@ -180,6 +188,8 @@ fn mapped(n:vec3f,p:vec3f,uv:vec2f,m:vec2f)->vec3f{
     let lime=clamp(.14+.73*seed+mat.style,0.,1.);
     base=(l*1.07+max(base.g,base.b)*.49+.008)*mix(vec3f(.216,.68,.202),vec3f(.66,.94,.143),lime)*1.18;
     base*=.63+.37*v.local.y;
+    let young=clamp(.8*(seed-.3)+.37*(p.y-3.)*.21,0.,1.);
+    base*=mix(vec3f(.99,.974,.956),vec3f(1.28,.996,.86),young);
     if(mat.kind==3.){base=vec3f(1.,.21,.46)*(.43+l*1.74);}
     rough=.37;
     gloss=.51;
@@ -201,10 +211,14 @@ fn mapped(n:vec3f,p:vec3f,uv:vec2f,m:vec2f)->vec3f{
       let cloud=noise(uv*scale+seed*22.+p.yz*1.9);
       let fleck=noise(uv*scale*3.63+seed*44.);
       let rust=smoothstep(.49,.79,cloud*.51+fleck*.28+flank*.33);
-      base=mix(vec3f(.038,.079,.029),vec3f(.153,.089,.031),rust);
+      base=mix(vec3f(.044,.086,.029),vec3f(.108,.068,.031),rust);
       base*=mix(.51,1.58,smoothstep(.0,.137,mLum))*(.61+.51*cloud+.22*fleck);
     }
     base*=.77+.31*sheen+.051*stripe+.075*vein+ribs*.48;
+    let mottling=noise(vec2f(4.,6.3)*uv+seed*19.);
+    base*=.69+.35*mottling+min(.23,1.35*mLum);
+    if(mat.kind==6.){base*=1.11;}
+    if(mat.kind==5. && p.y>.03){base*=vec3f(1.15,.927,.95);}
     N=normalize(n0+vec3f(.42*mm.x,.28*mm.y,.041*stripe));
     rough=.305;
     gloss=.79;
@@ -224,7 +238,7 @@ fn mapped(n:vec3f,p:vec3f,uv:vec2f,m:vec2f)->vec3f{
   // Secondary light bounced from the opening and pale river stones
   let glade=falloff((p-vec3f(3.34,.22,-2.37))/vec3f(1.97,1.6,4.76));
   let bamboo=falloff((p-vec3f(4.56,7.6,1.1))/vec3f(2.9,2.03,5.17));
-  let nearMoss=falloff((p-vec3f(-1.77,1.63,6.51))/vec3f(2.38,1.06,1.46));
+  let nearMoss=falloff((p-vec3f(-2.26,1.89,6.51))/vec3f(1.97,1.06,1.46));
   let overhang=falloff((p-vec3f(-4.07,5.8,3.7))/vec3f(2.23,3.44,3.76));
   let opening=falloff((p-vec3f(.29,6.1,-5.3))/vec3f(2.47,4.09,2.63));
   let drift=falloff((p-vec3f(-1.,8.,-10.))/vec3f(4.7,5.2,4.65));
@@ -238,8 +252,11 @@ fn mapped(n:vec3f,p:vec3f,uv:vec2f,m:vec2f)->vec3f{
   let silt=falloff((p-vec3f(5.23,.53,2.61))/vec3f(1.4,1.09,2.29));
   let leftBank=falloff((p-vec3f(-2.74,2.86,2.61))/vec3f(.97,2.6,4.22));
   let glint=falloff((p-vec3f(1.08,4.7,-5.4))/vec3f(.59,2.93,2.41));
+  let canopy=falloff((p-vec3f(5.5,3.56,2.16))/vec3f(2.41,2.92,1.8));
+  let shelfLight=falloff((p-vec3f(1.37,1.51,-5.38))/vec3f(.72,1.93,1.12));
+  let overhead=falloff((p-vec3f(.07,8.3,-3.3))/vec3f(1.99,3.5,5.6));
   let filtered=(.44+.86*dapple)*(.62+.46*ao);
-  let spots=glade*(.32+1.54*dapple)+drift*(.22+.57*dapple)+filtered*(bamboo*2.12+nearMoss*.66+overhang*.27+opening*1.44+sideGlow*.81+shaft*1.74+silt*.49+leftBank*.59+glint*2.23);
+  let spots=glade*(.32+1.54*dapple)+drift*(.22+.57*dapple)+filtered*(bamboo*2.17+nearMoss*.42+overhang*.18+opening*1.44+sideGlow*.98+shaft*1.72+silt*.81+leftBank*.78+glint*2.74+canopy*.38+shelfLight*.76+overhead*1.07);
   let direct=vec3f(1.,.923,.718)*(sunlight*incidence+spots*(.23+.76*hemi));
   var c=base*(sky+groundBounce+direct);
   if(leaf){
@@ -252,7 +269,7 @@ fn mapped(n:vec3f,p:vec3f,uv:vec2f,m:vec2f)->vec3f{
     c*=vec3f(.81,1.,.88);
   }
   let density=1.-exp(-f.tune.z*d*d);
-  let veil=vec3f(.28,.387,.381)*(.103+.82*ao+drift*.13);
+  let veil=vec3f(.251,.354,.329)*(.086+.79*ao+drift*.11);
   return vec4f(mix(c,veil,density),1.);
 }
 @fragment fn sky(v:ScreenVert)->@location(0) vec4f{
