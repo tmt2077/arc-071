@@ -27,7 +27,7 @@ export function half(arr){
  return out
 }
 export const all=new Map()
-class Bank{
+export class Bank{
  constructor(buf){
   let n=new DataView(buf).getUint32(0,true)
   this.o=4+n;this.buf=buf;this.data=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n)))

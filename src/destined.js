@@ -22,7 +22,7 @@ const fetchPart=async(key,meta)=>{
  const part=await obtain(meta,key,url,null,null,false,{fallback,timeout:35000})
  return expand([part])
 }
-function decode(buffer,offset,size,meta){
+export function decode(buffer,offset,size,meta){
  const view=new DataView(buffer,offset,size)
  if(view.getUint32(0)!==0x44545231)throw Error('动作包版本不匹配')
  const n=view.getUint32(4,true),j=view.getUint16(8,true),channels=view.getUint16(10,true),sz=10*j
@@ -179,6 +179,7 @@ class Bank{
   const [clips]=await Promise.all([
    Promise.all(parts.map(s=>this.request(s[0]))),this.effectsFor(key)
   ])
+  if(this.native)await Promise.all(clips.map(c=>this.native.prepare(c)))
   return this.action(key,skill,new Map(clips.map(c=>[c.id,c])))
  }
 }
@@ -207,7 +208,7 @@ export class Destined{
   this.flags=new Set();this.live=new Map();this.aux=new Map();this.audit=[]
   this.card=null;this.pos=null
   this.stage=s
-  this.runner=createDestinedFX({T,root:s.world,camera:s.camera,data:assets.particles,atlas:assets.atlas,
+  this.runner=createDestinedFX({T,root:c.fx.root,camera:s.camera,data:assets.particles,atlas:assets.atlas,
    resolve:name=>this.point(name),resolveRotation:name=>this.rotation(name),
    surfaceAt:(x,y)=>c.ground.surfaceAt?.(x,y)??null,hasBuff:id=>this.flags.has(id),ground:(x,y)=>c.ground.floor(x,y)})
   this.reset()
@@ -334,6 +335,14 @@ export class Destined{
    return false
   }
   if(reset)this.reset()
+  const avatar=u.rig.avatar
+  if(avatar){
+   const base=sample
+   sample=(c,f,joints,w,lo,hi,turn)=>{
+    base(c,f,joints,w,lo,hi,turn)
+    avatar.sample(c,f,w,lo,hi,turn)
+   }
+  }
   if(action?.tm){
    const at=this.activePose=evalPose(action.clip,action.t)
    const binding=this.d.bindings[at.c.kind]
@@ -370,6 +379,8 @@ export class Destined{
   if(!this.activePose||!name)return null
   const n=name.toLowerCase(),record=this.live.get(n)
   if(record)return record
+  const native=this.rig.avatar?.socket(n)
+  if(native){this.live.set(n,native);return native}
   const b=this.d.bindings[this.activePose.c.kind],def=b.pins[n]
   if(!def){
    if(this.rig.pins[n]===undefined)return null

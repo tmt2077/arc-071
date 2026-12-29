@@ -155,6 +155,8 @@ export class Rig {
   }
  }
  pin(k){
+  const actual=this.avatar?.pin(k)
+  if(actual)return actual
   let p=this.pins[k]
   if(p===undefined)throw Error('Unbound joint '+k)
   const pt=Array.isArray(p)?v(...p.slice(1,4)).applyMatrix4(this.bones[p[0]].matrixWorld):v().setFromMatrixPosition(this.bones[p].matrixWorld)
@@ -256,6 +258,7 @@ export class Rig {
    }
   }
   this.body.position.copy(u.p);this.body.position.z-=u.sink||0;this.body.rotation.z=u.yaw
+  this.avatar?.begin(u,reset)
   if(!this.foe&&this.destined?.pose(u,time,dt,reset,sample)){}
   else if(c)sample(c,act.t/c.duration,this.bones,1)
   else{
@@ -317,7 +320,7 @@ export class Rig {
   }
   if(this.foe)this.recoil70(u,dt,reset)
   if(this.gear)for(let i=0;i<this.gear.length;i++){
-   this.gear[i].visible=!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
+   this.gear[i].visible=(!this.avatar||i===1)&&!!act?.clip.ev.some(([p,t,d,id,on])=>p==='equipment'&&id===i+1&&on>0&&act.t>=t&&act.t<t+d)
    if(i===0){
     // weapon_02b is exported with its origin at the point, the guard joint
     // sits 234.97906 cm down +Z. The actor's blade axis points the other way.
@@ -330,6 +333,7 @@ export class Rig {
   this.body.updateMatrixWorld(true)
   if(act?.name==='Ray')this.sight(act.t,other)
   if(act?.name==='Storm'||act?.name==='Orbit52')orbitSight63(this,act.t,other,act.name==='Orbit52')
+  this.avatar?.finish(u,time,dt)
  }
  update(u,time,dt,reset=false){
   if(reset||time!==this.solved)this.solve(u,time,dt,reset)
@@ -338,6 +342,7 @@ export class Rig {
    for(const [m,b] of this.contact95)m.emissive.setRGB(b.r+1.1*k,b.g+.185*k,b.b+.045*k)
    this.contactLit95=k>0
   }
+  if(this.avatar)return
   if(this.resetSecondary){reset=true;this.resetSecondary=false}
   if(this.hair){expression(this);this.hair.userData.animate(u,time,dt,reset)}
   this.fabric(u,time,dt,reset)

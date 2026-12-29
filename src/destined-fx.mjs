@@ -452,7 +452,7 @@ function batch(T,root,atlas,layer,tile,limit){
  }
  return {limit,ribbon,sprite,hide(){mesh.visible=false},dispose(){root.remove(mesh);geo.dispose();mat.dispose()}}
 }
-export function createDestinedFX({T,root,camera,data,atlas,resolve,hasBuff,testCondition,onEvent,resolveRotation,ground,surfaceAt,random=Math.random,maxDrawsPerEmitter=12}){
+export function createDestinedFX({T,root,camera,data,atlas,resolve,hasBuff,testCondition,onEvent,resolveRotation,ground,surfaceAt,waterZ=0,random=Math.random,maxDrawsPerEmitter=12}){
  if(data.version!==1||!atlas||!root||!T||!resolve)throw Error('Destined FX requires Three, world, source data, atlas and socket resolver')
  // Data textures and image textures must both expose the same top-left atlas origin.
  atlas.flipY=false
@@ -460,7 +460,7 @@ export function createDestinedFX({T,root,camera,data,atlas,resolve,hasBuff,testC
  const keys=new Map(Object.keys(data.actions).map(k=>[k.toLowerCase(),k]))
  const stats={started:0,notifies:0,unmapped:0,missingSocket:0,blocked:0,particles:0,quads:0,active:0}
  const live=[],bursts=[],pool=new Map(),all=new Set(),seen=new Set(),buffVisuals=new Map(),buffEdges=new Set()
- let action=null,lastToken=null,disposed=false,frameBuffs=null
+ let action=null,lastToken=null,disposed=false,frameBuffs=null,lastMotionTime=0
  const enabled=id=>frameBuffs?.has?.(id)??(Array.isArray(frameBuffs)?frameBuffs.includes(id):frameBuffs?!!frameBuffs[id]:hasBuff?.(id))
  function point(name,time){
   const p=resolve(name,time)
@@ -614,13 +614,23 @@ export function createDestinedFX({T,root,camera,data,atlas,resolve,hasBuff,testC
   const pointOfContact=point(name,t)
   if(!pointOfContact)return e
   const {x,y,z}=pointOfContact
-  const material=surfaceAt?.(x,y,z)??surface
+  // A dry bank can be within staff reach while the actor stands in water.
+  // For water use the actual contact sample, including an empty bank result.
+  const material=surfaceAt?.(x,y,z)??(surfaceAt&&surface===2?null:surface)
   if(!Number.isInteger(material))return e
-  const groundZ=ground(x,y)
-  if(!Number.isFinite(groundZ))return e
+  const floorZ=ground(x,y)
+  if(!Number.isFinite(floorZ))return e
+  // The marsh's visible plane is at z=0 cm. The playable bed is below it.
+  // DBC offsets remain in originOf, applied once after contact placement.
+  const groundZ=material===2&&Number.isFinite(waterZ)?waterZ:floorZ
   if(hit&&e.props.LineTraceHeight>0&&Math.abs(z-groundZ)>e.props.LineTraceHeight)return e
   const foot=r.footsteps[material],row=r.ground[material]?.[e.props.SkillEffectID]
-  const dbc=step?foot?.[gait]:row?.key
+  // Combat poses clear locomotion to Idle, but have their own GSFootStep.
+  // Only row 1002 has this bridge. Do not infer a speed, add markers or
+  // choose among different DBCs when an authored table distinguishes gaits.
+  const waterStep=step&&gait==='Idle'&&material===2&&foot?.id===1002&&
+   foot.Walk&&foot.Walk===foot.Run&&foot.Walk===foot.Rush
+  const dbc=step?(waterStep?foot.Walk:foot?.[gait]):row?.key
   const v=r.dbcs[dbc]
   if(!v)return e
   pointOfContact.z=groundZ
@@ -652,8 +662,21 @@ export function createDestinedFX({T,root,camera,data,atlas,resolve,hasBuff,testC
   if(!(dt>0))return stats
   key=keys.get(key.toLowerCase())||key
   frameBuffs=buffs
-  if(key!==action||token!==lastToken||t<prev){resetAction();action=key;lastToken=token}
   const cues=data.actions[key]||[]
+  // A fixed step may cross a final authored foot sync and the wrap in one
+  // tick. Visit that marker on the outgoing cycle before clearing its seen
+  // set. Never replay a montage, a seek, a previous pose or an entire cycle.
+  if(key===action&&token!==lastToken&&prev<0&&t<lastMotionTime&&surface===2&&
+   (gait==='Walk'||gait==='Run'||gait==='Rush')){
+   for(let i=0;i<cues.length;i++){
+    const e=cues[i]
+    if(seen.has(i)||e.from!=='AuthoredSyncMarkers'||!e.type.includes('FootStep')||e.d)continue
+    const at=e.t+(e.offset||0)
+    if(at>lastMotionTime&&at<=lastMotionTime+dt+1e-6)begin(e,at,Infinity,t,surface,gait)
+   }
+  }
+  lastMotionTime=t
+  if(key!==action||token!==lastToken||t<prev){resetAction();action=key;lastToken=token}
   for(let i=0;i<cues.length;i++){
    if(seen.has(i))continue
    const e=cues[i],a=Math.max(0,e.t+(e.offset||0)),end=e.d>0?e.t+e.d+(e.endOffset||0):Infinity

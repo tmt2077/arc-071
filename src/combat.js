@@ -591,7 +591,8 @@ export class Encounter{
     const joint=u.rig.pin(pin),heel=foe?joint.clone():u.rig.pin(pin.replace('ball','foot'))
     const toe=foe?joint.clone().addScaledVector(forward(u.yaw),22.8):joint.clone()
     const floor=this.ground.floor(toe.x,toe.y),groundA=this.ground.floor(heel.x,heel.y)
-    const elevation=toe.z+sink-floor-(foe?27.6:3.86),clearA=foe?elevation:heel.z+sink-groundA-17.89
+    const native=!!u.rig.avatar
+    const elevation=toe.z+sink-floor-(foe?27.6:native?2.8:3.86),clearA=foe?elevation:heel.z+sink-groundA-(native?13.5:17.89)
     const f=u.feet[pin]??={contact:false,prev:null,last:null,cool:0,hold:0,depth:0,bearing:false}
     const snap=!f.prev
     first=first||snap

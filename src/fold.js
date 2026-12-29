@@ -103,7 +103,8 @@ export function detailProjection(s){
   }
   eye.position.copy(center).addScaledVector(dir,374);eye.lookAt(center);eye.updateMatrixWorld(true)
   m.copy(bias).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse)
-  let items=[player.body,...player.gear,player.hair],prev=items.map(o=>o.material)
+  let items=player.avatar?[player.avatar.mesh]:[player.body,...player.gear,player.hair]
+  const prev=items.map(o=>o.material)
   let last=renderer.getRenderTarget(),bg=scene.background
   try{
    items.forEach(o=>o.material=o===player.hair?tuft:depth)

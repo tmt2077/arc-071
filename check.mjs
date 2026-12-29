@@ -68,6 +68,20 @@ for(const [id,size,prefix] of Object.values(moves)){
 }
 for(const id of ['styleYang224','styleDest224','changeStyle224','browse224'])assert.ok(home.includes('id="'+id+'"'),id)
 assert.ok(home.includes('library224')&&home.includes('arc-071.motion-style'))
+const avatar=read('src/avatar-list.json')
+const person=[...avatar.shape,...avatar.texture,avatar.start,avatar.lookup]
+assert.ok(avatar.shape.length&&avatar.texture.length)
+assert.equal(new Set(person.map(row=>row[0])).size,person.length)
+for(const [id,size,prefix] of person){
+ assert.match(id,/^w225\/(model\d+|cloth\d+|pose0|index)$/)
+ assert.match(prefix,/^[0-9a-f]{12}$/)
+ const data=fs.readFileSync('avatar/'+prefix+'.bin')
+ assert.equal(data.length,size,id)
+ assert.equal(createHash('sha256').update(data).digest('hex').slice(0,12),prefix,id)
+ assert.ok(home.includes(prefix),id)
+}
+for(const id of ['heroYang','heroDest','changeHero'])assert.ok(home.includes('id="'+id+'"'),id)
+assert.ok(home.includes('arc-071.avatar'))
 const warm=read('src/warm.json')
 assert.ok(warm.layouts.length===warm.signatures.length)
 assert.ok(warm.streams.main.length>80&&warm.streams.alt.length>80)

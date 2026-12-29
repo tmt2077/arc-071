@@ -16,6 +16,7 @@ import {beginPose,endPose} from './secondary.js'
 import {actors} from './rig.js'
 import {mountLibrary} from './destined-library.js'
 import {Destined,prepareDestined} from './destined.js'
+import {prepareAvatar} from './avatar.js'
 import {Encounter,courtStart} from './combat.js'
 import {loadLake,sceneSwitch} from './ice.js'
 import {Effects} from './effects.js'
@@ -67,14 +68,14 @@ function enter(close=false){
 // the original fighting style and never swaps a running character mid-stride.
 const preference224='arc-071.motion-style'
 function prepareStyles(key){
- let wants=true,loading=false,assets,rig,failed=false
- try{wants=localStorage.getItem(preference224)!=='yang'}catch{}
+ let wants=false,loading=false,assets,rig,failed=false,requested
+ try{wants=localStorage.getItem(preference224)==='destined'}catch{}
  const yang=$('styleYang224'),dest=$('styleDest224'),change=$('changeStyle224'),browse=$('browse224')
  const refresh=()=>{
   const active=!!c?.destined?.enabled
   yang.setAttribute('aria-pressed',String(!active))
   dest.setAttribute('aria-pressed',String(active))
-  dest.textContent=failed?'天命人 · 重试':loading?'天命人 · 载入中':'天命人身法'
+  dest.textContent=failed?'天命人 · 重试':loading?'天命人 · 载入中':'天命人'
   change.textContent=failed?'重试天命人身法':loading?'身法 · 载入中':'身法 · '+(active?'天命人':'杨戬')
   change.title=active?'切换为杨戬身法':'切换为天命人身法'
   browse.textContent=failed?'重试招式谱':loading?'招式谱载入中':'招式谱 · L'
@@ -108,7 +109,7 @@ function prepareStyles(key){
  async function request(){
   if(loading||c?.destined)return
   loading=true;failed=false;refresh()
-  try{assets=await prepareDestined(key);install()}
+  try{requested=prepareDestined(key);assets=await requested;install()}
   catch(error){failed=true;if(__TEST__)console.warn('天命人动作库未就绪',error)}
   finally{loading=false;refresh()}
  }
@@ -120,6 +121,8 @@ function prepareStyles(key){
   if(!loading)request()
   if(!paused)c.note('天命人动作载入中，仍可使用杨戬身法',2)
  }
+ chooseStyle=choose
+ needMotions=async()=>{if(!c.destined)await (loading?requested:request())}
  request()
  return actor=>{rig=actor;install();refresh()}
 }
@@ -144,6 +147,31 @@ function resetAtBoundary(){
 $('begin').onclick=()=>enter();$('study').onclick=()=>enter(true)
 // Wait until all pose jobs finish before reparenting either rig. A rejected
 // or cancelled download leaves the current match and camera intact.
+let pendingRole=null,modelReady,chooseStyle,needMotions
+function showRole(on){
+ $('heroYang').setAttribute('aria-pressed',String(!on))
+ $('heroDest').setAttribute('aria-pressed',String(on))
+ $('changeHero').textContent='角色 · '+(on?'天命人':'杨戬')
+ $('changeHero').title='切换至'+(on?'杨戬':'天命人')
+ document.documentElement.dataset.avatar=on?'destined':'yang'
+}
+function changeAtBoundary(){
+ const {on,model,keepStyle}=pendingRole
+ pendingRole=null
+ const d=c.destined
+ model.activate(on)
+ if(d){
+  if(c.p.action?.tm)c.finish(c.p)
+  d.reset();d.bank.native=on?model.poses:null
+ }
+ c.p.feet={};c.p.sink=0;c.p.vel.set(0,0,0)
+ c.buffer=null
+ if(!keepStyle)chooseStyle(on)
+ showRole(on)
+ if(!keepStyle)try{localStorage.setItem('arc-071.avatar',on?'destined':'yang')}catch{}
+ if(paused)caption($('modeNote'),'已换为'+(on?'天命人':'杨戬'))
+ trip=null;$('crossing').close()
+}
 let activateScene,trip=null,pendingScene=null
 function prepareTravel(key){
  const panel=$('crossing')
@@ -153,12 +181,45 @@ function prepareTravel(key){
   caption($('travelPercent'),progress);$('travelBar').style.width=progress
  }
  function cancel(){
-  trip?.abort();trip=null;pendingScene=null
+  trip?.abort();trip=null;pendingScene=null;pendingRole=null
   if(panel.open)panel.close()
  }
+ async function swap(on,keepStyle=false){
+  if(!ready||trip||s.meter?.open||!!c.p.rig.avatar===on||running&&!paused)return
+  const current=trip=new AbortController()
+  $('travelRetry').hidden=true
+  $('travelRetry').onclick=()=>{cancel();swap(on,keepStyle)}
+  caption($('placeLabel'),on?'切换至天命人':'切换至杨戬')
+  caption($('travelBack'),'取消')
+  report(on?'检查人物动作':'准备入场',0)
+  if(!panel.open)panel.showModal()
+  try{
+   if(on&&!modelReady){
+    await needMotions()
+    if(trip!==current)return
+    if(!c.destined)throw Error('动作资源尚未就绪')
+    modelReady=await prepareAvatar(key,c.p.rig,c.destined.bank,report,current.signal,s)
+   }
+   if(trip!==current)return
+   report('准备入场',1)
+   pendingRole={on,model:modelReady,keepStyle}
+  }catch(error){
+   if(trip!==current)return
+   if(__TEST__)console.warn('avatar',error)
+   current.abort();trip=null
+   report('载入未完成，原角色可继续游玩',0)
+   caption($('travelBack'),'返回');$('travelRetry').hidden=false
+  }
+ }
+ $('heroYang').onclick=()=>swap(false)
+ $('heroDest').onclick=()=>swap(true)
+ $('changeHero').onclick=()=>swap(!c.p.rig.avatar)
+ showRole(false)
+ try{if(localStorage.getItem('arc-071.avatar')==='destined')queueMicrotask(()=>swap(true,true))}catch{}
  async function travel(on){
   if(!ready||s.meter?.open||!!s.onIce===on||trip||(running&&!paused))return
   const current=trip=new AbortController()
+  $('travelRetry').onclick=()=>travel(on)
   $('travelRetry').hidden=true
   caption($('travelBack'),'取消')
   caption($('placeLabel'),on?'前往冰湖':'返回正殿')
@@ -183,7 +244,6 @@ function prepareTravel(key){
  }
  panel.oncancel=e=>{e.preventDefault();cancel()}
  $('travelBack').onclick=cancel
- $('travelRetry').onclick=()=>travel(true)
  $('toHall').onclick=()=>travel(false)
  $('toLake').onclick=()=>travel(true)
  $('switchScene').onclick=()=>travel(!s.onIce)
@@ -415,7 +475,8 @@ function camera(dt){
  const close=input.portrait
  if(!close&&input.zoom<.66)input.zoom=1
  eye=mix(eye,close?1:0,damp(6,dt))
- const high=clamp(p.rig.pin('pelvis').z-p.p.z-195,0,620)
+ const native=!!p.rig.avatar
+ const high=clamp(p.rig.pin('pelvis').z-p.p.z-(native?125:195),0,620)
  const airborne=smooth(high,35,490),runningFast=!!(input.sprint&&move&&(!p.action||p.action.to!==undefined)&&!c.winded)
  const cast81=p.action?.name==='Storm'?p.action.t:-1
  const front146=emptyView146(c,input,high,dt,move)
@@ -480,8 +541,9 @@ function camera(dt){
  if(front146){
   yaw=front146.yaw;pitch=front146.pitch;d=front146.arm
  }
- arm=mix(arm,mix(d,415,eye)*mix(input.zoom,clamp(input.zoom,1,1.13),hold99),damp(6,dt))
- const rise=c.intro?opening.height:p.vel.length()>240&&!p.action?193:221
+ if(native&&!shot92&&!front146&&cast81<0)d*=aim?.94:.86
+ arm=mix(arm,mix(d,native?305:415,eye)*mix(input.zoom,clamp(input.zoom,1,1.13),hold99),damp(6,dt))
+ const rise=native?(c.intro?176:aim?182:153):c.intro?opening.height:p.vel.length()>240&&!p.action?193:221
  let target=p.p.clone().add(v(0,0,rise+high*.66+Math.max(0,Math.sin(pitch))*arm*.89))
  target.addScaledVector(forward(input.yaw+Math.PI/2),(aim?121:c.intro?opening.side:103)*(1-eye))
  if(aim)target.addScaledVector(e.p.clone().sub(p.p).setZ(0).normalize(),Math.min(gap*.105,170))
@@ -739,8 +801,9 @@ function frame(now){
  stepFrame(now).catch(error=>{if(attempting)recover(error);else fail(error)})
 }
 async function stepFrame(now){
- const changed=!!pendingScene
- if(changed)crossAtBoundary()
+ const changed=!!pendingScene||!!pendingRole
+ if(pendingScene)crossAtBoundary()
+ if(pendingRole)changeAtBoundary()
  const started=performance.now(),elapsed=(now-last)/1000;last=now
  const flow108=s.renderer.window108
  flow108?.begin(running&&!paused&&(!s.delivery.finish||s.levels.stats.pending>0),s.cost103>13||elapsed>.024,!!c.p.action)

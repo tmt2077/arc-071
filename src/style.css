@@ -222,3 +222,20 @@ kbd{float:right;font:.87em Arial,sans-serif;color:#ffdd9d;letter-spacing:.04em}
 #menu #changeStyle224:hover{background:#e9c99124}
 #styleMsg224{color:#ebd2a7}
 @media(max-width:670px){#choiceRow224{gap:.15em .9em}#stylePicker224{border:0;padding:0}#menu .practice99{gap:.2em .5em}}
+
+/* Aligned choices keep actor selection separate from the combat style. */
+#choiceRow224{display:grid;gap:.15em;text-shadow:0 2px 6px #081829}
+#choiceRow224 [role=group]{display:grid;grid-template-columns:3.7em repeat(3,max-content);gap:1.28em;align-items:center;border:0;padding:0}
+#choiceRow224 .pickerLabel{font-size:.85em;letter-spacing:.25em;border-right:1px solid #ccb88770;color:#dfd2b9;line-height:1.25em}
+#choiceRow224 button{display:flex;gap:.68em;align-items:center;font-size:.98em;letter-spacing:.16em;min-width:4.72em;color:#d0d9e0;padding:.43em 0;border:0;text-shadow:inherit}
+#choiceRow224 button::before{content:"";display:inline-block;box-sizing:border-box;transform:rotate(45deg);height:.48em;width:.48em;margin-inline:.22em .02em;border:1px solid #c2c9ceaa}
+#choiceRow224 button:is([aria-pressed=true],:hover){color:#ffe0a9}
+#choiceRow224 [aria-pressed=true]::before{background:var(--gold);border-color:var(--gold);outline:1px solid #e9c99188;outline-offset:3px}
+#menu .practice99 :is(#changeHero,#changeStyle224,#switchScene,#secondScene){border:1px solid #e9c99166;background:#e9c99109;padding:.6em .78em}
+#menu .practice99 :is(#changeHero,#changeStyle224,#switchScene,#secondScene):hover{background:#e9c99124}
+.titles:has(#choose:not([hidden])) .lede{margin-bottom:1.6em}
+@media(max-height:620px),(max-width:630px){
+ #choiceRow224 [role=group]{grid-template-columns:3em repeat(3,max-content);gap:.72em}
+ #choiceRow224 button{padding:.25em 0;font-size:.89em}
+ .titles:has(#choose:not([hidden])) .lede{margin-bottom:.7em}
+}
