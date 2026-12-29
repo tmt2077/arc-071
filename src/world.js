@@ -453,6 +453,10 @@ export async function terrain(s){
   for(const f of touched)reset75(f)
   touched.clear()
  }
- return {floor,stamp,press75,commit75:commit,reset,loading,compression,...(__TEST__?{fields}:{})}
+ function surfaceAt(x,y){
+  const f=active75(x,y),ix=Math.round((x-f.x0)/f.step),iy=Math.round((y-f.y0)/f.step)
+  return ix>=0&&ix<=f.nx&&iy>=0&&iy<=f.ny&&f.g.attributes.cover.getX(iy*(f.nx+1)+ix)>0?10:null
+ }
+ return {floor,stamp,press75,commit75:commit,reset,loading,compression,surfaceAt,...(__TEST__?{fields}:{})}
 }
 

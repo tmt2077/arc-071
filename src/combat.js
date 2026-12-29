@@ -144,7 +144,7 @@ export class Encounter{
   }
   let idx=skills.indexOf(name)
   if(idx>=0&&this.cd[idx]>0){this.note('法术尚未冷却');return}
-  if(p.action&&p.action.t<(cancel[p.action.name]||p.action.clip.duration)-.8&&!['Dodge','Block'].includes(name)){
+  if(p.action&&!p.action.tm&&p.action.t<(cancel[p.action.name]||p.action.clip.duration)-.8&&!['Dodge','Block'].includes(name)){
    this.note('收势后可再出招',.65)
   }
   this.buffer={name,ttl:name==='Dodge'?.36:.74};this.input.portrait=false;this.intro=false
@@ -212,7 +212,8 @@ export class Encounter{
   if(!a||!u.hp)return
   if(this.opponent===2&&u===this.p&&(a.name==='RightBig'||a.name==='LeftBig')&&a.to!==undefined&&a.t>=a.clip.duration*.69-1.e-5)
    a.finishedTurn199=true
-  if(a.to!==undefined)u.yaw=a.to
+  if(a.tm)this.destined.finish(u)
+  else if(a.to!==undefined)u.yaw=a.to
   else if(a.melee||a.skill>=0||a.name.startsWith('Slip'))u.yaw=angle(u.yaw+rootYaw(a.clip,a.t))
   if(u===this.e)u.delay=a.to!==undefined?.09:a.melee?.83:.26
   u.action=null
@@ -220,11 +221,16 @@ export class Encounter{
  walk(u,dir,speed,dt,face,aim=false){
   const before=u.p.clone(),enemy=u===this.e
   if(face!==undefined)u.yaw=turn(u.yaw,face,dt*(enemy?240:aim?525:810)*rad)
+  if(!enemy&&this.destined?.active){
+   const gait=speed<=.01?'':this.input.sprint&&!this.winded&&!this.charge107?.active?'Rush':this.input.down('KeyC')||this.input.down('ControlLeft')||this.input.down('ControlRight')?'Walk':'Run'
+   this.destined.move(u,dir,gait,aim,dt)
+  }else{
   const diff=dir.clone().multiplyScalar(speed).sub(u.vel)
   const stop=speed<=.01,reverse=!stop&&u.vel.dot(dir)<0
   const maxStep=(enemy?(stop?1470:880):stop?5600:reverse?6100:speed>500?3810:3290)*dt
   u.vel.add(diff.clampLength(0,maxStep))
   this.move(u,u.vel.clone().multiplyScalar(dt))
+  }
   u.vel.subVectors(u.p,before).multiplyScalar(1/dt);u.vel.z=0
  }
  player(dt){
@@ -232,6 +238,7 @@ export class Encounter{
   if(!p.hp)return
   const dir=input.direction(),moving=dir.lengthSq()>.01
   if(moving)this.intro=false
+  if(this.destined?.route(moving,dir))return
   if(!this.charge107&&input.down('Mouse0')&&!this.buffer&&(!a||a.t>(cancel[a.name]||9)-.2))this.buffer={name:'Light',ttl:.33}
   const queued=this.buffer?.name
   const canCancel=a&&(a.t>=cancel[a.name]||a.name.startsWith('Slip')&&a.t>.58&&!active(a,'buff',800013))
@@ -279,7 +286,7 @@ export class Encounter{
    const aim=this.lock&&e.hp>0&&!sprint
    const yaw=aim?bearing(p,e):moving?Math.atan2(dir.y,dir.x):undefined
    const diff=yaw===undefined?0:angle(yaw-p.yaw)
-   if(!p.action&&!held?.active&&!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
+   if(!this.destined?.active&&!p.action&&!held?.active&&!aim&&Math.abs(diff)>73*rad&&p.vel.length()<60)this.pivot(p,yaw,diff)
    const pivot=p.action?.to!==undefined
    if(pivot&&moving&&Math.abs(angle(yaw-p.action.to))<55*rad)p.action.to=yaw
    const walk109=p.rig.clips.Step0
@@ -340,6 +347,10 @@ export class Encounter{
   if(!foe&&a?.name==='Block'&&a.t<.69){
    this.start(p,'Riposte');this.start(e,'FlinchR');p.inv=1.02;e.delay=.75
    e.action.scale=.32;this.fx.sound?.cue(5,.95);this.score.parry++;this.note('格挡');this.fx.burst(point,0xffc149,68);this.shake=.92;this.stun=.07
+   return
+  }
+  if(!foe&&a?.tm&&a.mode==='dodge'&&[10106,10108,10109].some(id=>active(a,'buff',id))){
+   if(!a.evaded){this.score.dodge++;a.evaded=true;this.note('闪身')}
    return
   }
   if(!foe&&a?.name.startsWith('Slip')&&active(a,'buff',800013)){
@@ -450,6 +461,7 @@ export class Encounter{
  stepAction(u,dt){
   const a=u.action,foe=u===this.e,t=foe?this.p:this.e
   if(!a)return
+  if(a.tm){this.destined.step(u,dt);return}
   const prev=a.previous=a.t>0?a.t:-.0001
   const pivot=a.to!==undefined
   const tempo=pivot?(foe?1.84:a.name.endsWith('Big')?3.32:3.85):
@@ -481,6 +493,7 @@ export class Encounter{
  }
  resolve(u){
   const a=u.action,foe=u===this.e,t=foe?this.p:this.e
+  if(a?.tm){this.destined.resolve(capsule);return}
   if(!a||!u.hp||(!a.melee&&a.skill<0))return
   if(!foe&&!a.skid104&&(a.name==='Light'&&a.t>=2.894288||a.name==='Chain'&&a.t>=3.786661)){
    this.fx.skid104.strike(this,+(a.name==='Chain'));a.skid104=true
@@ -557,6 +570,7 @@ export class Encounter{
   orbitStep63(this,dt)
   this.contact(dt)
   this.resolve(this.p);this.resolve(this.e)
+  this.destined?.update(dt)
   this.fx.step(dt,this)
  }
  pose(dt){

@@ -14,6 +14,8 @@ import {stream,prepareVis120} from './levels.js'
 import {lighting} from './light.js'
 import {beginPose,endPose} from './secondary.js'
 import {actors} from './rig.js'
+import {mountLibrary} from './destined-library.js'
+import {Destined,prepareDestined} from './destined.js'
 import {Encounter,courtStart} from './combat.js'
 import {loadLake,sceneSwitch} from './ice.js'
 import {Effects} from './effects.js'
@@ -61,10 +63,70 @@ function enter(close=false){
  $('cover').hidden=true;running=true;input.portrait=close;c.intro=!close;c.lock=false
  audio.start();capture();last=performance.now()
 }
+// Start the optional motion bank next to the scene. A slow mirror never holds up
+// the original fighting style and never swaps a running character mid-stride.
+const preference224='arc-071.motion-style'
+function prepareStyles(key){
+ let wants=true,loading=false,assets,rig,failed=false
+ try{wants=localStorage.getItem(preference224)!=='yang'}catch{}
+ const yang=$('styleYang224'),dest=$('styleDest224'),change=$('changeStyle224'),browse=$('browse224')
+ const refresh=()=>{
+  const active=!!c?.destined?.enabled
+  yang.setAttribute('aria-pressed',String(!active))
+  dest.setAttribute('aria-pressed',String(active))
+  dest.textContent=failed?'天命人 · 重试':loading?'天命人 · 载入中':'天命人身法'
+  change.textContent=failed?'重试天命人身法':loading?'身法 · 载入中':'身法 · '+(active?'天命人':'杨戬')
+  change.title=active?'切换为杨戬身法':'切换为天命人身法'
+  browse.textContent=failed?'重试招式谱':loading?'招式谱载入中':'招式谱 · L'
+  $('styleMsg224').textContent=failed?'天命人身法未载入，可重试。杨戬身法可用。':loading?'杨戬身法可用，正在读取天命人动作。':active?'天命人身法可按住 B 蓄力，松开劈棍。':'杨戬身法使用原轻击、闪避和步态。'
+  $('staffGuide224').hidden=!active
+  document.documentElement.dataset.style224=active?'destined':'yang'
+ }
+ function choose(on,save=true){
+  const d=c?.destined
+  if(on&&!d){if(!loading)request();return}
+  if(d&&d.enabled!==on){
+   if(c.p.action?.tm)c.finish(c.p)
+   d.reset();d.enabled=on
+   c.buffer=null
+   if(!c.p.action)c.p.vel.set(0,0,0)
+  }
+  wants=on
+  if(save)try{localStorage.setItem(preference224,on?'destined':'yang')}catch{}
+  refresh()
+ }
+ function install(){
+  if(!rig||!assets||c.destined)return
+  const d=new Destined(assets,c,s)
+  d.enabled=false
+  mountLibrary(d,pause,choose)
+  c.destined=rig.destined=d
+  assets=null
+  if(!running||paused)choose(wants,false)
+  else{refresh();c.note('天命人身法已就绪，按 L 切换',2)}
+ }
+ async function request(){
+  if(loading||c?.destined)return
+  loading=true;failed=false;refresh()
+  try{assets=await prepareDestined(key);install()}
+  catch(error){failed=true;if(__TEST__)console.warn('天命人动作库未就绪',error)}
+  finally{loading=false;refresh()}
+ }
+ yang.onclick=()=>choose(false)
+ dest.onclick=()=>{wants=true;choose(true)}
+ change.onclick=()=>{wants=!c.destined?.enabled;choose(wants)}
+ browse.onclick=()=>{
+  if(c.destined){c.destined.showLibrary(paused);return}
+  if(!loading)request()
+  if(!paused)c.note('天命人动作载入中，仍可使用杨戬身法',2)
+ }
+ request()
+ return actor=>{rig=actor;install();refresh()}
+}
 function pause(open,title='暂停'){
  if(!running)return
  paused=open;$('menu').hidden=!open;$('menuTitle').textContent=title;keys.clear()
- if(open){c.end107('',true);document.exitPointerLock?.();audio.pause(true)}
+ if(open){c.destined?.releaseStaff(true);c.end107('',true);document.exitPointerLock?.();audio.pause(true)}
  else{audio.pause(false);capture();last=performance.now()}
 }
 function fullscreen(){
@@ -177,6 +239,7 @@ addEventListener('keydown',e=>{
  if(e.repeat)return
  if(k==='KeyG'){fullscreen();return}
  if(k==='KeyM'){$('sound').click();if(!paused)c.note(audio.mute?'声音已关':'声音已开');return}
+ if(k==='KeyL'){e.preventDefault();$('browse224').click();return}
  if(k==='KeyH'||k==='F1'||k==='KeyP'||k==='Escape'){pause(!paused,k==='KeyH'||k==='F1'?'招式与操作':'暂停');return}
  if(k==='KeyR'){
   if(e.isComposing||e.target?.isContentEditable||e.target?.matches?.('textarea,input:not([type=range]):not([type=button])'))return
@@ -187,6 +250,7 @@ addEventListener('keydown',e=>{
  if(paused)return
  keys.add(k)
  if(k==='Enter'&&c.outcome==='lost'){retry();return}
+ if(k==='KeyB'&&c.destined?.enabled){c.destined.beginStaff();return}
  if(k==='KeyU')clean=!clean
  if(k==='KeyI')info=!info
  if(k==='KeyE'&&c.outcome==='won'){
@@ -208,7 +272,7 @@ addEventListener('keydown',e=>{
  }
  if(actions[k])c.bufferAction(actions[k])
 })
-addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyK')c?.end107('KeyK',paused||restartQueued)})
+addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyB')c?.destined?.releaseStaff(paused||restartQueued);if(e.code==='KeyK')c?.end107('KeyK',paused||restartQueued)})
 canvas.oncontextmenu=e=>e.preventDefault()
 // A button change while another mouse button is down is a mousedown, not
 // another pointerdown. Consume it before the browser starts auto-scrolling.
@@ -882,7 +946,7 @@ async function boot(token){
     }
    }).finally(()=>{audioLoad194.finished=performance.now();showSound194(true)})
   }
-  let stageJob,stageError
+  let stageJob,stageError,bindStyles
   function prepareStage(key){
    stageJob=(async()=>{
     if(backend&&!await backend.loaded)throw Error('WebGPU 初始化失败')
@@ -896,7 +960,7 @@ async function boot(token){
   }
   const delivery=await load(token,(fraction,label)=>{
    progress(fraction,label);showSound194(true)
-  },formats,startSound194,prepareStage)
+  },formats,key=>{bindStyles=prepareStyles(key);startSound194(key)},prepareStage)
   inDelivery=false
   const {key}=delivery;s.delivery=delivery.stats;s.delivery.audio194=audioLoad194
   const rigs=await stageJob
@@ -907,6 +971,7 @@ async function boot(token){
   await Promise.all([prepareVis120(s),prepareSoles(key),fx.init(key),architecture(s,progress,async()=>{await ambience(s,a.orbit?[a,b,a.orbit]:[a,b]);await summits(s)})])
   progress(.94,'准备第一帧')
   c=new Encounter([a,b],ground,fx,input)
+  bindStyles(a)
   c.pose(.016);camera(.016);fx.render(c,.016)
   s.world.updateMatrixWorld(true)
   // Keep the sun's cached depth pass free of actors and transient effects.

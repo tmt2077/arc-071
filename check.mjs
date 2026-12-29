@@ -57,6 +57,17 @@ for(const [id,size,prefix] of lakeFiles){
 }
 for(const mark of ['toLake','toHall','switchScene','travelRetry'])assert.ok(home.includes('id="'+mark+'"'),mark)
 for(const mark of ['id="begin"','webgl2','webgpu','createRenderPipelineAsync','beginComputePass','id="compare"','id="engine"','id="pixelCap"'])assert.ok(home.includes(mark),mark)
+const moves=read('src/destined-list.json')
+for(const [id,size,prefix] of Object.values(moves)){
+ assert.match(id,/^t224\/(index|p0|fx|atlas)$/)
+ assert.match(prefix,/^[0-9a-f]{12}$/)
+ const part=fs.readFileSync('destined/'+prefix+'.bin')
+ assert.equal(part.length,size,id)
+ assert.equal(createHash('sha256').update(part).digest('hex').slice(0,12),prefix)
+ assert.ok(home.includes(prefix))
+}
+for(const id of ['styleYang224','styleDest224','changeStyle224','browse224'])assert.ok(home.includes('id="'+id+'"'),id)
+assert.ok(home.includes('library224')&&home.includes('arc-071.motion-style'))
 const warm=read('src/warm.json')
 assert.ok(warm.layouts.length===warm.signatures.length)
 assert.ok(warm.streams.main.length>80&&warm.streams.alt.length>80)

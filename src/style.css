@@ -210,3 +210,15 @@ kbd{float:right;font:.87em Arial,sans-serif;color:#ffdd9d;letter-spacing:.04em}
 #loading #transferNote,#loading #bankNote194{display:block;font-size:.73em;line-height:1.6;letter-spacing:.06em}
 #loading #bankNote194{color:#ead2a6;min-height:1.6em}
 #loading #status{letter-spacing:.105em}
+
+#choiceRow224{display:flex;align-items:center;flex-wrap:wrap;gap:.55em 1.6em}
+#stylePicker224{display:flex;align-items:center;gap:1.12em;border-left:1px solid #d3c49860;padding-left:1.55em}
+#stylePicker224 button{font-size:.96em;letter-spacing:.12em;color:#ccd3d7;padding:.42em .16em .3em;border-bottom:1px solid transparent;white-space:nowrap}
+#stylePicker224 button:is([aria-pressed=true],:hover){color:#ffe0a9}
+#stylePicker224 button[aria-pressed=true]{border-bottom-color:var(--gold)}
+#menu .practice99{flex-wrap:wrap;gap:.3em 1.1em}
+#menu .practice99 .tip{flex:1 1 100%;line-height:1.5}
+#menu #changeStyle224{border:1px solid #e9c99166;background:#e9c99109;padding:.6em 1em}
+#menu #changeStyle224:hover{background:#e9c99124}
+#styleMsg224{color:#ebd2a7}
+@media(max-width:670px){#choiceRow224{gap:.15em .9em}#stylePicker224{border:0;padding:0}#menu .practice99{gap:.2em .5em}}

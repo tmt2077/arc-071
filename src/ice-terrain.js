@@ -71,7 +71,7 @@ export function iceTerrain(solid,steps){
   return b
  }
  const ground={
-  ice:true,start:[-5550,-129],enemy:[-4067,96],front:[-3850,0],floor,advance,route,
+  ice:true,surfaceAt:(x,y)=>Math.abs(floor(x,y))<.01&&!stairwell(x,y)?11:null,start:[-5550,-129],enemy:[-4067,96],front:[-3850,0],floor,advance,route,
   atGate:p=>p.x>=-970&&Math.abs(p.y)<213,
   // Bare solid ice does not take persistent snow imprints.
   reset(){},press75(a,b,foe,side,frame){frame.layer=0;return 0},commit75(){}

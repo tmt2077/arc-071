@@ -20,9 +20,15 @@
   <div id="loading"><div><span id="status">载入场景</span><output id="ratio">0%</output></div><div class="track"><b id="progress"></b></div><small id="transferNote">首批资源到齐即可入殿</small><small id="bankNote194" aria-live="off"></small></div>
   <form id="access" hidden><label id="reason" for="key">请使用完整审阅链接，或输入访问码。</label><div><input id="key" autocomplete="off" type="password" placeholder="访问码" required><button>进入</button></div></form>
   <div id="choose" hidden>
+   <div id="choiceRow224">
    <div id="scenePicker" role="group" aria-label="选择场景">
     <button id="toHall" type="button" aria-pressed="true">正殿</button>
     <button id="toLake" type="button" aria-pressed="false">冰湖</button>
+   </div>
+   <div id="stylePicker224" role="group" aria-label="选择身法">
+    <button type="button" id="styleYang224" aria-pressed="false">杨戬身法</button>
+    <button type="button" id="styleDest224" aria-pressed="true">天命人身法</button>
+   </div>
    </div>
    <div class="startActions">
    <button id="begin" class="primary">入　殿<span>↵</span></button>
@@ -38,7 +44,7 @@
  <span id="frameMeter" aria-hidden="true" hidden></span>
  <span id="detailPlay" hidden></span>
  <div id="area">小 雷 音 寺<div>正　殿</div></div>
- <aside id="tools"><span id="fps"></span><span id="again" hidden><b>R</b> 再战　</span><div class="row99"><b>H</b> 招式　<b>P</b> 设置　<b>G</b> 全屏</div><div class="row99"><b>滚轮</b> 调整远近　<b>中键</b> <span id="lockState">索敌</span></div></aside>
+ <aside id="tools"><span id="fps"></span><span id="again" hidden><b>R</b> 再战　</span><div class="row99"><b>L</b> 招式谱　<b>H</b> 操作　<b>P</b> 设置　<b>G</b> 全屏</div><div class="row99"><b>滚轮</b> 调整远近　<b>中键</b> <span id="lockState">索敌</span></div></aside>
  <div id="enemy" hidden><span>泥塑金刚</span><div class="bar"><i></i><b></b></div></div>
  <div id="reticle"></div>
  <div id="stats">
@@ -80,9 +86,10 @@
   <h2 id="menuTitle">招式与操作</h2>
   <div class="guide">
    <div><strong>身法</strong>
-    <p>步行 <kbd>W A S D</kbd></p><p>冲刺 · 缓步 <kbd>Shift / C</kbd></p>
+    <p>移动 <kbd>W A S D</kbd></p><p>冲刺 · 缓步 <kbd>Shift / C</kbd></p>
     <p>转动 · 远近 <kbd>鼠标 / 滚轮</kbd></p><p>锁定 <kbd>Tab / 中键</kbd></p>
     <p>轻击连招 · 蓄力斧击 <kbd>左键 / 右键或 K 蓄满松开</kbd></p><p>闪身 · 格挡 <kbd>空格 / Q</kbd></p>
+    <p id="staffGuide224">天命人 · 蓄力劈棍 <kbd>按住 B 后松开</kbd></p>
     <p>灵露回元 · 门前调息 <kbd>F / E</kbd></p>
    </div>
    <div><strong>法术</strong>
@@ -93,7 +100,7 @@
     <p>重试 · 性能 · 静音 <kbd>R / I / M</kbd></p>
    </div>
   </div>
-  <div class="practice99"><button id="switchScene" type="button">前往冰湖</button><button id="opponent">对手 · 实战</button><p class="tip">切换场景或对手后重新开局。长按左键连击，法力无限。<span id="modeNote" aria-live="polite"></span></p></div>
+  <div class="practice99"><button id="switchScene" type="button">前往冰湖</button><button id="opponent">对手 · 实战</button><button type="button" id="changeStyle224" title="切换身法">身法 · 天命人</button><button type="button" id="browse224">招式谱 · L</button><p class="tip"><span id="styleMsg224" role="status"></span>　切换场景或对手后重新开局。<span id="modeNote" aria-live="polite"></span></p></div>
   <div id="displayOptions"><span id="engineInfo"></span><button id="lighting" type="button" hidden></button><button id="pixelCap" type="button"></button></div>
   <div class="actions"><button class="primary" id="resume">继续</button><button id="restart">重新挑战</button><button id="quality">画质 · 标准</button><button id="music" aria-pressed="true">配乐 · 开</button><button id="sound">总音 · 开</button><button id="fullscreen">全屏</button></div>
  </div>

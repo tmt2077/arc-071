@@ -57,8 +57,8 @@ function stance126(rig,u,speed){
    knee126(rig,125,.71*smooth(heldR,0,.044)*blend*smooth(phase,.106,.224)*release126(phase,.224,.245))
  }
 }
-function knee126(rig,i,dx,dy=0){
- if(Math.abs(dx)+Math.abs(dy)<.00001)return
+function knee126(rig,i,dx,dy=0,dz=0){
+ if(Math.abs(dx)+Math.abs(dy)+Math.abs(dz)<.00001)return
  // Solve in the parent of the thigh. Rotate the original knee plane along
  // the shortest swing, preserving both segment lengths and ankle direction.
  const bones=rig.bones,h=bones[i],k=bones[i+1],b=bones[i+2]
@@ -73,7 +73,7 @@ function knee126(rig,i,dx,dy=0){
  c.copy(b.position).applyQuaternion(kq)
  const len=a.length(),shin=c.length()
  axis.addVectors(a,c)
- dest.set(dx,dy,0).applyQuaternion(parent).add(axis)
+ dest.set(dx,dy,dz).applyQuaternion(parent).add(axis)
  const d=dest.length()
  if(d<Math.abs(len-shin)+.1||d>len+shin-.18)return
  axis.normalize();dest.multiplyScalar(1/d)
@@ -88,13 +88,22 @@ function knee126(rig,i,dx,dy=0){
  k.quaternion.copy(h.quaternion).invert().multiply(kq).normalize()
  b.quaternion.copy(kq).invert().multiply(bq).normalize()
 }
-function sample(c,f,bones,w,lo=0,hi=bones.length){
+const walkAxis224=new T.Vector3(),walkTurn224=new T.Quaternion()
+function sample(c,f,bones,w,lo=0,hi=bones.length,yaw224=0){
  if(w<=0)return
  const t=clamp(f)*(c.n-1),j=Math.min(c.n-2,Math.floor(t)),x=t-j,a=c.frames
  for(let i=lo;i<hi;i++){
   const l=j*c.sz+10*i,h=l+c.sz,bone=bones[i]
   pos.set(mix(a[l],a[h],x),mix(a[l+1],a[h+1],x),mix(a[l+2],a[h+2],x))
   qa.fromArray(a,l+3).slerp(qb.fromArray(a,h+3),x).normalize()
+  if(yaw224&&(i===118||i===125)){
+   // Both femurs are children of Bip. Express actor-up in that parent.
+   qb.copy(bones[0].quaternion).multiply(bones[1].quaternion).multiply(bones[3].quaternion).invert()
+   walkAxis224.set(0,0,1).applyQuaternion(qb)
+   walkTurn224.setFromAxisAngle(walkAxis224,yaw224)
+   pos.applyQuaternion(walkTurn224)
+   qa.premultiply(walkTurn224)
+  }
   scale.set(mix(a[l+7],a[h+7],x),mix(a[l+8],a[h+8],x),mix(a[l+9],a[h+9],x))
   if(w===1){bone.position.copy(pos);bone.quaternion.copy(qa);bone.scale.copy(scale)}
   else{bone.position.lerp(pos,w);bone.quaternion.slerp(qa,w);bone.scale.lerp(scale,w)}
@@ -247,7 +256,8 @@ export class Rig {
    }
   }
   this.body.position.copy(u.p);this.body.position.z-=u.sink||0;this.body.rotation.z=u.yaw
-  if(c)sample(c,act.t/c.duration,this.bones,1)
+  if(!this.foe&&this.destined?.pose(u,time,dt,reset,sample)){}
+  else if(c)sample(c,act.t/c.duration,this.bones,1)
   else{
    const a=this.clips,speed=u.vel.length()
    sample(a.Idle,(time/a.Idle.duration)%1,this.bones,1)
@@ -292,6 +302,17 @@ export class Rig {
    for(let i=0;i<this.bones.length;i++){
     const b=this.bones[i],a=this.prev[i]
     b.position.lerp(a.position,w);b.quaternion.slerp(a.quaternion,w);b.scale.lerp(a.scale,w)
+   }
+  }
+  if(!act&&this.destined?.active){
+   // Crossfading two valid poses can sink the foot between samples.
+   // Correct only the penetration. Sink from snow compression is separate.
+   const z=this.body.position.z
+   for(const i of [118,125]){
+    const ankle=this.bones[i+2],toe=this.bones[i+3]
+    toe.updateWorldMatrix(true,false)
+    const dz=Math.max(z+17.45-ankle.matrixWorld.elements[13],z+2.4-toe.matrixWorld.elements[13])
+    if(dz>.03)knee126(this,i,0,0,dz)
    }
   }
   if(this.foe)this.recoil70(u,dt,reset)

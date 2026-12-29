@@ -182,6 +182,7 @@ export async function load(token,status,raw,onVerified,onStage){
  const inflate=parts=>workers[(serial++)%workers.length].unpack(parts)
  const transport=window.__archive?null:inflater()
  const close=()=>{transport?.close();workers.forEach(w=>w.close())}
+ let firstVerified=false
  async function fetchOne(asset){
   const [id,n]=asset
   const observe=(pos,source)=>{
@@ -194,13 +195,17 @@ export async function load(token,status,raw,onVerified,onStage){
   try{
    if(transport){
     try{return await transport.read(asset,key,address(asset),observe)}
-    catch(e){if(e.name!=='DataCloneError'&&e.name!=='SecurityError')throw e}
+    catch(e){
+     // Retry an isolated worker failure with the same authenticated reader.
+     // A rejected initial record still terminates the load immediately.
+     if(e.name!=='DataCloneError'&&e.name!=='SecurityError'&&!(firstVerified&&e.name==='OperationError'))throw e
+    }
    }
    const result=await obtain(asset,key,address(asset),window.__archive?.[id],observe)
    if(window.__archive)delete window.__archive[id]
    return result
   }catch(e){
-   if(e.name==='OperationError')throw Error('无法解锁，请核对审阅链接。')
+   if(e.name==='OperationError')throw Error(firstVerified?'资源校验失败，请重新载入。':'无法解锁，请核对审阅链接。')
    throw Error('资源载入失败，请检查网络后重试。')
   }
  }
@@ -225,6 +230,7 @@ export async function load(token,status,raw,onVerified,onStage){
    }).catch(e=>{failure=e}))
   }
   await submit(gate)
+  firstVerified=true
   onVerified?.(key,total)
   // A previous lossless encoding is still useful on returning computers. Only
   // use complete sets from this origin. Never ask the server for old revisions.
