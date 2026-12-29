@@ -7,15 +7,19 @@ import {surfaces} from './ice-shaders.js'
 import catalog from './ice-list.json'
 
 const revision='b2e88d9ec82fdc826c4c74bb763f0072b562e5e4'
+const alpineRevision='5cd044cc2a5e24398c193599beb1622a9bcd0470'
 const repo='https://raw.githubusercontent.com/tmt2077/arc-071/'
 const local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
 const paint=()=>new Promise(resolve=>requestAnimationFrame(resolve))
 async function readLake(key,notify,signal){
- const parts=[],counts=catalog.chunks.map(()=>0)
- const total=catalog.chunks.reduce((a,b)=>a+b[1],0)
- const source=local?new URL('ice/',document.baseURI).href:repo+revision+'/ice/'
- await queue(catalog.chunks,4,async(asset,i)=>{
+ const assets=catalog.chunks.concat(catalog.alpine)
+ const parts=[],counts=assets.map(()=>0)
+ const total=assets.reduce((a,b)=>a+b[1],0)
+ await queue(assets,4,async(asset,i)=>{
   signal.throwIfAborted()
+  // Keep the base URLs stable for visitors who have already loaded the lake.
+  const version=i<catalog.chunks.length?revision:alpineRevision
+  const source=local?new URL('ice/',document.baseURI).href:repo+version+'/ice/'
   const suffix=asset[0]+'.bin?v='+asset[2]
   parts[i]=await obtain(asset,key,source+suffix,null,bytes=>{
    counts[i]=Math.max(counts[i],bytes)
@@ -25,6 +29,7 @@ async function readLake(key,notify,signal){
  signal.throwIfAborted()
  notify('校验冰湖',.74)
  await paint()
+ const cliffs=parts.pop()
  const buffer=await expand(parts)
  parts.length=0
  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))
@@ -34,7 +39,19 @@ async function readLake(key,notify,signal){
  if(map.schema!==1)throw Error('Unsupported lake scene')
  const start=4+Math.ceil(size/4)*4
  const range=([offset,n],Type=Uint8Array)=>new Type(buffer,start+offset,n/Type.BYTES_PER_ELEMENT)
- return {map,range}
+ const textures=map.tex.map(ref=>range(ref))
+ const head=new DataView(cliffs).getUint32(0,true)
+ const data=JSON.parse(new TextDecoder().decode(new Uint8Array(cliffs,4,head)))
+ if(data.schema!==1||data.base!==catalog.signature)throw Error('Invalid mountain data')
+ let offset=4+head
+ const first=textures.length
+ for(const length of data.sizes){
+  textures.push(new Uint8Array(cliffs,offset,length))
+  offset+=length
+ }
+ if(offset!==cliffs.byteLength)throw Error('Invalid mountain textures')
+ map.alpine={first,...data}
+ return {map,range,textures}
 }
 function geometry(rec,range){
  const {n,lo,size,parts}=rec
@@ -71,7 +88,7 @@ function reflections(s,rt){
  }
 }
 export async function loadLake(s,key,notify,signal){
- const {map,range}=await readLake(key,notify,signal)
+ const {map,range,textures}=await readLake(key,notify,signal)
  signal.throwIfAborted()
  const {ground,levels}=iceTerrain(range(map.collider,Uint16Array).slice(),range(map.stairs,Uint16Array).slice())
  const images=[],geos=[],group=new T.Group()
@@ -81,9 +98,9 @@ export async function loadLake(s,key,notify,signal){
  heights.needsUpdate=true
  const rt=new T.WebGLRenderTarget(576,324,{minFilter:T.LinearFilter,generateMipmaps:false})
  try{
-  await queue(map.tex,4,async(ref,i)=>{
+  await queue(textures,4,async(bytes,i)=>{
    signal.throwIfAborted()
-   const img=await createImageBitmap(new Blob([range(ref)],{type:'image/webp'}),{colorSpaceConversion:'none',premultiplyAlpha:'none'})
+   const img=await createImageBitmap(new Blob([bytes],{type:'image/webp'}),{colorSpaceConversion:'none',premultiplyAlpha:'none'})
    if(failed||signal.aborted){img.close();signal.throwIfAborted();throw Error('Interrupted lake upload')}
    const t=images[i]=new T.Texture(img)
    t.flipY=false
@@ -92,7 +109,7 @@ export async function loadLake(s,key,notify,signal){
    t.needsUpdate=true
    s.renderer.initTexture(t)
    if(s.renderer.native)img.close()
-   notify('铺设冰面',.75+.17*++loaded/map.tex.length)
+   notify('铺设冰面',.75+.17*++loaded/textures.length)
   })
   const mats=surfaces(s,map,images,heights,rt.texture)
   const all=Object.entries(map.geo)

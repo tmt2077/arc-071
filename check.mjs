@@ -42,8 +42,10 @@ const home=fs.readFileSync('docs/index.html','utf8')
 const lake=read('src/ice-list.json')
 assert.match(lake.signature,/^[0-9a-f]{64}$/)
 assert.ok(lake.bytes>0&&lake.chunks.length>0)
-assert.equal(new Set(lake.chunks.map(a=>a[0])).size,lake.chunks.length)
-for(const [id,size,prefix] of lake.chunks){
+assert.equal(lake.alpine.length,1)
+const lakeFiles=lake.chunks.concat(lake.alpine)
+assert.equal(new Set(lakeFiles.map(a=>a[0])).size,lakeFiles.length)
+for(const [id,size,prefix] of lakeFiles){
  assert.match(id,/^ice[0-9a-f]{16}$/)
  assert.match(prefix,/^[0-9a-f]{12}$/)
  const bytes=fs.readFileSync('ice/'+id+'.bin')
@@ -68,4 +70,4 @@ if(zlib.zstdDecompressSync){
 assert.ok(!home.includes('/*APP*/')&&!home.includes('window.review')&&!home.includes('/*STYLE*/'))
 assert.ok(!/#[a-zA-Z0-9_-]{43}(?:["'<>]|\s)/.test(home))
 assert.ok(fs.existsSync('docs/.nojekyll'))
-console.log(blocks.size,'base files and',lake.chunks.length,'lake files verified')
+console.log(blocks.size,'base files and',lakeFiles.length,'lake files verified')

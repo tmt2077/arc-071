@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {alpine,fieldLookup} from './ice-alpine.js'
 
 // One set of surface expressions drives the native GPU and GL backends.
 // Coordinates used in the material expressions are in metres.
@@ -131,6 +132,8 @@ const ice=`
  vec3 glass=glaze+reflectance*(vec3(.023,.028,.033)+biome.y*reflected);
  vec3 shade=mix(vec3(.47,.59,.78),vec3(1.),lightFactor);
  vec3 horizon=mix(glass*shade,vec3(.371,.436,.59),smoothstep(110.,665.,length(eye)));
+ float lowMist=smoothstep(98.,365.,length(eye))*(1.-smoothstep(.025,.15,abs(normalize(eye).y)));
+ horizon=mix(horizon,vec3(.677,.778,.966),lowMist*.95);
  vec4 resultColor=vec4(horizon,1.);
 `
 const film=`
@@ -141,7 +144,16 @@ const film=`
  float q=smoothstep(.33+(.40-props.w)*.34,.77,m+.12*(sampleBase(t*3.19).r-.5));
  float alpha=softEdge*q*(.68+biome.x*.16)*(.52+.55*sampleBase(t*7.62).r);
  vec3 snowTint=mix(vec3(.245,.342,.493),vec3(.731,.77,.855),lightFactor)*(.865+.22*m);
- vec4 resultColor=mix(vec4(snowTint,alpha*(1.-smoothstep(130.,580.,d))),vec4(.482,.529,.692,softEdge*m*.77),biome.y);
+ vec4 resultColor=vec4(snowTint,alpha*(1.-smoothstep(130.,580.,d)));
+`
+const valley=fieldLookup+`
+ // Use the original card transforms with depth fading where a layer meets a cliff.
+ float density=sampleBase(st).r;
+ float edge=1.-smoothstep(.19,.50,length(st-vec2(.5)));
+ float behind=field.a*7.96875+5.-log2(radius);
+ float contact=smoothstep(.01,.205,behind);
+ float mist=mix(1.,contact,smoothstep(.03,.1,field.a)*(1.-smoothstep(.93,.98,elevation)));
+ vec4 resultColor=vec4(.649,.747,.949,edge*density*.48*mist);
 `
 const variants=new Map()
 function variant(kind,names,source){
@@ -177,7 +189,7 @@ function variant(kind,names,source){
  @fragment fn main(i:Varyings)->@location(0) vec4f {
   let st=i.st;let p=i.p;let N=i.N;let sunUV=i.sunUV;let clipUV=i.clipUV;
   let cameraPosition=u.camera;let props=u.props;let biome=u.biome;let sunSlope=u.sunSlope;let actorTexel=u.actorTexel;let detail=u.detail;
- `+expr.replace(/\b(?:vec[234]|float) (\w+)=/g,'var $1=').replace(/\b(vec[234])\(/g,'$1f(')+'\nreturn resultColor;}'
+ `+expr.replace(/\b(?:vec[234]|float) (\w+)=/g,'var $1=').replace(/\b(vec[234])\(/g,'$1f(').replace(/\batan\(/g,'atan2(').replace(/\bdFdx\(/g,'dpdx(').replace(/\bdFdy\(/g,'dpdy(')+'\nreturn resultColor;}'
  const pair=[vertexGPU,{vert:false,code:gpu,table:[['cameraPosition','vec3',0,0],['props','vec4',4,0],['biome','vec4',8,0],['sunSlope','vec2',12,0],['actorTexel','vec2',14,0],['detail','vec4',16,0]],bytes:80,attrs:[],textures}]
  const linked={gl,pair}
  variants.set(kind,linked)
@@ -186,6 +198,8 @@ function variant(kind,names,source){
 export function surfaces(s,map,images,terrain,mirror){
  const common={...s.illumination.casters,sunSlope:{value:new T.Vector2(...map.light)},texTerrain:{value:terrain}}
  const tex=i=>images[i]??images[map.grain]
+ const ridge=map.alpine
+ const extras=id=>images[ridge.first+id]
  return map.surface.map(([kind,id,b,n,k,l,m])=>{
   const transparent=kind==='snow'||kind==='fog'
   const uniforms={...common,props:{value:new T.Vector4()},biome:{value:new T.Vector4()},detail:{value:new T.Vector4()}}
@@ -200,12 +214,26 @@ export function surfaces(s,map,images,terrain,mirror){
    props.set(map.tiling,map.fresnel,intensity,crack)
    biome.set(depth,reflect,normal,shift)
   }else if(transparent){
-   shader=variant('film',['Base'],film)
    const fog=kind==='fog'
+   shader=fog?variant('valley',['Base','Field'],valley):variant('film',['Base'],film)
    uniforms.texBase={value:tex(fog?map.mist:id)}
-   if(fog)props.set(0,0,1,.32)
+   if(fog)uniforms.texField={value:extras(ridge.relief)}
    else props.set(b,n,k,l)
    biome.set(fog?.5:m,+fog,0,0)
+  }else if(kind==='ridge'||kind==='coast'){
+   shader=variant('alpine',['Base','Bump','Winter','Drift','Summit','Mist','Depths','Strata','Field'],alpine)
+   const [,normal=-1,color=-1,profile=0]=ridge.bind.find(row=>row[0]===id)||[]
+   uniforms.texBase={value:color>=0?extras(color):tex(id)}
+   uniforms.texBump={value:normal>=0?extras(normal):tex(n)}
+   uniforms.texWinter={value:extras(ridge.winter)}
+   uniforms.texDrift={value:extras(ridge.drift)}
+   uniforms.texSummit={value:extras(ridge.summit)}
+   uniforms.texDepths={value:extras(ridge.shadow)}
+   uniforms.texField={value:extras(ridge.relief)}
+   uniforms.texStrata={value:extras(ridge.strata)}
+   uniforms.texMist={value:tex(map.mist)}
+   uniforms.detail.value.set(+(profile===2),profile,0,0)
+   biome.set(+(id>=0),0,+(n>=0||normal>=0),0)
   }else{
    shader=variant('rock',['Base','Bump','Leaf','Grain','Mist'],rock)
    uniforms.texBase={value:tex(id)}
@@ -213,9 +241,9 @@ export function surfaces(s,map,images,terrain,mirror){
    uniforms.texLeaf={value:tex(b)}
    uniforms.texGrain={value:tex(map.grain)}
    uniforms.texMist={value:tex(map.mist)}
-   const ridge=kind==='ridge'||kind==='coast',roof=kind==='roof',plant=kind==='plants'
-   props.set(plant?.93:roof?.22:kind==='tree'?.49:.34,ridge?.34:roof?.33:.29,plant?.34:ridge?.71:roof?.89:.83,plant?.59:1.)
-   biome.set(+(id>=0),+(plant&&b>=0),+(n>=0),n<0?0:ridge?1.36:.28)
+   const roof=kind==='roof',plant=kind==='plants'
+   props.set(plant?.93:roof?.22:kind==='tree'?.49:.34,roof?.33:.29,plant?.34:roof?.89:.83,plant?.59:1.)
+   biome.set(+(id>=0),+(plant&&b>=0),+(n>=0),n<0?0:.28)
   }
   const mat=new T.ShaderMaterial({vertexShader:vertexGL,fragmentShader:shader.gl,uniforms,side:T.DoubleSide,forceSinglePass:true,transparent,depthWrite:!transparent})
   mat.icePass=shader.pair
