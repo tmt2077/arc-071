@@ -3,11 +3,12 @@ import {queue} from './loader.js'
 import {expand} from './expand.js'
 import {obtain} from './sealed.js'
 import {iceTerrain} from './ice-terrain.js'
+import {lakeLights,lakeMirror} from './ice-light.js'
 import {surfaces} from './ice-shaders.js'
 import catalog from './ice-list.json'
 
 const revision='b2e88d9ec82fdc826c4c74bb763f0072b562e5e4'
-const alpineRevision='5cd044cc2a5e24398c193599beb1622a9bcd0470'
+const alpineRevision='a9d68b49c079db8cb2a95db11846d848fd0b3dfd'
 const repo='https://raw.githubusercontent.com/tmt2077/arc-071/'
 const local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
 const paint=()=>new Promise(resolve=>requestAnimationFrame(resolve))
@@ -42,7 +43,7 @@ async function readLake(key,notify,signal){
  const textures=map.tex.map(ref=>range(ref))
  const head=new DataView(cliffs).getUint32(0,true)
  const data=JSON.parse(new TextDecoder().decode(new Uint8Array(cliffs,4,head)))
- if(data.schema!==1||data.base!==catalog.signature)throw Error('Invalid mountain data')
+ if(data.schema!==4||!Number.isInteger(data.volume)||data.volume!==data.sizes.length-1||data.iceMaterial?.length!==6||data.base!==catalog.signature||!Array.isArray(data.painted))throw Error('Invalid mountain data')
  let offset=4+head
  const first=textures.length
  for(const length of data.sizes){
@@ -69,34 +70,18 @@ function geometry(rec,range){
  g.computeBoundingSphere()
  return g
 }
-function reflections(s,rt){
- // Reflect the island in a separate layer. The ice never samples the
- // attachment currently being drawn. No simulation or pose updates here.
- const mirror=new T.PerspectiveCamera(),sky=new T.Color(.215,.278,.369)
- return ()=>{
-  const {camera,scene,renderer:r}=s,bg=scene.background,last=r.getRenderTarget()
-  mirror.copy(camera,false)
-  mirror.position.y=-camera.position.y
-  const q=camera.quaternion
-  mirror.quaternion.set(-q.x,q.y,-q.z,q.w)
-  mirror.layers.set(4)
-  mirror.updateMatrix()
-  mirror.updateMatrixWorld(true)
-  scene.background=sky
-  try{r.setRenderTarget(rt);r.render(scene,mirror)}
-  finally{r.setRenderTarget(last);scene.background=bg}
- }
-}
 export async function loadLake(s,key,notify,signal){
  const {map,range,textures}=await readLake(key,notify,signal)
  signal.throwIfAborted()
- const {ground,levels}=iceTerrain(range(map.collider,Uint16Array).slice(),range(map.stairs,Uint16Array).slice())
+ const solid=range(map.collider,Uint16Array).slice()
+ const {ground,levels}=iceTerrain(solid,range(map.stairs,Uint16Array).slice())
  const images=[],geos=[],group=new T.Group()
  let loaded=0,failed=false
  const heights=new T.DataTexture(range(map.sun).slice(),2048,2048,T.RGFormat)
  heights.minFilter=heights.magFilter=T.LinearFilter
  heights.needsUpdate=true
- const rt=new T.WebGLRenderTarget(576,324,{minFilter:T.LinearFilter,generateMipmaps:false})
+ const lights=lakeLights(s,solid)
+ const mirror=lakeMirror(s)
  try{
   await queue(textures,4,async(bytes,i)=>{
    signal.throwIfAborted()
@@ -105,13 +90,18 @@ export async function loadLake(s,key,notify,signal){
    const t=images[i]=new T.Texture(img)
    t.flipY=false
    t.wrapS=t.wrapT=T.RepeatWrapping
-   t.anisotropy=4
+   if(i===map.alpine.first+map.alpine.relief)t.wrapT=T.ClampToEdgeWrapping
+   if(i===map.alpine.first+map.alpine.volume){
+    t.wrapS=t.wrapT=T.ClampToEdgeWrapping
+    t.generateMipmaps=false
+    t.minFilter=t.magFilter=T.LinearFilter
+   }else t.anisotropy=4
    t.needsUpdate=true
    s.renderer.initTexture(t)
    if(s.renderer.native)img.close()
    notify('铺设冰面',.75+.17*++loaded/textures.length)
   })
-  const mats=surfaces(s,map,images,heights,rt.texture)
+  const mats=surfaces(s,map,images,heights,mirror.rt.texture,lights.uniforms)
   const all=Object.entries(map.geo)
   let next=performance.now()+11
   for(const [i,g] of all){
@@ -131,7 +121,7 @@ export async function loadLake(s,key,notify,signal){
    mesh.matrixAutoUpdate=false
    mesh.computeBoundingSphere()
    const kind=set[0].name
-   if(!['ridge','coast','snow','fog','ice'].includes(kind))mesh.layers.enable(4)
+   if(!['snow','ice'].includes(kind))mesh.layers.enable(4)
    mesh.name=kind
    group.add(mesh)
   }
@@ -141,12 +131,12 @@ export async function loadLake(s,key,notify,signal){
   group.updateMatrixWorld(true)
   group.visible=false
   notify('准备倒影',.99)
-  return {group,ground,levels,reflect:reflections(s,rt)}
+  return {group,ground,levels,lights,reflect(){lights.refresh();mirror.reflect()}}
  }catch(error){
   failed=true
   for(const t of images){t?.image?.close();t?.dispose()}
   for(const g of geos)g?.dispose()
-  heights.dispose();rt.dispose()
+  heights.dispose();lights.terrain.dispose();mirror.rt.dispose()
   throw error
  }
 }
@@ -163,6 +153,9 @@ export function sceneSwitch(s,c,fx,lake){
  actors.visible=false
  for(const obj of moving.slice(0,3))obj.traverse(o=>{if(o.isMesh)o.layers.enable(4)})
  for(const light of scene.children)if(light.isLight)light.layers.enable(4)
+ s.dome.layers.enable(4)
+ lake.lights.lamp=fx.glow
+ fx.glow.layers.enable(4)
  scene.add(actors,lake.group)
  return enabled=>{
   const active=enabled?lake:hall

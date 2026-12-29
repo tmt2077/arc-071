@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {penumbra,shelter,flash,microfacet,probeGL,probeGPU,integrate,feetGL,feetGPU} from './ice-optics.js'
 import {alpine,fieldLookup} from './ice-alpine.js'
 
 // One set of surface expressions drives the native GPU and GL backends.
@@ -62,6 +63,7 @@ const lighting=`
  float delta=dot(ht,vec2(255.,65280.))-p.y*100.;
  float border=1.-smoothstep(.487,.499,max(abs(locationUV.x-.5),abs(locationUV.y-.5)));
  float sunlit=1.-border*smoothstep(13.,47.,delta);
+ ${penumbra}
  vec3 coord=sunUV.xyz/sunUV.w;
  float people=1.;
  if(max(max(abs(coord.x-.5),abs(coord.y-.5)),abs(coord.z-.5))<.498){
@@ -90,10 +92,28 @@ const rock=`
  float cover=smoothstep(props.x,props.x+props.y,faceN.y+graininess)*props.z;
  vec3 bare=mix(vec3(.132,.145,.16),albedo*albedo*1.12,biome.x);
  vec3 stone=mix(bare,vec3(.75,.773,.83)*(.84+.16*bare.r),cover);
+ vec3 V=-ray/max(.0001,distM);
  vec3 L=normalize(vec3(sunSlope.x,1.,sunSlope.y));
  float nl=clamp(dot(faceN,L)+dot(bump,vec2(.44,-.36))*biome.z,0.,1.);
- vec3 indirect=vec3(.406,.48,.582)*(.80+.2*faceN.y);
- vec3 lit=stone*(indirect+vec3(1.56,1.63,1.735)*nl*lightFactor)*props.w;
+ ${integrate}
+ ${flash}
+ float roughness=mix(clamp(.65+.34*(dry-.46),.42,.91),.73,cover);
+ float f0=mix(.037,.021,cover);
+ ${microfacet}
+ float openSky=clamp(faceN.y*.5+.5,.0,1.);
+ vec3 ambient=skyPower*(.675+.5*openSky)*openness;
+ // Indirect irradiance reflected off the bright lake reaches the underside
+ // of overhangs and shaded masonry, and falls off inside narrow gaps.
+ float bounce=(1.-.86*openSky)*(.27+.73*openness)*(1.-.73*smoothstep(2.,21.,p.y));
+ float skyWindow=clamp(dot(faceN,normalize(vec3(-.12,.77,1.))),0.,1.);
+ vec3 iceReturn=vec3(.67,.703,.742)*bounce*clamp(irradiance.g*3.68,.21,1.72);
+ vec3 overcast=vec3(1.28,1.255,1.242)*skyWindow*irradiance.b;
+ vec3 indirect=ambient+iceReturn+overcast;
+ vec3 direct=sunPower*(lightFactor*nl)+incident*cosLamp;
+ vec3 highlight=specSun*lightFactor*sunPower+specEvent*incident;
+ vec3 lit=(stone*(indirect+direct)+highlight*(.4+.6*openness))*props.w;
+ vec3 scatter=vec3(.96,.978,1.)*(.017+.107*cover)*irradiance.b*skyWindow;
+ lit+=scatter*props.w;
  float farMix=smoothstep(58.,455.,distM);
  float high=exp(-max(p.y,0.)/(112.+32.*broad));
  float bankMist=(.15+.32*haze)*(1.-smoothstep(.08,.36,abs(skyDirection.y-.082)+.07*broad));
@@ -102,7 +122,7 @@ const rock=`
  float lum=dot(lit,vec3(.2126,.7152,.0722));
  vec3 alpine=mix(vec3(lum),lit,.39)*vec3(.847,.905,1.);
  vec3 col=mix(mix(lit,alpine,farMix),tint,mist);
- vec4 resultColor=vec4(col,1.);
+ vec4 resultColor=vec4(col*footContact(p),1.);
 `
 const ice=`
  vec3 eye=cameraPosition*.01-p;
@@ -114,37 +134,76 @@ const ice=`
  vec4 c=sampleCrack(a*1.13+parallax);
  vec3 frost=sampleFrost(st).rgb;
  vec3 n=(sampleNoise(a+parallax).rgb-vec3(.5))*biome.z;
- float snow=smoothstep(.16,.51,g.a*.52+frost.g*.11);
+ float snow=smoothstep(.185,.375,g.a+.052*frost.g+.037*(c.a-.38));
  float F=pow(max(0.,1.-abs(normalize(eye).y)),props.y);
- vec3 raw=(.48+g.x*props.z+c.r*props.w+n.x*.64)*vec3(.185,.219,.252)+F*vec3(.134,.155,.17);
+ vec3 raw=(.42+g.x*props.z+c.r*props.w+n.x*.52)*vec3(.185,.219,.252);
  vec3 lines=raw+vec3(smoothstep(.29,.52,c.r)*.21+(1.-smoothstep(.06,.158,c.r))*.095);
  vec3 broken=mix(lines,vec3(.88,.93,1.),snow)*(.88+.28*sampleBase(a*4.5).r);
+ vec3 V=normalize(eye);
  vec2 ripples=sampleBump(a*1.89).rg-vec2(.5);
- vec2 rUV=clipUV.xy/clipUV.z*vec2(.5,-.5)+vec2(.5)+vec2(.038,.19)*(ripples+n.xy*.46);
- vec3 reflection=sampleMirror(rUV).rgb;
- float edge=1.-smoothstep(.45,.5,max(abs(rUV.x-.5),abs(rUV.y-.5)));
- vec3 reflected=mix(vec3(.26,.33,.44),reflection,edge);
  vec2 fracture=st*detail.x;
  float seams=abs(sampleSeamA(fracture).a-sampleSeamB(fracture).a);
- float glint=(.018+(1.-response.r)*.028)*(1.-.52*depth+.12*seams);
- vec3 glaze=broken*broken*.58+vec3(.021,.028,.034)+glint*vec3(.54,.7,.84);
- float reflectance=clamp(.166+F*2.7,0.,1.)*(1.-snow*.88);
- vec3 glass=glaze+reflectance*(vec3(.023,.028,.033)+biome.y*reflected);
- vec3 shade=mix(vec3(.47,.59,.78),vec3(1.),lightFactor);
- vec3 horizon=mix(glass*shade,vec3(.371,.436,.59),smoothstep(110.,665.,length(eye)));
- float lowMist=smoothstep(98.,365.,length(eye))*(1.-smoothstep(.025,.15,abs(normalize(eye).y)));
- horizon=mix(horizon,vec3(.677,.778,.966),lowMist*.95);
- vec4 resultColor=vec4(horizon,1.);
+ float pits=smoothstep(.6,.96,g.a*1.4+frost.g*.38+response.g*.12);
+ vec2 slope=(ripples*2.+n.xy*(.55+.4*depth))*optics.x;
+ vec3 faceN=normalize(vec3(slope.x,1.,-slope.y));
+ vec3 L=normalize(vec3(sunSlope.x,1.,sunSlope.y));
+ ${shelter}
+ ${flash}
+ float rangeM=length(eye);
+ float farIce=smoothstep(9.,76.,rangeM);
+ float groundFrost=smoothstep(.068,.205,g.a+.065*(c.a-.4));
+ float roughness=clamp(mix(.097+response.r*.56+.054*depth+.064*seams+.10*groundFrost,optics.w,max(pits,snow)),optics.z,detail.w);
+ float f0=.041*optics.y;
+ ${microfacet}
+ // Perturb the reflected ray less than the local lighting normal. The
+ // authored RT flatten value is independent of the crack normal strength.
+ vec2 refCoord=clipUV.xy/clipUV.z*vec2(.5,-.5)+vec2(.5);
+ vec2 rUV=refCoord+slope*detail.z*vec2(.081,.218)*(.32+.68*smoothstep(.04,.56,V.y));
+ float blur=clamp(1.18+(roughness-.13)*9.35+.52*seams+2.42*farIce,1.32,6.25);
+ vec3 reflection=blurMirror(clamp(rUV,vec2(.001),vec2(.999)),blur).rgb;
+ float edge=1.-smoothstep(.478,.5,max(abs(rUV.x-.5),abs(rUV.y-.5)));
+ vec3 reflected=mix(vec3(.355,.452,.592),reflection,edge);
+ // Keep the thin crack network below the top sheen. Coarse pixels on
+ // the far side of the lake average the embedded detail.
+ float vein=abs(sampleSeamA(fracture+parallax).a-sampleSeamA(fracture-parallax).a);
+ float line=smoothstep(.335,.49,c.r)*.265+smoothstep(.37,.54,c.r)*.39+(1.-smoothstep(.044,.119,c.r))*.23;
+ float iceDust=mix(.009,.034,smoothstep(.47,.86,c.a))*response.b;
+ vec3 cracks=vec3(.52,.68,.81)*(line*.35+.034*vein+.008*seams)*(1.-.82*farIce);
+ vec3 glaze=broken*broken*.58+vec3(.021,.036,.043)+iceDust*vec3(.44,.57,.64)+cracks;
+ float fresnel=mix(F,pow(1.-nv,5.),.51);
+ float clarity=(1.-.94*snow)*(1.-.28*seams)*(1.-.52*groundFrost)*(1.-.55*roughness);
+ float reflectance=clamp(.047+.137*biome.y+fresnel*.35,.03,.31)*clarity*(1.-.67*farIce);
+ vec3 shade=skyPower*(.65*openness)+sunPower*(.645*nlSun*lightFactor);
+ vec3 baseLit=glaze*shade+vec3(.009,.013,.017)*(.82+.36*farIce);
+ vec3 glass=mix(baseLit,reflected*vec3(.88,.963,1.05),reflectance);
+ glass+=sunPower*lightFactor*(specSun/(1.+1.8*specSun))*(1.-snow*.82)*(.61-.36*farIce);
+ glass+=incident*(glaze*(cosLamp+.18)+vec3(specEvent/(1.+.23*specEvent)));
+ // The light haze at the foot of the ridge is shared with the ice. Only
+ // the outer fog receives this attenuation, never the player's ice sheet.
+ vec2 groundUV=p.xz*vec2(.0041,.0095)+vec2(.3,.52);
+ float blown=sampleGrain(groundUV).r;
+ float drift=sampleGrain(p.xz*vec2(.024,.042)+vec2(.31,.74)).r;
+ float dust=sampleMist(p.xz*.0048+vec2(.51,.13)).r;
+ float scatter=smoothstep(.635,.841,blown+.19*(drift-.4))*(.128+.15*drift);
+ float outer=smoothstep(53.,115.,rangeM);
+ float layer=1.-exp(-.0163*max(0.,rangeM-46.)*(.7+.44*blown+.27*dust));
+ float lowMist=layer*layer*(1.-smoothstep(.029,.18,abs(V.y)));
+ vec3 shelf=mix(glass,vec3(.462,.57,.684),outer*(scatter+.055*dust));
+ vec3 horizon=mix(shelf,vec3(.53,.662,.924)*(.86+.19*blown+.094*dust),.94*lowMist);
+ vec4 resultColor=vec4(horizon*footContact(p),1.);
 `
 const film=`
  vec2 t=(st-vec2(.5))*props.z+vec2(.5)+props.xy;
  float m=sampleBase(t).r;
  float softEdge=1.-smoothstep(.23,.50,length(st-vec2(.5)));
  float d=length(p-cameraPosition*.01);
- float q=smoothstep(.33+(.40-props.w)*.34,.77,m+.12*(sampleBase(t*3.19).r-.5));
- float alpha=softEdge*q*(.68+biome.x*.16)*(.52+.55*sampleBase(t*7.62).r);
+ float q=smoothstep(.375+(.40-props.w)*.37,.71,m+.218*(sampleBase(t*3.19).r-.5));
+ float alpha=softEdge*q*(.82+biome.x*.18)*(.52+.57*sampleBase(t*7.62).r);
+ vec3 faceN=vec3(0.,1.,0.);
+ ${flash}
  vec3 snowTint=mix(vec3(.245,.342,.493),vec3(.731,.77,.855),lightFactor)*(.865+.22*m);
- vec4 resultColor=vec4(snowTint,alpha*(1.-smoothstep(130.,580.,d)));
+ snowTint+=incident*(cosLamp*.47);
+ vec4 resultColor=vec4(snowTint*footContact(p),alpha*(1.-smoothstep(130.,580.,d)));
 `
 const valley=fieldLookup+`
  // Use the original card transforms with depth fading where a layer meets a cliff.
@@ -153,20 +212,21 @@ const valley=fieldLookup+`
  float behind=field.a*7.96875+5.-log2(radius);
  float contact=smoothstep(.01,.205,behind);
  float mist=mix(1.,contact,smoothstep(.03,.1,field.a)*(1.-smoothstep(.93,.98,elevation)));
- vec4 resultColor=vec4(.649,.747,.949,edge*density*.48*mist);
+ vec4 resultColor=vec4(.649,.747,.949,edge*density*.438*mist*(1.-.9*smoothstep(.067,.286,p.y/radius)));
 `
 const variants=new Map()
 function variant(kind,names,source){
  if(variants.has(kind))return variants.get(kind)
  const textures=[[0,'actorsDepth','sampler2DShadow',true]]
  let gl=glVaryings+`
- uniform vec4 props,biome,detail;
+ uniform vec4 props,biome,detail,sunFlux,skyFlux,lampPose,lampFlux,optics;
  uniform vec2 sunSlope,actorTexel;
  uniform highp sampler2DShadow actorsDepth;
  float testDepth(vec2 uv,float z){return texture(actorsDepth,vec3(uv,z));}
  `
  let gpu=`diagnostic(off, derivative_uniformity);`+varyings+`
- struct Inputs { camera:vec3f, pad:f32, props:vec4f, biome:vec4f, sunSlope:vec2f, actorTexel:vec2f, detail:vec4f };
+ struct Inputs { camera:vec3f, pad:f32, props:vec4f, biome:vec4f, sunSlope:vec2f, actorTexel:vec2f, detail:vec4f, sunFlux:vec4f, skyFlux:vec4f, lampPose:vec4f, lampFlux:vec4f, optics:vec4f,
+  contactA:array<vec4f,6>, contactB:array<vec4f,6>, lowContact:vec3f, highContact:vec3f };
  @group(0) @binding(1) var<uniform> u:Inputs;
  @group(2) @binding(0) var actorsDepth:texture_depth_2d;
  @group(2) @binding(1) var compareSampler:sampler_comparison;
@@ -175,11 +235,38 @@ function variant(kind,names,source){
  for(const name of ['Terrain',...names]){
   const binding=textures.length*2
   textures.push([binding,'tex'+name,'sampler2D',true])
-  gl+='uniform sampler2D tex'+name+'; vec4 sample'+name+'(vec2 q){return texture2D(tex'+name+',q);}\n'
-  gpu+='@group(2) @binding('+binding+') var tex'+name+':texture_2d<f32>; @group(2) @binding('+(binding+1)+') var smp'+name+':sampler;\n'+
-   'fn sample'+name+'(q:vec2f)->vec4f{return textureSample(tex'+name+',smp'+name+',q);}\n'
+  gl+='uniform sampler2D tex'+name+';\n'
+  gpu+='@group(2) @binding('+binding+') var tex'+name+':texture_2d<f32>; @group(2) @binding('+(binding+1)+') var smp'+name+':sampler;\n'
+  if(name==='Probe'){
+   gl+=probeGL
+   gpu+=probeGPU
+  }else if(name==='Mirror'){
+   gl+='vec4 blurMirror(vec2 uv,float lod){return textureLod(texMirror,uv,max(0.,lod+log2(float(textureSize(texMirror,0).x)/1024.)));}\n'
+   gpu+='fn blurMirror(uv:vec2f,lod:f32)->vec4f{return textureSampleLevel(texMirror,smpMirror,uv,max(0.,lod+log2(f32(textureDimensions(texMirror).x)/1024.)));}\n'
+  }else if(name==='Shelter'){
+   gl+='float topAt(vec2 xz){vec2 q=(xz*10.+vec2(720.5,480.5))/vec2(1441.,1701.);return dot(textureLod(texShelter,q,0.).rg,vec2(2.55,652.8));}\n'
+   gpu+='fn topAt(xz:vec2f)->f32{let q=(xz*10.+vec2f(720.5,480.5))/vec2f(1441.,1701.);return dot(textureSampleLevel(texShelter,smpShelter,q,0.).rg,vec2f(2.55,652.8));}\n'
+  }else if(name==='Pockets'){
+    // A 16-texel border around each quadrant retains derivative continuity.
+    gl+='vec4 samplePockets(vec2 q){vec2 scale=vec2(.99609375,.96);vec2 x=dFdx(q),y=dFdy(q);x.x-=round(x.x);y.x-=round(y.x);return textureGrad(texPockets,fract(q)*scale+vec2(.001953125,.02),x*scale,y*scale);}\n'
+    gpu+='fn samplePockets(q:vec2f)->vec4f{let scale=vec2f(.99609375,.96);let x=dpdx(q);let y=dpdy(q);return textureSampleGrad(texPockets,smpPockets,fract(q)*scale+vec2f(.001953125,.02),vec2f(x.x-round(x.x),x.y)*scale,vec2f(y.x-round(y.x),y.y)*scale);}\n'
+   }else if(name==='Field'||name==='Summit'||name==='Strata'){
+   // The longitude wraps in the centre of the rear pass. Unwrap the
+   // gradient to keep the same mip on both sides of this meridian.
+   gl+='vec4 sample'+name+'(vec2 q){vec2 x=dFdx(q),y=dFdy(q);x.x-=round(x.x);y.x-=round(y.x);return textureGrad(tex'+name+',q,x,y);}\n'
+   gpu+='fn sample'+name+'(q:vec2f)->vec4f{let x=dpdx(q);let y=dpdy(q);return textureSampleGrad(tex'+name+',smp'+name+',q,vec2f(x.x-round(x.x),x.y),vec2f(y.x-round(y.x),y.y));}\n'
+   if(name!=='Strata'){
+    gl+='vec4 low'+name+'(vec2 q,float level){return textureLod(tex'+name+',q,level);}\n'
+    gpu+='fn low'+name+'(q:vec2f,level:f32)->vec4f{return textureSampleLevel(tex'+name+',smp'+name+',q,level);}\n'
+   }
+  }else{
+   gl+='vec4 sample'+name+'(vec2 q){return texture2D(tex'+name+',q);}\n'
+   gpu+='fn sample'+name+'(q:vec2f)->vec4f{return textureSample(tex'+name+',smp'+name+',q);}\n'
+  }
  }
- const expr=lighting+source
+ const near=kind==='ice'||kind==='film'||kind==='rock'
+ if(near){gl+=feetGL;gpu+=feetGPU}
+ const expr=(kind==='valley'?'':kind==='alpine'?'float lightFactor=1.;':lighting)+source
  gl+='void main(){\n'+expr+`
   gl_FragColor=resultColor;
   #include <tonemapping_fragment>
@@ -189,53 +276,61 @@ function variant(kind,names,source){
  @fragment fn main(i:Varyings)->@location(0) vec4f {
   let st=i.st;let p=i.p;let N=i.N;let sunUV=i.sunUV;let clipUV=i.clipUV;
   let cameraPosition=u.camera;let props=u.props;let biome=u.biome;let sunSlope=u.sunSlope;let actorTexel=u.actorTexel;let detail=u.detail;
- `+expr.replace(/\b(?:vec[234]|float) (\w+)=/g,'var $1=').replace(/\b(vec[234])\(/g,'$1f(').replace(/\batan\(/g,'atan2(').replace(/\bdFdx\(/g,'dpdx(').replace(/\bdFdy\(/g,'dpdy(')+'\nreturn resultColor;}'
- const pair=[vertexGPU,{vert:false,code:gpu,table:[['cameraPosition','vec3',0,0],['props','vec4',4,0],['biome','vec4',8,0],['sunSlope','vec2',12,0],['actorTexel','vec2',14,0],['detail','vec4',16,0]],bytes:80,attrs:[],textures}]
+  let sunFlux=u.sunFlux;let skyFlux=u.skyFlux;let lampPose=u.lampPose;let lampFlux=u.lampFlux;let optics=u.optics;
+ `+expr.replace(/\binversesqrt\(/g,'inverseSqrt(').replace(/\b(?:vec[234]|float) (\w+)=/g,'var $1=').replace(/\b(vec[234])\(/g,'$1f(').replace(/\batan\(/g,'atan2(').replace(/\bdFdx\(/g,'dpdx(').replace(/\bdFdy\(/g,'dpdy(')+'\nreturn resultColor;}'
+ const pair=[vertexGPU,{vert:false,code:gpu,table:[['cameraPosition','vec3',0,0],['props','vec4',4,0],['biome','vec4',8,0],['sunSlope','vec2',12,0],['actorTexel','vec2',14,0],['detail','vec4',16,0],['sunFlux','vec4',20,0],['skyFlux','vec4',24,0],['lampPose','vec4',28,0],['lampFlux','vec4',32,0],['optics','vec4',36,0],
+   ...(near?[['contactA','vec4',40,6],['contactB','vec4',64,6],['lowContact','vec3',88,0],['highContact','vec3',92,0]]:[])],
+  bytes:384,attrs:[],textures}]
  const linked={gl,pair}
  variants.set(kind,linked)
  return linked
 }
-export function surfaces(s,map,images,terrain,mirror){
- const common={...s.illumination.casters,sunSlope:{value:new T.Vector2(...map.light)},texTerrain:{value:terrain}}
+export function surfaces(s,map,images,terrain,mirror,lights){
+ const common={...lights,...s.illumination.contacts,...s.illumination.casters,sunSlope:{value:new T.Vector2(...map.light)},texTerrain:{value:terrain}}
  const tex=i=>images[i]??images[map.grain]
  const ridge=map.alpine
+ common.texProbe={value:images[ridge.first+ridge.volume]}
  const extras=id=>images[ridge.first+id]
  return map.surface.map(([kind,id,b,n,k,l,m])=>{
   const transparent=kind==='snow'||kind==='fog'
-  const uniforms={...common,props:{value:new T.Vector4()},biome:{value:new T.Vector4()},detail:{value:new T.Vector4()}}
+  const uniforms={...common,props:{value:new T.Vector4()},biome:{value:new T.Vector4()},detail:{value:new T.Vector4()},optics:{value:new T.Vector4()}}
   const props=uniforms.props.value,biome=uniforms.biome.value
   let shader
   if(kind==='ice'){
    const names=['Base','Crack','Noise','Frost','Bump','Relief','SeamA','SeamB','Mirror']
-   shader=variant('ice',names,ice)
+   shader=variant('ice',[...names,'Shelter','Probe','Mist','Grain'],ice)
    names.forEach((name,i)=>{uniforms['tex'+name]={value:name==='Mirror'?mirror:tex(map.ice[i])}})
    const [intensity,crack,depth,reflect,normal,frequency,shift,phase]=map.iceResponse
-   uniforms.detail.value.set(frequency,phase,0,0)
+   uniforms.texMist={value:tex(map.mist)}
+   uniforms.texGrain={value:tex(map.grain)}
+   const [normalPower,specular,minRoughness,dirtRoughness,flatten,maxRoughness]=ridge.iceMaterial
+   uniforms.detail.value.set(frequency,phase,flatten,maxRoughness)
+   uniforms.optics.value.set(normalPower,specular,minRoughness,dirtRoughness)
    props.set(map.tiling,map.fresnel,intensity,crack)
    biome.set(depth,reflect,normal,shift)
   }else if(transparent){
    const fog=kind==='fog'
-   shader=fog?variant('valley',['Base','Field'],valley):variant('film',['Base'],film)
+   shader=fog?variant('valley',['Base','Field'],valley):variant('film',['Base','Probe'],film)
    uniforms.texBase={value:tex(fog?map.mist:id)}
    if(fog)uniforms.texField={value:extras(ridge.relief)}
    else props.set(b,n,k,l)
    biome.set(fog?.5:m,+fog,0,0)
   }else if(kind==='ridge'||kind==='coast'){
-   shader=variant('alpine',['Base','Bump','Winter','Drift','Summit','Mist','Depths','Strata','Field'],alpine)
-   const [,normal=-1,color=-1,profile=0]=ridge.bind.find(row=>row[0]===id)||[]
-   uniforms.texBase={value:color>=0?extras(color):tex(id)}
-   uniforms.texBump={value:normal>=0?extras(normal):tex(n)}
+   shader=variant('alpine',['Base','Winter','Drift','Summit','Mist','Depths','Strata','Field','Pockets'],alpine)
+   const painted=ridge.painted.includes(id)
+   uniforms.texBase={value:painted?extras(ridge.summit):tex(id)}
    uniforms.texWinter={value:extras(ridge.winter)}
    uniforms.texDrift={value:extras(ridge.drift)}
    uniforms.texSummit={value:extras(ridge.summit)}
    uniforms.texDepths={value:extras(ridge.shadow)}
    uniforms.texField={value:extras(ridge.relief)}
+   uniforms.texPockets={value:extras(ridge.pockets)}
    uniforms.texStrata={value:extras(ridge.strata)}
    uniforms.texMist={value:tex(map.mist)}
-   uniforms.detail.value.set(+(profile===2),profile,0,0)
-   biome.set(+(id>=0),0,+(n>=0||normal>=0),0)
+   uniforms.detail.value.x=+painted
+   biome.set(+(id>=0),0,0,0)
   }else{
-   shader=variant('rock',['Base','Bump','Leaf','Grain','Mist'],rock)
+   shader=variant('rock',['Base','Bump','Leaf','Grain','Mist','Probe'],rock)
    uniforms.texBase={value:tex(id)}
    uniforms.texBump={value:tex(n)}
    uniforms.texLeaf={value:tex(b)}

@@ -515,6 +515,7 @@ export function lighting(s){
     }
    }
   }
+  for(let j=i;j<b.length;j++)b[j].w=0
   lowContact.addScalar(-132);highContact.addScalar(132)
   // Animation has updated the joints. Other moving nodes are shared by both views.
   // Scene.updateMatrix() dirties the entire graph even for an unchanged
@@ -546,6 +547,6 @@ export function lighting(s){
   else s.renderer.clock?.stop()
   s.scene.matrixWorldAutoUpdate=true
  }
- return {data,actor,draw,surface,relief,depth,ortho,casters:{sunMatrix:common.sunMatrix,actorsDepth:common.actorsDepth,actorTexel:common.actorTexel},promote:plates.promote,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
+ return {data,actor,draw,surface,relief,depth,ortho,contacts:{contactA:common.contactA,contactB:common.contactB,lowContact:common.lowContact,highContact:common.highContact},casters:{sunMatrix:common.sunMatrix,actorsDepth:common.actorsDepth,actorTexel:common.actorTexel},promote:plates.promote,slice:(start,count)=>new Uint32Array(pix.buffer,start*4,count).slice()}
 }
 

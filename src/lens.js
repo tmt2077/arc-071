@@ -1622,8 +1622,13 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
   return t
  })()
  mat.uniforms.shell181={value:shell181}
+ // The hall's baked fog cards are in plaza coordinates. The lake already
+ // renders the bank's own mist at its original world transforms.
+ const clearMist=new T.DataTexture(new Uint8Array(4),1,1)
+ clearMist.needsUpdate=true
+ mat.uniforms.mist167={value:s.mist167}
  function draw(c){
-  mat.uniforms.mist167={value:s.mist167}
+  mat.uniforms.mist167.value=s.onIce?clearMist:s.mist167
   const crest104=c?.fx?.skid104?.wave?.()
   const chips187=!!c?.fx?.skid104?.hasImpactGlow?.()
   const wave104=crest104&&crest104.radius>6&&crest104.amplitude>.0001&&s.eye<.01?crest104:null
