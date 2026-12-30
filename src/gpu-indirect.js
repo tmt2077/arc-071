@@ -108,7 +108,7 @@ fn illuminate(@builtin(global_invocation_id) idx:vec3u){
  let diffuse=max(base.rgb,vec3f(0.0));
  let reflectance=clamp(0.043+sqrt(diffuse)*0.93,vec3f(0.032),vec3f(0.93));
  let bounce=bounced*(0.103*receive);
- let snow=vec3f(0.024,0.037,0.059)*(1.0-sky)*visibility*receive;
+ let snow=vec3f(0.024,0.037,0.059)*(1.0-sky)*visibility*receive*(1.0-cam.sun.w);
  let tone=vec3f(1.0,0.906,0.759)*shade*select(0.325,0.235,skin);
  let changed=diffuse*(1.0-tone)+reflectance*(snow+bounce);
  let blend=falloff*(1.0-smoothstep(1.35,4.5,lum));
@@ -148,10 +148,10 @@ export function indirectLight(s){
    source=f
   }
   const cam=s.camera,m=cam.projectionMatrix.elements,view=cam.matrixWorldInverse
-  sun.copy(s.dome.material.uniforms.dir.value).transformDirection(view)
+  sun.copy(s.onMarsh?.sunDirection??s.dome.material.uniforms.dir.value).transformDirection(view)
   up.set(0,1,0).transformDirection(view)
   data.set([w,h,m[0],m[5],cam.near,cam.far,s.eye||0,accumulate?((s.imageIndex||0)%8)/8:0])
-  sun.toArray(data,8);up.toArray(data,12)
+  sun.toArray(data,8);data[11]=s.onMarsh?1:0;up.toArray(data,12)
   d.queue.writeBuffer(uniform,0,data)
   const pass=r.encoder.beginComputePass({label:'Near light'})
   pass.setPipeline(pipeline);pass.setBindGroup(0,bind)

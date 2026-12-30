@@ -421,3 +421,6 @@ export function surfaces(s,map,images,terrain,mirror,lights){
   return mat
  })
 }
+
+// The wetland uses this same terrain transform, shadow map and GL/WGSL linker.
+export {vertexGL as terrainVertex,variant as terrainVariant}

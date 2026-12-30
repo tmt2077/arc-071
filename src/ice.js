@@ -158,10 +158,12 @@ export async function loadLake(s,key,notify,signal){
 
 // Move only the animated objects, in their original coordinate system.
 // The hall streamer may still be receiving secondary meshes while hidden.
-export function sceneSwitch(s,c,fx,lake){
- const {world,scene}=s
+export function sceneSwitch(s,c,fx){
+ const {world,scene,sun,sky,fill}=s
  const moving=[c.rigs[0].body,c.rigs[0].orbit.body,c.rigs[1].body,fx.root]
- const hall={ground:c.ground,levels:s.levels,shade:s.sun.shadow.intensity}
+ const hall={ground:c.ground,levels:s.levels,shade:sun.shadow.intensity,
+  sun:sun.color.clone(),light:sun.intensity,position:sun.position.clone(),sky:sky.color.clone(),
+  under:sky.groundColor.clone(),ambient:sky.intensity,fill:fill.intensity}
  const actors=new T.Group()
  actors.matrixAutoUpdate=false
  actors.matrix.copy(world.matrix)
@@ -169,18 +171,39 @@ export function sceneSwitch(s,c,fx,lake){
  for(const obj of moving.slice(0,3))obj.traverse(o=>{if(o.isMesh)o.layers.enable(4)})
  for(const light of scene.children)if(light.isLight)light.layers.enable(4)
  s.dome.layers.enable(4)
- lake.lights.lamp=fx.glow
  fx.glow.layers.enable(4)
- scene.add(actors,lake.group)
- return enabled=>{
-  const active=enabled?lake:hall
-  s.onIce=enabled?lake:null
+ scene.add(actors)
+ let current
+ return map=>{
+  if(current)current.group.visible=false
+  current=map
+  const active=map??hall
+  if(map){
+   if(!map.group.parent)scene.add(map.group)
+   map.lights.lamp=fx.glow
+   map.group.visible=true
+  }
+  s.onIce=active.ground.ice?map:null
+  s.onMarsh=active.ground.marsh?map:null
   s.levels=active.levels
-  s.sun.shadow.intensity=enabled?0:hall.shade
+  sun.shadow.intensity=map?0:hall.shade
+  s.dome.visible=fx.snow.visible=!s.onMarsh
+  if(s.onMarsh){
+   const a=map.lighting
+   sun.position.copy(sun.target.position).addScaledVector(map.sunDirection,hall.position.distanceTo(sun.target.position))
+   sun.color.setHex(a.sunColor);sun.intensity=a.sunIntensity
+   sky.color.setHex(a.skyColor);sky.groundColor.copy(sky.color);sky.intensity=a.skyIntensity
+   fill.intensity=0
+  }else{
+   sun.color.copy(hall.sun);sun.intensity=hall.light;sun.position.copy(hall.position)
+   sky.color.copy(hall.sky);sky.groundColor.copy(hall.under);sky.intensity=hall.ambient
+   fill.intensity=hall.fill
+  }
+  s.illumination.syncDirection()
   c.ground=active.ground
-  world.visible=!enabled
-  actors.visible=lake.group.visible=enabled
-  const parent=enabled?actors:world
+  world.visible=!map
+  actors.visible=!!map
+  const parent=map?actors:world
   parent.add(...moving)
   parent.updateMatrixWorld(true)
   return c.ground

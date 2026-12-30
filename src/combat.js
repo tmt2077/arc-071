@@ -74,7 +74,7 @@ export class Encounter{
   }
   this.echo=null
   this.p.rig.body.visible=true;this.p.rig.orbit.body.visible=false
-  this.e.yaw=bearing(this.e,this.p)
+  this.e.yaw=this.ground.enemyYaw??bearing(this.e,this.p)
   this.e.rig.body.visible=this.opponent!==2
   if(this.opponent===2)this.e.hp=this.e.lag=0
   this.fixed99=this.opponent===1?this.e.p.clone():null

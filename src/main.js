@@ -19,6 +19,7 @@ import {Destined,prepareDestined} from './destined.js'
 import {prepareAvatar} from './avatar.js'
 import {Encounter,courtStart} from './combat.js'
 import {loadLake,sceneSwitch} from './ice.js'
+import {loadMarsh} from './marsh.js'
 import {Effects} from './effects.js'
 import {frames as loadPlates,enemyBar} from './interface.js'
 import {AudioBed} from './sound.js'
@@ -53,7 +54,7 @@ const keys=new Set(),input={
   return forward(yaw).multiplyScalar(x).addScaledVector(forward(yaw+Math.PI/2),y).normalize()
  }
 }
-function openingPitch(){return ground.ice?-.087:opening.pitch}
+function openingPitch(){return ground.marsh?-.085:ground.ice?-.087:opening.pitch}
 function atGate(p){return ground.atGate?ground.atGate(p):p.x>=6500&&Math.abs(p.y)<670}
 function cursor(){return document.pointerLockElement===canvas}
 function capture(){
@@ -172,8 +173,9 @@ function changeAtBoundary(){
  if(paused)caption($('modeNote'),'已换为'+(on?'天命人':'杨戬'))
  trip=null;$('crossing').close()
 }
-let activateScene,trip=null,pendingScene=null
+let activateScene,trip=null,pendingScene=null,currentPlace='hall'
 function prepareTravel(key){
+ document.documentElement.dataset.scene=currentPlace
  const panel=$('crossing')
  const report=(label,t)=>{
   caption($('travelStage'),label)
@@ -216,53 +218,65 @@ function prepareTravel(key){
  $('changeHero').onclick=()=>swap(!c.p.rig.avatar)
  showRole(false)
  try{if(localStorage.getItem('arc-071.avatar')==='destined')queueMicrotask(()=>swap(true,true))}catch{}
- async function travel(on){
-  if(!ready||s.meter?.open||!!s.onIce===on||trip||(running&&!paused))return
+ const maps=new Map()
+ const places={hall:'正殿',lake:'冰湖',marsh:'白雾泽'}
+ async function travel(id){
+  if(!ready||s.meter?.open||currentPlace===id||trip||(running&&!paused))return
   const current=trip=new AbortController()
-  $('travelRetry').onclick=()=>travel(on)
+  $('travelRetry').onclick=()=>travel(id)
   $('travelRetry').hidden=true
   caption($('travelBack'),'取消')
-  caption($('placeLabel'),on?'前往冰湖':'返回正殿')
-  report(on?'载入冰湖':'返回正殿',0)
+  caption($('placeLabel'),(id==='hall'?'返回':'前往')+places[id])
+  report((id==='hall'?'返回':'载入')+places[id],0)
   if(!panel.open)panel.showModal()
   try{
-   if(!activateScene){
-    const lake=await loadLake(s,key,report,current.signal)
-    if(trip!==current)return
-    activateScene=sceneSwitch(s,c,fx,lake)
+   if(id!=='hall'&&!maps.has(id)){
+    const load=id==='lake'?loadLake:loadMarsh
+    const map=await load(s,key,(label,t)=>{if(trip===current)report(label,t)},current.signal)
+    if(trip!==current){map.dispose?.();return}
+    maps.set(id,map)
    }
    if(trip!==current)return
+   activateScene??=sceneSwitch(s,c,fx)
    report('准备入场',1)
-   pendingScene={on}
+   pendingScene={id,map:maps.get(id)}
   }catch(err){
    if(trip!==current)return
-   if(__TEST__)console.warn('lake',err)
+   if(__TEST__)console.warn('travel',id,err)
    current.abort();trip=null
-   report('冰湖载入失败，可重试或返回',0)
+   report(places[id]+'载入失败，可重试或返回',0)
    caption($('travelBack'),'返回');$('travelRetry').hidden=false
   }
  }
  panel.oncancel=e=>{e.preventDefault();cancel()}
  $('travelBack').onclick=cancel
- $('toHall').onclick=()=>travel(false)
- $('toLake').onclick=()=>travel(true)
- $('switchScene').onclick=()=>travel(!s.onIce)
+ $('toHall').onclick=()=>travel('hall')
+ $('toLake').onclick=()=>travel('lake')
+ $('toMarsh').onclick=()=>travel('marsh')
+ $('switchScene').onclick=()=>travel(currentPlace==='hall'?'lake':'hall')
+ $('secondScene').onclick=()=>travel(currentPlace==='marsh'?'lake':'marsh')
 }
 function crossAtBoundary(){
- const {on}=pendingScene
+ const {id,map}=pendingScene
  pendingScene=null
- ground=activateScene(on)
+ ground=activateScene(map)
+ currentPlace=id
+ document.documentElement.dataset.scene=id
  if(__TEST__)window.review.ground=ground
  if(paused)audio.original.retireDonut153()
  resetAtBoundary()
- const name=on?'冰湖':'正殿',next=on?'入　湖':'入　殿'
- $('toLake').setAttribute('aria-pressed',String(on))
- $('toHall').setAttribute('aria-pressed',String(!on))
+ const [name,next,verse]=id==='marsh'?['白雾泽','入　泽','黑风山 · 白衣秀士']:
+  id==='lake'?['冰湖','入　湖','千山覆雪，冰镜照心。']:['正殿','入　殿','风雪压檐，殿前问道。']
+ $('toLake').setAttribute('aria-pressed',String(id==='lake'))
+ $('toHall').setAttribute('aria-pressed',String(id==='hall'))
+ $('toMarsh').setAttribute('aria-pressed',String(id==='marsh'))
  $('begin').firstChild.nodeValue=next
  caption($('trialPlay'),next);caption($('benchScene'),name)
- caption($('verse'),on?'千山覆雪，冰镜照心。':'风雪压檐，殿前问道。')
- caption($('area').querySelector('div'),on?'冰　湖':'正　殿')
- caption($('switchScene'),on?'返回正殿':'前往冰湖')
+ caption($('verse'),verse)
+ $('area').firstChild.nodeValue=id==='marsh'?'黑 风 山':'小 雷 音 寺'
+ caption($('area').querySelector('div'),Array.from(name).join('　'))
+ caption($('switchScene'),id==='hall'?'前往冰湖':'返回正殿')
+ caption($('secondScene'),id==='marsh'?'前往冰湖':'前往白雾泽')
  if(paused)caption($('modeNote'),'已切换至'+name+'，按继续入场')
  trip=null;$('crossing').close()
 }
@@ -279,7 +293,7 @@ const opponent99=['实战','站桩','空场']
 $('opponent').onclick=()=>{
  c.opponent=(c.opponent+1)%opponent99.length
  $('opponent').textContent='对手 · '+opponent99[c.opponent]
- $('modeNote').textContent=ground.ice?'继续后从冰湖重新开始':'继续后从广场重新开始'
+ $('modeNote').textContent=ground.marsh?'继续后从白雾泽重新开始':ground.ice?'继续后从冰湖重新开始':'继续后从广场重新开始'
  retry()
 }
 $('music').onclick=()=>{
@@ -317,7 +331,7 @@ addEventListener('keydown',e=>{
   if(atGate(c.p.p)){
    c.p.hp=c.p.lag=c.p.max;c.stam=c.mana=100;c.hpTonic=2;c.cd.fill(0);c.rested=true;audio.cue(20,.6)
    c.note('气血、气力和法力已恢复',2.1)
-  }else c.note(ground.ice?'沿石阶登岛，在庙门前按 E 调息':'沿中阶登殿，在殿门前按 E 调息')
+  }else c.note(ground.marsh?'穿过水面，在水榭前按 E 调息':ground.ice?'沿石阶登岛，在庙门前按 E 调息':'沿中阶登殿，在殿门前按 E 调息')
  }
  if(k==='KeyK'){c.begin107('KeyK');return}
  if(k==='KeyV'&&c.p.hp){
@@ -577,7 +591,7 @@ function camera(dt){
  if(s.levels){
   const desired=aim75.distanceTo(end)
   let visible=s.levels.collision(aim75,end,aim&&!close)
-  if(visible<125)visible=ground.ice?Math.min(desired,Math.max(82,visible)):desired
+  if(visible<125)visible=ground.ice||ground.marsh?Math.min(desired,Math.max(82,visible)):desired
   boomLimit=Math.min(visible,boomLimit+(desired-boomLimit)*damp(4.3,dt))
   if(!Number.isFinite(boomLimit))boomLimit=visible
   if(boomLimit<desired)end.lerp(aim75,1-boomLimit/desired)
@@ -725,14 +739,14 @@ function hud(dt){
   }
   caption(slot.timer,delay?String(Math.ceil(delay)):'')
  }
- caption($('notice'),c.noticeTime?c.notice:c.outcome==='won'&&!c.rested&&atGate(p.p)?(ground.ice?'E　庙前调息':'E　殿前调息'):'')
+ caption($('notice'),c.noticeTime?c.notice:c.outcome==='won'&&!c.rested&&atGate(p.p)?(ground.marsh?'E　水榭前调息':ground.ice?'E　庙前调息':'E　殿前调息'):'')
  const res=$('result'),win=c.outcome==='won'
  res.hidden=!c.outcome||c.endTime<.26||(win&&c.endTime>=5)
  $('again').hidden=!win||c.endTime<5
  if(!res.hidden){
   res.classList.toggle('defeat',!win)
   caption(res.querySelector('h2'),win?'伏　诛':'身　陨')
-  caption(res.querySelector('p'),win?(ground.ice?'登岛按 E 调息　　 R  再战':'登殿按 E 调息　　 R  再战'):'R  再战')
+  caption(res.querySelector('p'),win?(ground.marsh?'水榭前按 E 调息　　 R  再战':ground.ice?'登岛按 E 调息　　 R  再战':'登殿按 E 调息　　 R  再战'):'R  再战')
  }
  const dmg=$('damage')
  while(dmg.children.length>fx.labels.length)dmg.lastElementChild.remove()
@@ -832,7 +846,7 @@ async function stepFrame(now){
  camera(dt);fx.render(c,dt);hud(dt)
  if(probe)marks.push(performance.now())
  s.levels.refresh(c,dt)
- if(!s.onIce||!s.delivery.finish)s.sheets?.refresh(dt)
+ if(!s.onMarsh&&(!s.onIce||!s.delivery.finish))s.sheets?.refresh(dt)
  if(pending)await pending
  // Register the next frame before GL submission can fill the driver queue.
  requestAnimationFrame(frame)

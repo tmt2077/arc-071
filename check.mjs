@@ -39,6 +39,20 @@ for(const a of [...Object.values(groups).flat(),...Object.values(tiles).flatMap(
 }
 assert.equal(fs.readdirSync('docs/data').length,blocks.size)
 const home=fs.readFileSync('docs/index.html','utf8')
+const marsh=read('src/marsh-list.json')
+assert.match(marsh.signature,/^[0-9a-f]{64}$/)
+assert.ok(marsh.bytes>0&&marsh.chunks.length>0)
+assert.equal(new Set(marsh.chunks.map(a=>a[0])).size,marsh.chunks.length)
+for(const [id,size,prefix] of marsh.chunks){
+ assert.match(id,/^[0-9a-f]{12}$/)
+ const part=fs.readFileSync('marsh/'+id+'.bin')
+ assert.equal(part.length,size,id)
+ assert.equal(createHash('sha256').update(part).digest('hex').slice(0,12),prefix,id)
+ assert.ok(home.includes(id)&&home.includes(prefix))
+}
+for(const mark of ['toMarsh','secondScene'])assert.ok(home.includes('id="'+mark+'"'),mark)
+assert.ok(home.includes(marsh.signature))
+console.log('Verified marsh files',marsh.chunks.length)
 const lake=read('src/ice-list.json')
 assert.match(lake.signature,/^[0-9a-f]{64}$/)
 assert.ok(lake.bytes>0&&lake.chunks.length>0)

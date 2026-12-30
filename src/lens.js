@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {temporal} from './resolve.js'
+import {marshAir} from './marsh-volume.js'
 import {indirectLight} from './gpu-indirect.js'
 
 export function optics(s){
@@ -17,7 +18,8 @@ export function optics(s){
  // state stays on the GPU. One small mip chain integrates the 2,304 probes.
  const buffers=[0,1].map(()=>new T.WebGLRenderTarget(16,16,{type:T.HalfFloatType,
   format:T.RGBAFormat,depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter}))
- let current=0,lastTime=0
+ let current=0,lastTime=0,lastMarsh=false
+ const marshGrade={value:0}
  // Downsample only transient highlights. A half-resolution HDR pyramid avoids
  // a full-resolution multi-tap glare pass and remains independent of exposure.
  const fireMap=new T.WebGLRenderTarget(8,8,{type:T.HalfFloatType,
@@ -74,32 +76,39 @@ export function optics(s){
  })
  const meter=new T.ShaderMaterial({
   depthWrite:false,depthTest:false,toneMapped:false,
-  uniforms:{frame:{value:target.texture},history:{value:buffers[1].texture},dt:{value:0}},
+  uniforms:{marshGrade,frame:{value:target.texture},history:{value:buffers[1].texture},dt:{value:0}},
   vertexShader:`varying vec2 at;
    void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}`,
   fragmentShader:`
    varying vec2 at;
    uniform sampler2D frame,history;
+   uniform float marshGrade;
    uniform float dt;
    void main(){
-    vec3 total=vec3(0.);
+    float weight=0.;vec3 total=vec3(0.);
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
      vec2 uv=at+vec2(x,y)/48.;
      vec3 c=textureLod(frame,uv,0.).rgb;
-     float y0=dot(c,vec3(.2126,.7152,.0722));
+     float y0=dot(c,vec3(.2126,.7152,.0722));if(marshGrade>.5)y0*=0.91000;
      float l=y0>=0.&&y0<500.?clamp(y0,.012,2.6):.18;
-     total+=vec3(log2(l),smoothstep(.44,1.25,l),l);
+     float w=marshGrade>.5?max(0.,1.-4.*dot(uv-.5,uv-.5)):1.;
+     weight+=w;
+     total+=w*vec3(log2(l),smoothstep(.44,1.25,l),l);
     }
-    total/=9.;
-    vec3 prev=textureLod(history,vec2(.5),4.).rgb;
-    float gain=dt>=1.?1.:1.-exp(-dt*4.85);
-    gl_FragColor=vec4(mix(prev,total,gain),1.);
+    total/=9.;weight/=9.;
+    vec4 last=textureLod(history,vec2(.5),4.);
+    vec3 prev=last.rgb/max(last.a,.0001);
+    float speed=marshGrade>.5?(total.r>prev.r*weight?5.:3.):4.85;
+    float gain=dt>=1.?1.:1.-exp(-dt*speed);
+    gl_FragColor=vec4(dt>=1.?total:mix(prev*weight,total,gain),weight);
    }
   `
  })
  function measure(){
   const n=performance.now()*.001
-  meter.uniforms.dt.value=lastTime>0?n-lastTime:1
+  meter.uniforms.dt.value=lastTime>0&&lastMarsh===!!s.onMarsh?n-lastTime:1
+  lastMarsh=!!s.onMarsh
+  if(lastMarsh){const f=s.camera.projectionMatrix.elements;meter.uniforms.marshLens.value.set(s.camera.near,s.camera.far,1/f[0],1/f[5])}
   lastTime=n
   meter.uniforms.history.value=buffers[current].texture
   current=1-current
@@ -125,7 +134,7 @@ export function optics(s){
  }
  const mat=new T.ShaderMaterial({
   depthTest:false,depthWrite:false,
-  uniforms:{...uniforms63(buffers[0].texture),scatterMap:{value:fireMap.texture},burst:{value:0},
+  uniforms:{marshGrade,...uniforms63(buffers[0].texture),scatterMap:{value:fireMap.texture},burst:{value:0},
    zrFront69:{value:new T.Vector3()},zrColumn69:{value:new T.Vector3()},zrZenith69:{value:new T.Vector3()},zrFlow69:{value:new T.Vector3()},zrVortex69:{value:new T.Vector3()},zrEnabled69:{value:0},cuePosition:{value:new T.Vector4()},cueCurve:{value:new T.Vector4()},cueGrade:{value:new T.Vector4()},cueStrike:{value:new T.Vector4()},
    exposureStats:{value:buffers[0].texture},lensY:{value:1},passId:{value:0},radiance:{value:target.texture},zAtlas:{value:target.depthTexture},
    station:{value:new T.Vector3()},airGrid:{value:s.air},viewBasis:{value:new T.Matrix3()},eyeLevel:{value:0},sunAxis:{value:s.dome.material.uniforms.dir.value},
@@ -173,7 +182,27 @@ export function optics(s){
  return offset181*vec2(0.000230,-0.000230)*(2.0/(fov181*pitch181.x));
 }
 
-   uniform sampler2D mist167;
+   uniform sampler2D mist167,marshGlow;
+   uniform float marshGrade;
+   float bias226(float ev){
+    return -2.-1.5*clamp((ev+10.4)/5.1,0.,1.)+clamp((ev+5.3)/1.6,0.,1.)
+     +clamp((ev+2.)/.9,0.,1.)+3.25*clamp((ev+1.1)/5.1,0.,1.);
+   }
+   vec3 look226(vec3 c){
+    vec3 q=clamp(c,0.,1.)*15.;
+    vec2 a=(q.rg+vec2(16.*floor(q.b)+.5,.5))/vec2(256.,16.);
+    vec3 k=mix(textureLod(mist167,a,0.).rgb,textureLod(mist167,a+vec2(.0625,0.),0.).rgb,fract(q.b));
+    return pow(max(mix(c,k,.35),vec3(0.)),vec3(1.06400));
+   }
+   vec3 grade226(vec3 c,vec2 uv,vec4 meter){
+    float ev=meter.r/max(.0001,meter.a)-log2(.18);
+    vec3 bloom226=textureLod(marshGlow,uv,0.).rgb*.50+textureLod(marshGlow,uv,1.5).rgb*.32+textureLod(marshGlow,uv,3.5).rgb*.18;
+    c+=2.*.04*bloom226;
+    c=mat3(.977485,.001576,.002782,-.033227,1.007525,.010018,-.005998,-.002208,1.111825)*c;
+    c*=vec3(.802083,.891711,1.);
+    float v=1.+.6*dot(uv-.5,uv-.5);
+    return max(c,vec3(0.))*exp2(bias226(ev)-ev-0.18500*clamp(ev+1.6,-1.35,1.45)+(0.31494))/(v*v);
+   }
    vec3 layer167(vec3 bg,vec3 o,vec3 ray,float z,vec3 C,vec3 U,vec3 V,vec3 N,vec3 tint,vec3 a,vec3 p){
     float denom=dot(ray,N);
     if(abs(denom)<0.000001)return bg;
@@ -475,7 +504,7 @@ if(zPDensity.x>.002&&zPColumn.x>64.){
  float local=exp2(-4.*dot(foot,foot))*(1.-vivid);
  color*=1.-vec3(.17,.31,.29)*local*zPDensity.x*falling;
  color=mix(color,color.bgr*vec3(1.,.92,1.05),.019*ampl);
- 
+
  float floorNear=zpSat((start-zDepth+1890.)/2500.);
  float touch=smoothstep(57.,77.,flashTime)*(1.-smoothstep(94.,134.,flashTime));
  float albedo=smoothstep(.57,.86,lum)*(1.-.89*vivid);
@@ -854,7 +883,7 @@ if(gate>.001&&zPDensity.x>.0008){
   color=mix(color,response,zPFront.z);
  }
 }
- 
+
 vec3 inRed=max(InputScene.rgb,0.);
 float hotRed=zpSat((inRed.r-.56*inRed.g-.44*inRed.b-.068)*2.35);
 float scaleRed=zPDensity.x*(.66+.34*smoothstep(.13,.49,hotRed));
@@ -1349,7 +1378,7 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
 
   // Source 80008801. Time and signed azimuth are world locked. The 400 B
   // transfer uses two recorded distortion weights, refraction and shell slope.
-  
+
   vec3 worldX106=zPFlow.xyz;
   float axisLen106=length(worldX106);
   worldX106/=max(.00001,axisLen106);
@@ -1444,6 +1473,9 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
     // The sky writes zero alpha, opaque terrain one. Resolve already gives
     // fractional edge coverage. Reserve near alpha for skin and hair.
     float sky=(1.-clamp(materialAlpha,0.,1.))*smoothstep(8900.,68000.,distanceZ);
+    if(marshGrade>.5){
+     c=grade226(c,at,textureLod(exposureStats,vec2(.5),4.));
+    }else{
     c=mountain167(c,distanceZ,station,viewBasis*vec3(2.*at-1.,1.));
     float farLayer=smoothstep(4200.,27000.,distanceZ);
     float closeField=smoothstep(160.,4400.,distanceZ);
@@ -1478,6 +1510,7 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
     c*=mix(vec3(.90,.94,1.),vec3(1.),structure);
     c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,mix(.924,.857,max(sky,farLayer)));
     c*=1.-.135*dot(at-.5,at-.5);
+    }
     if(burst>1.5)c=zpBloom(c);else if(burst>.5)c=finishCast(c,distanceZ);
     }
     gl_FragColor=vec4(c,1.);
@@ -1485,7 +1518,9 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
     #include <colorspace_fragment>
 
     // Display-space adjustment on lit surfaces, once, after ACES. No HUD or sky.
-    if(passId!=1 && distanceZ<29500.0){
+    if(marshGrade>.5){
+     if(passId!=1)gl_FragColor.rgb=look226(gl_FragColor.rgb);
+    }else if(passId!=1 && distanceZ<29500.0){
       vec3 day153=gl_FragColor.rgb;
       float key153=dot(day153,vec3(0.2126,0.7152,0.0722));
       float mask153=1.0-smoothstep(11200.0,29500.0,distanceZ);
@@ -1627,12 +1662,27 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
  const clearMist=new T.DataTexture(new Uint8Array(4),1,1)
  clearMist.needsUpdate=true
  mat.uniforms.mist167={value:s.mist167}
+ let volume
+ mat.uniforms.marshVolume={value:clearMist}
+ meter.uniforms.marshVolume=mat.uniforms.marshVolume
+ meter.uniforms.zAtlas={value:target.depthTexture}
+ meter.uniforms.marshLens={value:new T.Vector4()}
+ const sceneGlow=fireMap.clone()
+ mat.uniforms.marshGlow={value:clearMist}
  function draw(c){
-  mat.uniforms.mist167.value=s.onIce?clearMist:s.mist167
+  marshGrade.value=s.onMarsh?1:0
+  if(s.onMarsh&&r.native){
+   volume??=marshAir(s)
+   mat.uniforms.marshVolume.value=volume(s.onMarsh)
+   s.onMarsh.lights.uniforms.optics.value.w=1
+  }else mat.uniforms.marshVolume.value=clearMist
+  // The hall fog atlas is unused here. Bind the 16-slice LUT to that slot.
+  mat.uniforms.mist167.value=s.onMarsh?s.onMarsh.lut:s.onIce?clearMist:s.mist167
+  mat.uniforms.marshGlow.value=s.onMarsh?sceneGlow.texture:clearMist
   const crest104=c?.fx?.skid104?.wave?.()
   const chips187=!!c?.fx?.skid104?.hasImpactGlow?.()
   const wave104=crest104&&crest104.radius>6&&crest104.amplitude>.0001&&s.eye<.01?crest104:null
-  if(s.quality===0&&!r.native&&!(c?.p?.action?.name==="Heavy"&&c.p.action.t>1.79&&c.p.action.t<2.24)&&!chips187&&!wave104&&!s.surge?.post63?.active&&!s.surge?.beam?.enabled){r.render(s.scene,s.camera);s.info={...r.info.render};return}
+  if(!s.onMarsh&&s.quality===0&&!r.native&&!(c?.p?.action?.name==="Heavy"&&c.p.action.t>1.79&&c.p.action.t<2.24)&&!chips187&&!wave104&&!s.surge?.post63?.active&&!s.surge?.beam?.enabled){r.render(s.scene,s.camera);s.info={...r.info.render};return}
   r.getDrawingBufferSize(size)
   if(size.x!==target.width||size.y!==target.height){
    target.samples=size.x*size.y>3800000?2:4
@@ -1713,6 +1763,18 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
    firePass.uniforms.pitch.value.copy(u.invSize.value)
    lens.material=firePass
    r.setRenderTarget(fireMap);r.render(scene,camera);lens.material=mat
+  }
+  if(s.onMarsh){
+   const w=Math.max(8,Math.ceil(size.x/4)),h=Math.max(8,Math.ceil(size.y/4))
+   if(sceneGlow.width!==w||sceneGlow.height!==h)sceneGlow.setSize(w,h)
+   firePass.uniforms.src.value=radiance
+   firePass.uniforms.pitch.value.set(2/size.x,2/size.y)
+   lens.material=firePass
+   r.setRenderTarget(sceneGlow)
+   try{r.render(scene,camera)}finally{
+    lens.material=mat
+    firePass.uniforms.src.value=visibleLight187.texture
+   }
   }
   const layers=use69||projection63||accumulate||s.eye>.01
   mat.uniforms.passId.value=layers?1:0

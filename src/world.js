@@ -75,14 +75,14 @@ export function stage(canvas,backend=null){
   const to=view(h.p)
   fill.target.position.copy(to);fill.position.copy(to).add(v(-3700,5100,-1250))
   portrait.position.copy(view(h.p.clone().addScaledVector(forward(h.yaw+.47),191).add(v(0,0,393))))
-  portrait.intensity=(4300+22000*close)*master
+  portrait.intensity=this.onMarsh?0:(4300+22000*close)*master
   dome.position.copy(camera.position);dome.material.uniforms.t.value=t;dome.userData.cloudTime?.(t)
  }
  function compare(fit){
   fixed=fit;canvas.style.objectFit=fixed?'contain':''
   resize()
  }
- return {memory,renderer,scene,camera,world,light,sun,tune,dome,compare,
+ return {memory,renderer,scene,camera,world,light,sun,sky,fill,tune,dome,compare,
   limited(value){cap=value;resize()},get cap(){return cap},get quality(){return quality}}
 }
 
