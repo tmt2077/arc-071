@@ -193,7 +193,22 @@ function viewSelection(s,group,trees,models,mirror){
  const plants=states.filter(a=>!a.fixed)
  const list=plants.flatMap(h=>h.items)
  const hint=depthHints(s.renderer,list,group.matrixWorld,mirror)
- const planes=new T.Frustum(),vp=new T.Matrix4(),last=new T.Matrix4()
+ const planes=new T.Frustum(),chosen=new T.Frustum(),vp=new T.Matrix4(),last=new T.Matrix4()
+ const origin=new T.Vector3()
+ // Compare every frame against the last actual selection (not the prior frame).
+ // For any point X, plane drift is at most translation + tilt * |X-origin|.
+ // The traversal expands its bounds by that amount before allowing reuse.
+ const translation=.24,tilt=.0075
+ let guarded=false,priorRecent=false
+ function withinSelection(focal){
+  if(Math.abs(focal-stats.focal)>.008*stats.focal)return false
+  for(let i=0;i<6;i++){
+   const a=planes.planes[i],b=chosen.planes[i]
+   if(a.normal.distanceToSquared(b.normal)>tilt*tilt||
+      Math.abs(a.distanceToPoint(origin)-b.distanceToPoint(origin))>translation)return false
+  }
+  return true
+ }
  const basis=new Float64Array(9),observed=new Float64Array(9)
  const sizes=new T.Vector2(),fullSize=new T.Vector2(),buckets=[]
  const sent=new Float64Array(9)
@@ -257,34 +272,42 @@ function viewSelection(s,group,trees,models,mirror){
   }
   vp.multiplyMatrices(p,camera.matrixWorldInverse).multiply(group.matrixWorld)
   const steady=valid&&last.equals(vp)
-  if(steady&&!changed)return
+  if(steady&&!changed&&!guarded)return
   if(!steady)settled=0
   for(let i=0;i<3;i++)basis[i]=wm[12+i]/scale
   camera.quaternion.toArray(basis,3);basis[7]=p.elements[0];basis[8]=p.elements[5]
   const recent=stats.samples>=4&&nearby()
-  last.copy(vp);valid=true;changed=false
+  const focal=.5*height*Math.abs(p.elements[5])
   planes.setFromProjectionMatrix(vp)
+  last.copy(vp)
+  if(!steady&&valid&&guarded&&!changed&&recent===priorRecent&&withinSelection(focal))return
+  guarded=valid&&!steady
+  if(guarded){
+   origin.fromArray(basis)
+   chosen.copy(planes)
+  }
+  valid=true;changed=false;priorRecent=recent
   const clip=vp.elements,fx=clip[3]/scale,fy=clip[7]/scale,fz=clip[11]/scale,w=clip[15]/scale
   const ax=Math.abs(fx),ay=Math.abs(fy),az=Math.abs(fz)
-  const focal=.5*height*Math.abs(p.elements[5])
   // Calibrate the tolerance in display pixels for both views. Only the
   // error projection itself uses the mirror target's lower resolution.
   s.renderer.getDrawingBufferSize(fullSize)
   const displayFocal=.5*fullSize.y*Math.abs(p.elements[5])
   const mobile=fullSize.x<=850&&s.quality===0
   const target=(mobile?4.65:3.73)*(mirror?1.27:1)*Math.pow(Math.max(1,displayFocal/775),.68)
-  const pixels=focal*[.85,.93,1][s.quality]
+  const pixels=focal*[.85,.93,1][s.quality]*(guarded?1.008:1)
   stats.visited=stats.rejected=stats.clusters=stats.hidden=0
   stats.full=stats.middle=stats.proxy=stats.fixed=stats.fixedRejected=0
   stats.changed++
   stats.focal=focal;stats.target=target
   function visit(n,mask,state){
    stats.visited++
+   const pad=guarded?translation+tilt*(Math.abs(n.px-origin.x)+Math.abs(n.py-origin.y)+Math.abs(n.pz-origin.z)+n.rx+n.ry+n.rz):0
    if(mask){
     for(let i=0;i<6;i++)if(mask&(1<<i)){
      const plane=planes.planes[i],normal=plane.normal
      const dist=normal.x*n.px+normal.y*n.py+normal.z*n.pz+plane.constant
-     const h=Math.abs(normal.x)*n.rx+Math.abs(normal.y)*n.ry+Math.abs(normal.z)*n.rz
+     const h=Math.abs(normal.x)*n.rx+Math.abs(normal.y)*n.ry+Math.abs(normal.z)*n.rz+pad
      if(dist<-h){
       if(state.fixed)stats.fixedRejected+=n.hi-n.lo
       else stats.rejected+=n.hi-n.lo
@@ -294,7 +317,7 @@ function viewSelection(s,group,trees,models,mirror){
     }
    }
    const center=fx*n.x+fy*n.y+fz*n.z+w,spread=ax*n.dx+ay*n.dy+az*n.dz
-   const nearest=center-spread
+   const nearest=center-spread-pad
    const hidden=!state.fixed&&recent&&!state.coverage[n.id]&&nearest>32
    const allowance=target*nearest*(hidden?1.46:1)
    const old=state.levels[n.id]

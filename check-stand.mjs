@@ -50,8 +50,14 @@ assert.ok(models[0].bins[0][1].mesh.visible)
 row(8200,2)
 for(let i=0;i<18;i++)row(i%2?7800:7950,2)
 row(7200,1)
+const moving=main.stats.changed
+row(7190,1);row(7180,1)
+assert.equal(main.stats.changed,moving)
+row(7170,1)
+assert.equal(main.stats.changed,moving+1) // cumulative distance exceeded the allowance
+row(7170,1) // stationary refinement uses the exact frustum
 const updates=main.stats.changed
-row(7200,1)
+row(7170,1)
 assert.equal(main.stats.changed,updates)
 cam.rotation.y=Math.PI;cam.updateMatrixWorld(true);main.select(cam)
 assert.equal(main.stats.rejected,2)
@@ -60,5 +66,33 @@ assert.ok(models.every(m=>m.bins[0].every(b=>!b.mesh.visible)))
 stand.reset();cam.rotation.y=0;row(1500,0)
 stand.dispose()
 assert.equal(group.children.length,0)
+// Sweep the frustum boundaries with accumulating translations, turns, zoom
+// and near-plane changes. A reused selection may include extra leaves but
+// it must not reject a single box intersecting the actual camera.
+const edgeParts=Array.from({length:39},(_,i)=>part('canopy',i,(i-19)*.75))
+const edge=buildStand(state,group,edgeParts,null)
+const testBox=new T.Box3(),viewProj=new T.Matrix4(),frustum=new T.Frustum(),world=new T.Matrix4()
+let tested=0,visible=0
+for(let k=0;k<300;k++){
+ const a=k/100
+ cam.position.set(130*Math.sin(a*3),10*Math.sin(a),1000+190*Math.cos(a*2))
+ cam.rotation.y=.38*Math.sin(1.1*a)
+ cam.zoom=1+.15*Math.sin(a*2.23);cam.near=8+3*Math.sin(a)
+ cam.updateProjectionMatrix();cam.updateMatrixWorld(true)
+ edge.main.select(cam)
+ frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+ for(const m of edgeParts){
+  world.fromArray(m.transforms).premultiply(group.matrixWorld)
+  testBox.copy(base.boundingBox).applyMatrix4(world)
+  if(frustum.intersectsBox(testBox)){
+   assert.ok(m.bins[0][0].mesh.visible,'false negative at '+k+': '+m.id)
+   visible++
+  }
+  tested++
+ }
+}
+assert.ok(visible>0&&visible<tested&&edge.main.stats.changed<300)
+console.log('Swept',tested,'bounds,',visible,'visible,',edge.main.stats.changed,'selections')
+edge.dispose()
 mat.dispose();base.dispose()
 console.log('Vegetation grouping, cutoffs, hysteresis, reflection, culling and late bank passed')
