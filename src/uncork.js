@@ -118,7 +118,15 @@ self.onmessage=async({data})=>{
    self.postMessage({id,block},[block])
    return
   }
-  const block=await expand(data.parts)
+  let block
+  try{block=await expand(data.parts)}
+  catch(error){
+   // Return the authenticated, unmodified input only for an empty decoder
+   // result. A fresh worker can retry it once without another network trip.
+   if(error.message!=='empty block'||!data.allowRetry)throw error
+   self.postMessage({id:data.id,retry:data.parts},data.parts)
+   return
+  }
   const boundary=new DataView(block).getUint32(0,true)
   const meta=JSON.parse(new TextDecoder().decode(new Uint8Array(block,4,boundary)))
   const b=new Uint8Array(block,boundary+4)

@@ -150,7 +150,7 @@ export function indirectLight(s){
   const cam=s.camera,m=cam.projectionMatrix.elements,view=cam.matrixWorldInverse
   sun.copy(s.onMarsh?.sunDirection??s.dome.material.uniforms.dir.value).transformDirection(view)
   up.set(0,1,0).transformDirection(view)
-  data.set([w,h,m[0],m[5],cam.near,cam.far,s.eye||0,accumulate?((s.imageIndex||0)%8)/8:0])
+  data.set([w,h,m[0],m[5],cam.near,cam.far,s.eye||0,accumulate?s.temporalPhase:0])
   sun.toArray(data,8);data[11]=s.onMarsh?1:0;up.toArray(data,12)
   d.queue.writeBuffer(uniform,0,data)
   const pass=r.encoder.beginComputePass({label:'Near light'})

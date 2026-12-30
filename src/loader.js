@@ -1,5 +1,6 @@
 import * as T from 'three'
 import earlier from './earlier.json'
+import skillLod from './skill-lod.json'
 import {obtain,retireOld,cachedSources} from './sealed.js'
 import levels from './levels.json'
 import {rebuild} from './transfer.js'
@@ -59,7 +60,8 @@ function inflater(){
   if(!pair)return
   if(data.pos){pair.observe?.(data.pos,data.origin);return}
   requests.delete(data.id)
-  if(data.err)pair.reject(Object.assign(Error(data.err),{name:data.type||'Error'}))
+  if(data.retry)pair.resolve(data)
+  else if(data.err)pair.reject(Object.assign(Error(data.err),{name:data.type||'Error'}))
   else pair.resolve(data.block)
  }
  worker.onerror=()=>{
@@ -76,13 +78,18 @@ function inflater(){
     worker.postMessage({id,asset,key,source,only})
    })
   },
-  async unpack(parts){
+  async unpack(parts,allowRetry=true){
    if(failure)throw failure
    const id=++serial
    const block=await new Promise((resolve,reject)=>{
     requests.set(id,{resolve,reject})
-    worker.postMessage({id,parts},parts)
+    worker.postMessage({id,parts,allowRetry},parts)
    })
+   if(block.retry){
+    const fresh=inflater()
+    try{return await fresh.unpack(block.retry,false)}
+    finally{fresh.close()}
+   }
    const b=new Bank(block)
    delete b.data.shuffle
    if(!b.data.lossless)return b
@@ -102,7 +109,7 @@ const sizeOf=list=>list.reduce((sum,item)=>sum+item[1],0)
 const tick=()=>new Promise(requestAnimationFrame)
 function prune(retain){
  if(window.__archive)return
- const live=new Set([...Object.values(catalogue).flat().map(address),...retain])
+ const live=new Set([...Object.values(catalogue).flat().map(address),...retain,address(skillLod.record)])
  for(const entry of Object.values(levels)){
   for(const part of [entry[1],entry[2]])if(part)live.add(address(part))
  }
@@ -134,10 +141,17 @@ export async function load(token,status,raw,onFetched,onStage){
  if(!/^[\w-]{43}$/.test(token))throw Error('请打开完整的审阅链接')
  const key=await crypto.subtle.importKey('raw',Uint8Array.from(atob(token.replace(/-/g,'+').replace(/_/g,'/')+'='),x=>x.charCodeAt(0)),'AES-GCM',false,['decrypt'])
  preview(key)
+ // Warm machines and self-contained archives go straight to the originals.
+ // A first visit can prime every spell shader with the same masks at lower mips.
+ const disk=window.__archive?new Set():await cachedSources()
+ const full=catalogue.mm
+ const useMip=!window.__archive&&full.map(a=>a[2]).join(':')===skillLod.stamp&&!full.every(a=>disk.has(address(a)))
+ if(useMip)groups.mm=[skillLod.record]
  const first=Object.keys(groups).filter(k=>!late(k))
  const priority=['t','q1','q5','b0','b63','b1','q0','q2','b2','bo','b3','q3','q4','q6','q7','q8','q9','q10','q11','q12']
  const order=k=>priority.includes(k)?priority.indexOf(k):k[0]==='b'?20+(+k.slice(1)):50+(+k.slice(1))
  const more=Object.keys(groups).filter(late).sort((a,b)=>order(a)-order(b))
+ if(useMip){groups.fullMasks=full;more.unshift('fullMasks')}
  // Overlap terrain, rig and shadow inputs with the last heavy mesh and VFX banks.
  const early=['s','k','l','o','dp92','lv','d','f','x','r','p','u','c','j','aq','at','qf'].filter(k=>groups[k])
  const rank=k=>early.includes(k)?early.indexOf(k):k==='mm'?20:k==='g'?21:22
@@ -151,7 +165,8 @@ export async function load(token,status,raw,onFetched,onStage){
   }
   groupsReady++;progress(true)
  }
- const arr=first.flatMap(id=>groups[id]),total=sizeOf(arr)
+ const arr=first.flatMap(id=>groups[id])
+ let total=sizeOf(arr)
  const stats={first:total,late:sizeOf(more.flatMap(k=>groups[k])),started:performance.now(),firstEnd:0,finish:0,
   disk:0,web:0,inline:0,fromDisk:0,layers:0,received:0,count:more.length,applied:0,failed:[],ready:false}
  const retained=new Set()
@@ -209,6 +224,11 @@ export async function load(token,status,raw,onFetched,onStage){
    throw Error('资源载入失败，请检查网络后重试。')
   }
  }
+ async function fullMasks(){
+  const blocks=[]
+  await queue(full,3,async(item,i)=>{blocks[i]=await fetchOne(item)})
+  return inflate(blocks)
+ }
  // Verify access before fetching the rest. Decode in parallel with transport.
  async function boot(){
   const gate=arr.reduce((a,b)=>b[1]<a[1]?b:a)
@@ -221,22 +241,32 @@ export async function load(token,status,raw,onFetched,onStage){
   async function submit(entry){
    if(failure)throw failure
    const id=entry[0],k=owners[id]
+   if(k==='mm'&&useMip){
+    // A CDN still serving the previous catalog must not block the game.
+    try{
+     const bytes=await fetchOne(entry)
+     assembled(k,await inflate([bytes]))
+    }catch{
+     const saved=sizeOf(full)
+     total+=saved-entry[1]+(seen.get(id)||0)
+     stats.first=total;stats.late-=saved;stats.count--
+     more.shift()
+     assembled(k,await fullMasks())
+    }
+    return
+   }
    parts[id]=await fetchOne(entry)
    if(--remaining[k])return
    const blocks=groups[k].map(([id])=>parts[id])
    for(const [id]of groups[k])delete parts[id]
    jobs.push(inflate(blocks).then(b=>{
     assembled(k,b)
-   }).catch(e=>{failure=e}))
+   }).catch(e=>{if(__TEST__)console.warn('unpack',k,e.message);failure=e}))
   }
-  // Consult local cache metadata while verifying the first record. No
-  // additional network request is allowed until the review link is valid.
-  const inventory=window.__archive?new Set():cachedSources()
   await submit(gate)
   firstVerified=true
   // A previous lossless encoding is still useful on returning computers. Only
   // use complete sets from this origin. Never ask the server for old revisions.
-  const disk=await inventory
   const bypass=new Set()
   async function restorePrevious(k,series){
    let b,amount=0
@@ -289,10 +319,28 @@ export async function load(token,status,raw,onFetched,onStage){
  try{await boot()}catch(e){close();throw e}
  firstDone=true
  stats.fromDisk=stats.disk;stats.firstEnd=performance.now()
+ // Start the full originals during scene assembly. An early completion can
+ // bypass texture promotion entirely. Leave late or failed jobs to refine.
+ let staged=null
+ if(more[0]==='fullMasks'){
+  stats.skillMasks='preview'
+  staged=fullMasks().then(bank=>{
+   if(all.has('mm'))all.set('mm',bank)
+   return bank
+  }).catch(()=>null)
+ }else stats.skillMasks='original'
  async function refine(s,actor,update){
   notify=update
   let remaining=more
   async function apply(k){
+   if(k==='fullMasks'){
+    const bank=await staged||await fullMasks()
+    staged=null
+    await s.restoreMasks(bank)
+    stats.skillMasks='original'
+    stats.applied++;progress(true)
+    return
+   }
    const blocks=[]
    await queue(groups[k],3,async (item,i)=>{blocks[i]=await fetchOne(item)})
    if(s.busy103)await tick()

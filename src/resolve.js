@@ -125,11 +125,23 @@ export function temporal(s){
   uniforms:u,vertexShader:quad,fragmentShader:filter})
  const current=new T.Matrix4(),inverse=new T.Matrix4(),identity=new T.Matrix4()
  const prev=[new T.Matrix4(),new T.Matrix4(),new T.Matrix4()],saved=new T.Matrix4()
+ // Measure camera motion without the sample offset. At the subject plane and
+ // near infinity, project opposite corners through the actual two cameras.
+ // This includes translation, rotation, roll, zoom and scripted camera moves.
+ const stableVP=new T.Matrix4(),relative=new T.Matrix4()
+ function drift(x,y,z){
+  const a=relative.elements,w=a[3]*x+a[7]*y+a[11]*z+a[15]
+  if(w<=0)return Infinity
+  const dx=(a[0]*x+a[4]*y+a[8]*z+a[12])/w-x
+  const dy=(a[1]*x+a[5]*y+a[9]*z+a[13])/w-y
+  return .5*Math.hypot(dx*width,dy*height)
+ }
  let index=0,frame=-1,sample=-1,live=false,width=0,height=0
+ let stamp=0,place,under=false,span=0
  function begin(c,size){
   const f=s.imageIndex||0
   if(!c||s.quality!==2||(__TEST__&&window.review?.spatialOnly)){
-   live=false;frame=-1;return false
+   live=false;frame=-1;s.temporalPhase=0;return false
   }
   if(width!==size.x||height!==size.y){
    live=false;width=size.x;height=size.y
@@ -139,12 +151,41 @@ export function temporal(s){
   const cam=s.camera,m=cam.projectionMatrix
   const p=c.p.rig,e=c.e.rig
   const head=p.bones[p.pins.head],chest=head.parent.parent,waist=p.bones[p.pins.pelvis],foe=e.bones[e.pins.pelvis]
+  identity.copy(m)
+  const advance=!live||f!==frame
+  if(advance){
+   current.multiplyMatrices(m,cam.matrixWorldInverse)
+   const now=performance.now(),dt=now-stamp
+   const map=s.onMarsh||s.onIce||null
+   // Both reflection cameras use the local water plane at world Y=0.
+   const submerged=!!map&&cam.matrixWorld.elements[13]<0
+   let valid=live&&f===((frame+1)>>>0)&&dt>=0&&dt<120&&place===map&&submerged===under
+   let travel=0
+   if(valid){
+    relative.multiplyMatrices(stableVP,inverse.copy(current).invert())
+    const z=-m.elements[10]+m.elements[14]/Math.max(cam.near*2,s.distance||1000)
+    travel=Math.max(drift(-.75,-.75,z),drift(.75,.75,z),drift(-.75,.75,1),drift(.75,-.75,1))
+    valid=travel<Math.min(width,height)*.25
+   }
+   // Dead band for idle camera settling. Keep only a small subpixel sample
+   // during a slow pan and reduce it again as the camera sweeps faster.
+   const speed=valid?travel*(1000/60)/Math.max(8,dt):0
+   span=.32*T.MathUtils.smoothstep(speed,.06,.9)*(1-T.MathUtils.smoothstep(speed,2,24))
+   sample=span>0?(sample+1)&7:0
+   s.temporalPhase=span>0?sample/8:0
+   stableVP.copy(current)
+   stamp=now;place=map;under=submerged
+   u.confidence.value=valid?1:0
+  }
+  m.elements[8]+=2*span*offsets[sample][0]/width
+  m.elements[9]+=2*span*offsets[sample][1]/height
+  // Unproject the depth at its true sample location. Reproject to the
+  // previous image's actual sample, including its own (different) offset.
   current.multiplyMatrices(m,cam.matrixWorldInverse)
   u.unproject.value.copy(current).invert()
-  if(f!==frame){
+  if(advance){
    const bones=[head,chest,foe],parts=['priorFace','priorRobe','priorGuard']
-   const valid=live&&f===frame+1
-   u.confidence.value=valid?1:0
+   const valid=u.confidence.value>0
    u.priorVP.value.copy(valid?saved:current)
    for(let i=0;i<3;i++){
     const joint=bones[i].matrixWorld
@@ -153,7 +194,7 @@ export function temporal(s){
     prev[i].copy(joint)
    }
    saved.copy(current)
-   index=1-index;sample=(sample+1)&7;frame=f;live=true
+   index=1-index;frame=f;live=true
    u.previous.value=history[1-index].texture
   }
   u.skull.value.setFromMatrixPosition(head.matrixWorld)
@@ -162,10 +203,6 @@ export function temporal(s){
   u.other.value.setFromMatrixPosition(foe.matrixWorld)
   u.action.value=c.p.action?.45:Math.min(.42,c.p.vel.length()*.002)
   u.guard.value=c.e.action?.51:Math.min(.51,c.e.vel.length()*.002)
-  identity.copy(m)
-  const span=.72
-  m.elements[8]+=2*span*offsets[sample][0]/width
-  m.elements[9]+=2*span*offsets[sample][1]/height
   return true
  }
  function restore(){s.camera.projectionMatrix.copy(identity)}

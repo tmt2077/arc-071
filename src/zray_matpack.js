@@ -166,5 +166,34 @@ export function matpack74(bank,options={}){
   for(const tex of cache.values())tex.dispose()
   cache.clear()
  }
- return {materials,textures,forkBytes,update,dispose,shared,rows:pack.rows}
+ // Swap complete images on frame boundaries. Keep texture identity so every
+ // existing sampler (including the weapons) observes the same new revision.
+ async function restore(original,renderer){
+  if(!pack.preview)return
+  const source=original.data.matpack74
+  if(source.version!==pack.version||source.textures.length!==textures.length)throw Error('Invalid skill mask catalog')
+  const swaps=[]
+  for(const [i,d] of source.textures.entries()){
+   const t=textures[i],[width,height]=d.size,previous=pack.textures[i]
+   if(previous.name!==d.name||previous.channels!==d.channels||previous.sourceSHA256!==d.sourceSHA256||
+      d.range[1]!==width*height*d.channels.length)throw Error('Mismatched skill mask '+i)
+   if(t.image.width===width&&t.image.height===height)continue
+   const data=original.get(d.range)
+   swaps.push([t,{width,height,data}])
+  }
+  let available=0
+  for(const [t,image]of swaps){
+   if(image.data.length>available){
+    await new Promise(requestAnimationFrame)
+    available=4*1024*1024
+   }
+   if(disposed)return
+   // The WebGL and WebGPU allocations have immutable dimensions.
+   t.dispose();t.image=image;t.needsUpdate=true
+   renderer.initTexture(t)
+   available-=image.data.length
+  }
+  pack.preview=false
+ }
+ return {materials,textures,forkBytes,update,dispose,shared,rows:pack.rows,restore}
 }

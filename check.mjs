@@ -28,8 +28,11 @@ for(const period of [60,72,75,80,90,96,99,100,108,120,144,165,240]){
 assert.ok(Math.abs(nextContact(.492,.76,.77)-1.062)<1e-7)
 const read=name=>JSON.parse(fs.readFileSync(name,'utf8'))
 const groups=read('src/records.json'),tiles=read('src/levels.json')
+const mip=read('src/skill-lod.json')
+assert.equal(mip.stamp,groups.mm.map(row=>row[2]).join(':'))
+assert.ok(mip.record[1]<groups.mm.reduce((n,row)=>n+row[1],0))
 const blocks=new Map()
-for(const a of [...Object.values(groups).flat(),...Object.values(tiles).flatMap(v=>v.slice(1,3)).filter(Boolean)]){
+for(const a of [mip.record,...Object.values(groups).flat(),...Object.values(tiles).flatMap(v=>v.slice(1,3)).filter(Boolean)]){
  const [code,len,hash]=a
  assert.match(code,/^(?:[rhm][0-9]{4}|rv(?:mm|[csu])[0-9]{2}|lv(?:6[3-8]a|78s)|dp[0-9][0-9][a-z])$/)
  if(blocks.has(code)){assert.deepEqual(blocks.get(code),a);continue}
@@ -40,6 +43,7 @@ for(const a of [...Object.values(groups).flat(),...Object.values(tiles).flatMap(
 }
 assert.equal(fs.readdirSync('docs/data').length,blocks.size)
 const home=fs.readFileSync('docs/index.html','utf8')
+assert.ok(home.includes(mip.record[2])&&home.includes(mip.stamp))
 const marsh=read('src/marsh-list.json')
 assert.match(marsh.signature,/^[0-9a-f]{64}$/)
 assert.ok(marsh.bytes>0&&marsh.chunks.length>0)

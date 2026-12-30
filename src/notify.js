@@ -250,6 +250,8 @@ function resolveField(fx,b,e,plumes186,maps187){
   return mesh
  })
  const pack74=matpack74(all.get('mm'),{camera:fx.s.camera})
+ fx.s.restoreMasks=bank=>pack74.restore(bank,fx.s.renderer)
+ if(__TEST__)fx.maskTextures=pack74.textures
  const axeNoise=pack74.textures.find(texture=>texture.name==='T_Noise63')
  fx.axeOpticNoise=axeNoise?.image?.data?axeNoise.image:null
  const base161=pack74.materials[72]
