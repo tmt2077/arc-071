@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import * as zlib from 'node:zlib'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
+import {fingerprint} from './src/family.js'
 import {nextContact} from './src/cadence.js'
 function sustained(length, hz, offset, fp) {
  let t=0, due=fp(.2), count=0
@@ -102,6 +103,16 @@ assert.ok(warm.streams.main.length>80&&warm.streams.alt.length>80)
 for(const i of [...warm.streams.main,...warm.streams.alt])assert.ok(warm.rows[i]?.length===20)
 if(zlib.zstdDecompressSync){
  const programs=JSON.parse(zlib.zstdDecompressSync(Buffer.from(read('src/pipeline.json').z,'base64')))
+ // Text changes inside GLSL templates, including whitespace, change the baked WebGPU key.
+ const lens=fs.readFileSync('src/lens.js','utf8').replaceAll('\r\n','\n')
+ const pass=Array.from(lens.matchAll(/fragmentShader:\s*`([^`]+)`/g),m=>m[1]).filter(s=>s.includes('uniform int passId;')&&s.includes('mist167'))
+ assert.equal(pass.length,1,'expected one compositing shader')
+ const signature=fingerprint(pass[0])
+ for(const suffix of ['40','g']){
+  const entry=programs.keys['Shader-gwe8-0-ztntfp-1tf4o4o-'+signature+'-'+suffix]
+  assert.ok(entry && programs.sources[entry[1]]?.textures.some(t=>t[1]==='mist167'),'missing WebGPU compositor '+signature+'-'+suffix)
+ }
+ assert.ok(home.includes(read('src/pipeline.json').z),'entry and shader bank are from different builds')
  for(const [v,f,sig] of warm.rows){
   assert.ok(programs.sources[v].code.includes('@vertex'))
   assert.ok(programs.sources[f].code.includes('@fragment'))

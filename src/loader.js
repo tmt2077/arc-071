@@ -126,7 +126,7 @@ async function preview(key){
   if(!$('loadArt').hidden){img.style.opacity='1';$('stillTag').hidden=false}
  }catch{}finally{if(src)URL.revokeObjectURL(src)}
 }
-export async function load(token,status,raw,onVerified,onStage){
+export async function load(token,status,raw,onFetched,onStage){
  const groups=Object.fromEntries(Object.entries(catalogue).filter(([id])=>raw?id!=='t'&&id!=='at':!id.startsWith('q')&&id!=='aq'))
  delete groups.cv
  if(window.__archive)for(const [id,series] of Object.entries(catalogue))if(id!=='cv'&&!(id in groups))for(const [key] of series)delete window.__archive[key]
@@ -229,12 +229,14 @@ export async function load(token,status,raw,onVerified,onStage){
     assembled(k,b)
    }).catch(e=>{failure=e}))
   }
+  // Consult local cache metadata while verifying the first record. No
+  // additional network request is allowed until the review link is valid.
+  const inventory=window.__archive?new Set():cachedSources()
   await submit(gate)
   firstVerified=true
-  onVerified?.(key,total)
   // A previous lossless encoding is still useful on returning computers. Only
   // use complete sets from this origin. Never ask the server for old revisions.
-  const disk=window.__archive?new Set():await cachedSources()
+  const disk=await inventory
   const bypass=new Set()
   async function restorePrevious(k,series){
    let b,amount=0
@@ -262,7 +264,24 @@ export async function load(token,status,raw,onVerified,onStage){
    bypass.add(k)
    jobs.push(restorePrevious(k,series).catch(e=>{failure=e}))
   }
-  await queue(arr.filter(x=>x!==gate&&!bypass.has(owners[x[0]])),7,submit)
+  // A partial prior visit can leave all seven slots busy reading local
+  // blocks. Keep the missing early banks in flight independently. The
+  // inventory is a hint only: fetchOne authenticates every block and can
+  // refetch a stale or evicted entry. Inline archives never use the network.
+  const local=[],network=[]
+  for(const item of arr){
+   if(item===gate||bypass.has(owners[item[0]]))continue
+   ;(window.__archive||disk.has(address(item))?local:network).push(item)
+  }
+  const lanes=navigator.connection?.saveData?4:navigator.hardwareConcurrency>=8?10:7
+  await Promise.all([
+   queue(local,network.length?3:7,submit),
+   queue(network,lanes,submit)
+  ])
+  if(failure)throw failure
+  // The optional combat audio and alternate moveset can now use the
+  // connection while CPU decode, texture uploads and shader warmup run.
+  onFetched?.(key,total)
   await Promise.all(jobs)
   if(failure)throw failure
   if(groupsReady!==first.length)throw Error('场景数据未齐，请重新载入。')

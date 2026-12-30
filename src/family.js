@@ -2,7 +2,7 @@ import * as T from 'three'
 
 // Shared definition of a shader variant. Material names, object id allocation
 // order and minified JS function names do not enter a variant key.
-function fingerprint(text){
+export function fingerprint(text){
  let h=0x811c9dc5
  for(let i=0;i<text.length;i++)h=Math.imul(h^text.charCodeAt(i),16777619)
  return (h>>>0).toString(36)

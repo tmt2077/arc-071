@@ -65,8 +65,8 @@ function enter(close=false){
  $('cover').hidden=true;running=true;input.portrait=close;c.intro=!close;c.lock=false
  audio.start();capture();last=performance.now()
 }
-// Start the optional motion bank next to the scene. A slow mirror never holds up
-// the original fighting style and never swaps a running character mid-stride.
+// Start optional motions during scene assembly, after the first transfer. A slow
+// mirror never holds up entry or swaps a running character mid-stride.
 const preference224='arc-071.motion-style'
 function prepareStyles(key){
  let wants=false,loading=false,assets,rig,failed=false,requested
