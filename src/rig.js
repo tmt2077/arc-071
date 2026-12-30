@@ -6,8 +6,20 @@ import {strands} from './hair.js'
 import {surfaces} from './palette.js'
 import {materials,expression} from './skin.js'
 const pos=v(),scale=v(),qa=new T.Quaternion(),qb=new T.Quaternion()
-function model(b,o,mats){
- const g=geometry(b,o,true);clothAttributes(g)
+// The second Yang uses the same source skin. Keep draw ranges and the
+// simulated cloth per body, while reusing the already resident rest data.
+function restSkin(source){
+ const g=new T.BufferGeometry()
+ for(const key of ['position','normal','uv','extraSkin','skinIndex','skinWeight'])
+  g.setAttribute(key,source.attributes[key])
+ g.setIndex(source.index)
+ for(const part of source.groups)g.addGroup(part.start,part.count,part.materialIndex)
+ g.boundingSphere=source.boundingSphere.clone()
+ return g
+}
+function model(b,o,mats,source){
+ const g=source?restSkin(source):geometry(b,o,true)
+ clothAttributes(g)
  const body=new T.SkinnedMesh(g,mats),bones=o.bones.map(()=>new T.Bone())
  for(let i=0;i<bones.length;i++){
   const a=o.bones[i],bone=bones[i]
@@ -139,14 +151,14 @@ export class Rig {
   this.mat=materials(this,mats,wrinkles)
   // Keep the baked channels intact. These are private material instances.
   if(this.foe)this.contact95=this.mat.filter(m=>m.emissive).map(m=>[m,m.emissive.clone()])
-  this.body=model(bank,o,this.mat);this.bones=this.body.skeleton.bones;this.pins=o.pins
+  this.body=model(bank,o,this.mat,source?.body.geometry);this.bones=this.body.skeleton.bones;this.pins=o.pins
   if(this.foe)this.body.scale.setScalar(1.2)
   this.clips=source?{Orbit52:source.clips.Orbit52}:Object.fromEntries(Object.entries(o.a).map(([k,a])=>[k,clip(bank,a)]))
   this.prev=this.bones.map(()=>new T.Object3D())
   this.phase=0;this.dir=0;this.blend=1
   if(!this.foe){
    this.reference=Object.fromEntries(['eye_up_l_01','eye_m_02','jaw_01'].map(k=>[k,this.bones[this.pins[k]].quaternion.clone()]))
-   this.hair=strands(bank,bank.data.h,this.bones[this.pins.head],this)
+   this.hair=strands(bank,bank.data.h,this.bones[this.pins.head],this,source?.hair.geometry)
    this.gear=source?[]:['c','d'].map((r,i)=>{
     const g=model(bank,bank.data[r],this.mat);g.visible=false
     this.bones[this.pins[i?'weapon_fu_root':'weapon_l']].add(g)

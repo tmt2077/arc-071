@@ -869,6 +869,10 @@ async function prepareOverlay(){
  const damage=$('damage').appendChild(document.createElement('span'))
  const heading=outcome.querySelector('h2'),hint=outcome.querySelector('p')
  const frame=()=>new Promise(requestAnimationFrame)
+ // The storm vignette is first visible at age 24.725 s. Rasterize its
+ // multi-stop gradient along with the HUD instead of on the first strike.
+ const veil=$('veil99'),savedOpacity=veil.style.opacity
+ veil.style.opacity='.005'
  hud.inert=true;hud.style.opacity='.005'
  hud.hidden=outcome.hidden=enemy.hidden=$('inspect').hidden=false
  outcome.style.animation='none'
@@ -893,6 +897,7 @@ async function prepareOverlay(){
   await document.fonts?.ready
  }finally{
   hud.hidden=outcome.hidden=enemy.hidden=$('inspect').hidden=true
+  veil.style.opacity=savedOpacity
   hud.inert=false;hud.style.opacity=''
   outcome.style.animation='';enemy.className='';damage.remove()
   heading.textContent=hint.textContent=note.textContent=''

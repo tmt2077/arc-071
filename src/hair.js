@@ -3,8 +3,7 @@ import {v,view,all} from './loader.js'
 import {guides} from './locks.js'
 
 // Positions are the five head-local curve groups. The same tapers are used at all viewing angles.
-export function strands(bank,groups,head,rig){
- const motion=all.get('j'),simulation=guides(motion,head,rig)
+function strandGeometry(bank,groups,motion){
  const paths=groups.map(([n,r])=>[n,bank.get(r,Int16Array)])
  const f=all.get('f'),detail=f.data.hair
  paths[0][1]=f.get(detail[0],Int16Array)
@@ -62,6 +61,17 @@ export function strands(bank,groups,head,rig){
  geom.setAttribute('fiber',new T.BufferAttribute(strand,4))
  geom.setAttribute('guideLink',new T.BufferAttribute(skin,3))
  geom.setIndex(new T.BufferAttribute(tri,1))
+ geom.addGroup(0,fringeFirst,0)
+ geom.addGroup(fringeFirst,fringeEnd-fringeFirst,1)
+ geom.addGroup(fringeEnd,startRoots-fringeEnd,0)
+ geom.addGroup(startRoots,tri.length-startRoots,2)
+ return geom
+}
+
+export function strands(bank,groups,head,rig,shared){
+ const motion=all.get('j'),simulation=guides(motion,head,rig)
+ // Rest curves never move. Only the head transform and guide texture are per rig.
+ const geom=shared||strandGeometry(bank,groups,motion)
  const mat=new T.ShaderMaterial({
   // Thin strand ribbons use the coverage of the multisampled geometry itself.
   // A second alpha-to-coverage test drops entire subpixel ribbons on some drivers.
@@ -258,10 +268,6 @@ export function strands(bank,groups,head,rig){
  roots.forceSinglePass=true;roots.depthWrite=true
  roots.blending=T.CustomBlending;roots.blendSrc=T.SrcAlphaFactor;roots.blendDst=T.OneMinusSrcAlphaFactor
  roots.blendSrcAlpha=T.ZeroFactor;roots.blendDstAlpha=T.OneFactor
- geom.addGroup(0,fringeFirst,0)
- geom.addGroup(fringeFirst,fringeEnd-fringeFirst,1)
- geom.addGroup(fringeEnd,startRoots-fringeEnd,0)
- geom.addGroup(startRoots,tri.length-startRoots,2)
  const obj=new T.Mesh(geom,[mat,fringe,roots]);obj.frustumCulled=false;head.add(obj)
  obj.userData.ready=simulation.ready
  obj.userData.animate=(unit,t,dt,reset)=>{
