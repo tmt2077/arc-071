@@ -1698,6 +1698,7 @@ if(passId!=2&&burst<1.5&&zPFront.z<-.0001&&zPFront.x>6.&&distanceZ>6.){
   mat.uniforms.portrait.value=s.eye||0;mat.uniforms.subject.value=s.distance||415
   const accumulate=film.begin(c,size)
   r.setRenderTarget(target);r.render(s.scene,s.camera)
+  s.onMarsh?.stand.main.capture(s.camera,target)
   const radiance=nearLight?.filter(target,accumulate)||target.texture
   if(accumulate)film.restore()
   s.info={...r.info.render}

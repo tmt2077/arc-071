@@ -80,10 +80,10 @@ export function marshWater(s,group,lights,images,ground){
  const {texMirror,texFluxFlow,texWave,texFluxNoise,fluxState,seconds}=uniforms
  return {
   optics:{texMirror,texFluxFlow,texWave,texFluxNoise,fluxState,seconds},
-  reflect(c){
+  reflect(c,vegetation){
    uniforms.seconds.value=c?.time??s.dome?.material.uniforms.t.value??0
    flow.update(c)
-   mirror.reflect()
+   mirror.reflect(vegetation)
   },
   dispose(){
    mesh.removeFromParent()

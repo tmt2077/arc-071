@@ -183,8 +183,20 @@ export async function programs(r){
  let epoch183=0
  function issue(pass,state,target,scene,sun,row,face){
   const {m,o,g}=row,entry=setup(g,m,o,scene,face,target,row.negative)
-  if(state.pipe!==entry.pipe){pass.setPipeline(entry.pipe);state.pipe=entry.pipe}
-  const {v,f,p,fields,streamsForDraw}=entry
+  const {streamsForDraw}=entry
+  const batch=o.userData.firstInstance!=null?o.instanceMatrix:null
+  // The marsh stream is local to one view and all its draws share a
+  // world transform. Reuse the exact same material only within this pass.
+  if(!batch||state.batch!==batch||state.mat!==m||state.face!==face||state.pipe!==entry.pipe){
+   if(state.pipe!==entry.pipe){pass.setPipeline(entry.pipe);state.pipe=entry.pipe}
+   bindMaterial(pass,state,scene,sun,m,o,face,entry)
+   state.batch=batch;state.mat=m;state.face=face
+  }
+  streams.bind(pass,streamsForDraw,state)
+  draw(pass,row,o,g,streamsForDraw,entry.v.point)
+ }
+ function bindMaterial(pass,state,scene,sun,m,o,face,entry){
+  const {v,f,p,fields}=entry
   params.bind(pass,v,f,m,o,p,face,fields)
   const custom=o.onBeforeRender!==before183||o.onAfterRender!==after183||m.onBeforeRender!==material183
   if(custom||!state.epoch183)state.epoch183=++epoch183
@@ -208,10 +220,11 @@ export async function programs(r){
   }
   if(state.v!==vg){pass.setBindGroup(1,vg);state.v=vg}
   if(state.f!==fg){pass.setBindGroup(2,fg);state.f=fg}
-  streams.bind(pass,streamsForDraw,state)
+ }
+ function draw(pass,row,o,g,streamsForDraw,point){
   const info=r.info.render
   info.calls++
-  if(v.point){
+  if(point){
    pass.draw(6,row.count,0,row.start);info.points+=row.count
    return
   }
@@ -221,7 +234,7 @@ export async function programs(r){
    info.triangles+=table.elements/3
   }else{
    const instances=o.isInstancedMesh?o.count:g.isInstancedBufferGeometry?g.instanceCount:1
-   if(streamsForDraw.index)pass.drawIndexed(row.count,instances,row.start)
+   if(streamsForDraw.index)pass.drawIndexed(row.count,instances,row.start,0,o.userData.firstInstance||0)
    else pass.draw(row.count,instances,row.start)
    info.triangles+=row.count*instances/3
   }

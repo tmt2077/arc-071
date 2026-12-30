@@ -5,10 +5,12 @@ import {obtain} from './sealed.js'
 import {marshTerrain} from './marsh-terrain.js'
 import {mountAtmos} from './marsh-atmos.js'
 import {marshWater} from './marsh-water.js'
+import {buildStand,fetchStand} from './marsh-stand.js'
 import {woodland} from './marsh-shaders.js'
 import catalog from './marsh-list.json'
 
 const revision='87f74eb73d75860bf4662b43cb60ee3e2fdddfac'
+const forestRevision='e876dcaf3e27e7b236d02f333cbf87a69e3d9b18'
 const repo='https://raw.githubusercontent.com/tmt2077/arc-071/'
 const local=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
 const paint=()=>new Promise(resolve=>requestAnimationFrame(resolve))
@@ -91,6 +93,15 @@ function forestLight(s,map,bed,terrain){
 }
 
 export async function loadMarsh(s,key,notify,signal){
+ // The index-only bank can arrive at any time. It never blocks entry,
+ // and a cache miss retains the original full-detail rendering.
+ const forestDir=local?new URL('marsh/',document.baseURI).href:repo+forestRevision+'/marsh/'
+ let available=null,stand=null
+ fetchStand(key,catalog.signature,forestDir,local?null:repo+'main/marsh/',signal).then(bank=>{
+  if(signal.aborted)return
+  if(stand)stand.promote(bank)
+  else available=bank
+ }).catch(error=>{if(__TEST__&&!signal.aborted)console.warn('Vegetation bank',error.message)})
  const {map,range}=await readMarsh(key,notify,signal)
  signal.throwIfAborted()
  const {ground,levels}=marshTerrain({
@@ -106,6 +117,7 @@ export async function loadMarsh(s,key,notify,signal){
  let loaded=0,failed=false,water,art,atmos
  function dispose(){
   failed=true
+  stand?.dispose()
   atmos?.dispose()
   water?.dispose()
   for(const img of images){img?.image?.close();img?.dispose()}
@@ -155,9 +167,18 @@ export async function loadMarsh(s,key,notify,signal){
    }
   }
   signal.throwIfAborted()
+  const vegetation=[]
   for(const [index,slots,ref,kind]of map.items){
    const ms=range(ref,Float32Array),mats=slots.map(i=>art.materials[i])
-   const mesh=new T.InstancedMesh(geos[index],mats.length===1?mats[0]:mats,ms.length/16)
+   const material=mats.length===1?mats[0]:mats
+   // Repeated rocks and stumps share the same spatial rejection, with
+   // their authored index buffers unchanged at every distance.
+   const fixed=(kind==='stone'||kind==='wood')&&ms.length>16
+   if(fixed||kind==='canopy'||kind==='plant'||kind==='grove'){
+    vegetation.push({kind,id:index,fixed,material,transforms:ms.slice(),base:geos[index],geos:[geos[index]],bins:[[],[]]})
+    continue
+   }
+   const mesh=new T.InstancedMesh(geos[index],material,ms.length/16)
    mesh.instanceMatrix.array.set(ms);mesh.instanceMatrix.needsUpdate=true
    mesh.matrixAutoUpdate=false;mesh.computeBoundingSphere()
    if(kind!=='bed'&&kind!=='plant')mesh.layers.enable(4)
@@ -170,7 +191,15 @@ export async function loadMarsh(s,key,notify,signal){
   atmos=mountAtmos(s,group,lights,atmosImages,water.optics)
   group.scale.setScalar(100);group.updateMatrix();group.matrixAutoUpdate=false
   group.updateMatrixWorld(true);group.visible=false
+  stand=buildStand(s,group,vegetation,available)
+  available=null
   const sunDirection=new T.Vector3(map.light[0],1,map.light[1]).normalize()
-  return {group,ground,levels,lights,sunDirection,lighting:map.lighting,lut:images[map.lut],reflect(c){lights.refresh(c);atmos?.update(c?.time??0);water.reflect(c)},dispose}
+  return {group,ground,levels,lights,stand,sunDirection,lighting:map.lighting,lut:images[map.lut],dispose,
+   reflect(c){
+    lights.refresh(c);atmos?.update(c?.time??0)
+    stand.main.select(s.camera)
+    water.reflect(c,stand.mirror)
+   }
+  }
  }catch(error){dispose();throw error}
 }

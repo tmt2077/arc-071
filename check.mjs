@@ -58,6 +58,18 @@ for(const [id,size,prefix] of marsh.chunks){
 for(const mark of ['toMarsh','secondScene'])assert.ok(home.includes('id="'+mark+'"'),mark)
 assert.ok(home.includes(marsh.signature))
 console.log('Verified marsh files',marsh.chunks.length)
+const forest=read('src/marsh-stand.json')
+assert.equal(forest.source,marsh.signature)
+assert.ok(home.includes(forest.signature)&&forest.count>0)
+{
+ const [id,size,prefix]=forest.record
+ assert.match(id,/^[0-9a-f]{12}$/)
+ const bytes=fs.readFileSync('marsh/'+id+'.bin')
+ assert.equal(bytes.length,size)
+ assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0,12),prefix)
+ assert.ok(home.includes(id)&&home.includes(prefix))
+}
+await import('./check-stand.mjs')
 const lake=read('src/ice-list.json')
 assert.match(lake.signature,/^[0-9a-f]{64}$/)
 assert.ok(lake.bytes>0&&lake.chunks.length>0)

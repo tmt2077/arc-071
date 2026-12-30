@@ -185,6 +185,7 @@ export function sceneSwitch(s,c,fx){
   }
   s.onIce=active.ground.ice?map:null
   s.onMarsh=active.ground.marsh?map:null
+  s.onMarsh?.stand.reset()
   s.levels=active.levels
   sun.shadow.intensity=map?0:hall.shade
   s.dome.visible=fx.snow.visible=!s.onMarsh

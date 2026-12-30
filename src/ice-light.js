@@ -42,7 +42,7 @@ export function lakeMirror(s){
   type:hdr?T.HalfFloatType:T.UnsignedByteType
  })
  const mirror=new T.PerspectiveCamera(),size=new T.Vector2()
- const reflect=()=>{
+ const reflect=vegetation=>{
   const {camera,scene,quality}=s
   r.getDrawingBufferSize(size)
   const scale=Math.min([.37,.46,.55][quality],[576,768,960][quality]/Math.max(1,size.x,size.y))
@@ -55,7 +55,11 @@ export function lakeMirror(s){
   mirror.updateMatrix()
   mirror.updateMatrixWorld(true)
   const last=r.getRenderTarget()
-  try{r.setRenderTarget(rt);r.render(scene,mirror)}
+  vegetation?.select(mirror,rt)
+  try{
+   r.setRenderTarget(rt);r.render(scene,mirror)
+   vegetation?.capture(mirror,rt)
+  }
   finally{r.setRenderTarget(last)}
  }
  return {rt,reflect}
